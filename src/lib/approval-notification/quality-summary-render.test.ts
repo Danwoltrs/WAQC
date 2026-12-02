@@ -70,22 +70,36 @@ describe('sieveColumns', () => {
 })
 
 describe('layout A', () => {
-  it("seller has Contract with its own and the buyer's ref under it; buyer has Buyer Ref and no Wolthers", () => {
+  it("each side reads its own contract ref, then ours, on one line; never the other party's", () => {
     const seller = buildQualitySummaryHtml(groupOf([sample({})]), { audience: 'seller' })
     expect(seller).toContain('>Contract<')
-    expect(seller).not.toContain('>Buyer Ref<')
-    expect(seller).toContain('>Seller Ref 42235<')
-    expect(seller).toContain('>Buyer Ref DKN-001<')
+    expect(seller).toContain('>42235 (W&amp;A 42235/26)<')
+    expect(seller).not.toContain('DKN-001')
     expect(seller).not.toContain('% of sample')
     expect(seller).toContain('>30<')
     const buyer = buildQualitySummaryHtml(groupOf([sample({})]), { audience: 'buyer' })
-    expect(buyer).toContain('>Buyer Ref<')
-    expect(buyer).not.toContain('Wolthers')
-    expect(buyer).not.toContain('42235')
+    expect(buyer).toContain('>Contract<')
+    expect(buyer).toContain('>DKN-001 (W&amp;A 42235/26)<')
+    expect(buyer).not.toContain('Buyer Ref')
+  })
+  it('falls back to ours alone, or theirs alone, when one side is missing or TBI', () => {
+    const noOwn = buildQualitySummaryHtml(groupOf([sample({ buyerContractNr: 'TBI' })]), { audience: 'buyer' })
+    expect(noOwn).toContain('>W&amp;A 42235/26<')
+    const noOurs = buildQualitySummaryHtml(groupOf([sample({ wolthersContractNr: null })]), { audience: 'seller' })
+    expect(noOurs).toContain('>42235<')
+  })
+  it('a rejection reason sits on the contract line, not under REJECTED', () => {
+    const html = buildQualitySummaryHtml(
+      groupOf([sample({ decision: 'rejected', cupOk: false, reason: 'Dirty (2)\nCoffee sweepings' })]),
+      { audience: 'buyer' },
+    )
+    expect(html).toContain('DKN-001 (W&amp;A 42235/26)</span> <span')
+    expect(html).toContain('– Dirty (2), Coffee sweepings')
+    expect(html).toContain('REJECTED</span></td>')
   })
   it('PT headers', () => {
     const html = buildQualitySummaryHtml(groupOf([sample({})]), { audience: 'seller', language: 'pt' })
-    for (const w of ['Amostra', 'Bebida', 'Fundo', 'APROVADO', 'Ref. vendedor 42235', 'Ref. comprador DKN-001']) expect(html).toContain(w)
+    for (const w of ['Amostra', 'Bebida', 'Fundo', 'APROVADO', 'Contrato', '42235 (W&amp;A 42235/26)']) expect(html).toContain(w)
     expect(html).not.toContain('% da amostra')
     expect(html).not.toContain('>Pan<')
   })

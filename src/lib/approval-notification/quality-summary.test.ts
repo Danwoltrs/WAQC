@@ -281,7 +281,7 @@ describe('groupQualitySamples', () => {
 })
 
 describe('buildQualitySummaryText', () => {
-  it('renders seller refs (Sample/Wolthers/Seller), screen, defects, type/cup, and a reason', () => {
+  it('renders seller refs (Sample, own ref then ours), screen, defects, type/cup, and a reason', () => {
     const groups = groupQualitySamples(
       [
         sample({
@@ -302,9 +302,8 @@ describe('buildQualitySummaryText', () => {
     expect(text).toContain('Dunkin')
     expect(text).toContain('Sample: SS · AS 175926') // stage tag + seller/shipper sample ref (never the internal lab #)
     expect(text).not.toContain('BR-42235/26')
-    expect(text).toContain('Wolthers: 42235/26')
-    expect(text).toContain('Seller Ref: 42235')
-    expect(text).toContain('Buyer Ref: DKN-001')
+    expect(text).toContain('Contract: 42235 (W&A 42235/26)')
+    expect(text).not.toContain('DKN-001')
     expect(text).toContain('Container: MRKU 708.491-7 (ICO 013/0456/0789)')
     expect(text).toContain('18 45%')
     expect(text).toContain('Defects: 4')
@@ -312,14 +311,13 @@ describe('buildQualitySummaryText', () => {
     expect(text).toContain('Cup: FAIL')
     expect(text).toContain('Reason: Excess cup faults.')
   })
-  it('renders buyer refs (Sample + Buyer ref) and hides the Wolthers/Seller numbers', () => {
-    const groups = groupQualitySamples([sample({})], 'seller')
+  it("renders buyer refs (own ref then ours) and hides the seller's ref", () => {
+    const groups = groupQualitySamples([sample({ sellerContractNr: 'EXP-9' })], 'seller')
     const text = buildQualitySummaryText(groups, { audience: 'buyer' })
     expect(text).toContain('Sample: SS · AS 175926')
-    expect(text).toContain('Buyer Ref: DKN-001')
+    expect(text).toContain('Contract: DKN-001 (W&A 42235/26)')
     expect(text).toContain('Container: MRKU 708.491-7')
-    expect(text).not.toContain('Wolthers: 42235/26')
-    expect(text).not.toContain('Seller Ref:')
+    expect(text).not.toContain('EXP-9')
   })
 })
 
@@ -387,7 +385,7 @@ describe('Container, ICO, and stage tag', () => {
 })
 
 describe('buildQualitySummaryHtml', () => {
-  it('renders a seller table with a Contract header (Wolthers nr, seller ref beneath) and the reason under REJECTED', () => {
+  it('renders a seller table with one Contract line (own ref, then ours) and the reason beside it', () => {
     const groups = groupQualitySamples(
       [sample({ sampleId: 's2', decision: 'rejected', typeOk: false, cupOk: true, reason: 'Defects over spec.' })],
       'qcClient',
@@ -395,30 +393,29 @@ describe('buildQualitySummaryHtml', () => {
     const html = buildQualitySummaryHtml(groups, { audience: 'seller' })
     expect(html).toContain('<table')
     expect(html).toContain('>Contract<')
-    expect(html).not.toContain('>Buyer Ref<')
-    expect(html).toContain('Buyer Ref DKN-001')
-    expect(html).toContain('42235/26')
+    expect(html).not.toContain('DKN-001')
+    expect(html).toContain('42235 (W&amp;A 42235/26)')
     expect(html).toContain('MRKU 708.491-7 · ICO 013/0456/0789')
     expect(html).toContain('FAIL')
-    // Reason sits in the Result cell directly under REJECTED — not a separate
+    // Reason sits beside the contract — not under REJECTED, not a separate
     // full-width row and without a "Reason:" label.
-    expect(html).toContain('REJECTED</span><div')
-    expect(html).toContain('Defects over spec.')
+    expect(html).toContain('REJECTED</span></td>')
+    expect(html).toContain('– Defects over spec.')
     expect(html).not.toContain('Reason:')
     expect(html).not.toContain('colspan')
   })
-  it('renders a buyer table with Buyer Ref and no Wolthers/Seller reference', () => {
+  it("renders a buyer table with the buyer's ref then ours, and no seller ref", () => {
     const groups = groupQualitySamples(
       [sample({ sampleId: 's2', decision: 'rejected', reason: 'Out of spec.' })],
       'seller',
     )
     const html = buildQualitySummaryHtml(groups, { audience: 'buyer' })
-    expect(html).toContain('>Buyer Ref<')
+    expect(html).toContain('>Contract<')
+    expect(html).toContain('DKN-001 (W&amp;A 42235/26)')
     expect(html).toContain('MRKU 708.491-7')
-    expect(html).not.toContain('Wolthers')
-    expect(html).not.toContain('42235')
-    expect(html).toContain('REJECTED</span><div')
-    expect(html).toContain('Out of spec.')
+    expect(html).not.toContain('>42235<')
+    expect(html).toContain('REJECTED</span></td>')
+    expect(html).toContain('– Out of spec.')
   })
   it('escapes dynamic values', () => {
     const groups = groupQualitySamples([sample({ exporterSampleNumber: '<b>x</b>' })], 'qcClient')

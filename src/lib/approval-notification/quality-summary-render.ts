@@ -78,8 +78,9 @@ export interface QualitySampleSummary {
  *  never shown to buyers). */
 export interface QualitySummaryOpts {
   sellerComment?: boolean
-  /** Which side the email is for: buyer sees Sample + Buyer Ref, seller sees
-   *  Sample + Contract. Defaults to seller. */
+  /** Which side the email is for. Both see Sample + Contract, where Contract is
+   *  the recipient's own reference followed by ours (see `contractRefLine`).
+   *  Defaults to seller. */
   audience?: 'buyer' | 'seller'
   language?: Lang
   /** Seller emails only: per-sample request lines, keyed by sample id. */
@@ -157,6 +158,32 @@ interface RefColumn {
 
 const icoText = (s: QualitySampleSummary): string | null => (s.icoNumber && s.icoNumber.trim() ? `ICO ${s.icoNumber.trim()}` : null)
 
+/** Blank and "TBI" / "T.B.I." (to-be-informed) placeholders are not references. */
+const cleanRef = (s: string | null | undefined): string | null => {
+  const t = s?.trim()
+  return !t || /^t\.?b\.?i\.?$/i.test(t) ? null : t
+}
+
+/**
+ * The contract on one line: the recipient's own reference first, ours after it.
+ *   buyer  → "IR0009267-1 (W&A 43254/26)"
+ *   seller → "4155270646 (W&A 43254/26)"
+ * Each side sees only its own reference, never the other party's.
+ */
+export function contractRefLine(s: QualitySampleSummary, audience: 'buyer' | 'seller'): string {
+  const own = cleanRef(audience === 'buyer' ? s.buyerContractNr : s.sellerContractNr)
+  const ours = cleanRef(s.wolthersContractNr)
+  if (own && ours) return `${own} (W&A ${ours})`
+  return own ?? (ours ? `W&A ${ours}` : '—')
+}
+
+/** A rejection reason on one line ("Dirty (2), Coffee sweepings"), or null. */
+const reasonInline = (s: QualitySampleSummary): string | null => {
+  if (s.decision !== 'rejected' || !s.reason) return null
+  const parts = s.reason.split('\n').map((l) => l.trim()).filter(Boolean)
+  return parts.length ? parts.join(', ') : null
+}
+
 /**
  * Reference columns for the plain-text fallback. "Sample" is the seller's own
  * sample reference (else the certificate number, never the internal lab number)
@@ -165,18 +192,10 @@ const icoText = (s: QualitySampleSummary): string | null => (s.icoNumber && s.ic
 export function refColumns(audience: 'buyer' | 'seller', lang: Lang = 'en'): RefColumn[] {
   const c = COPY[lang]
   const sample: RefColumn = { header: c.headings.sample, value: sampleCellValue }
-  const audienceCols: RefColumn[] =
-    audience === 'buyer'
-      ? [sample, { header: c.headings.buyerRef, value: (s) => s.buyerContractNr ?? '—' }]
-      : [
-          sample,
-          { header: 'Wolthers', value: (s) => s.wolthersContractNr ?? '—' },
-          { header: c.sellerRef, value: (s) => s.sellerContractNr ?? '—' },
-          { header: c.headings.buyerRef, value: (s) => s.buyerContractNr ?? '—' },
-        ]
+  const contract: RefColumn = { header: c.headings.contract, value: (s) => contractRefLine(s, audience) }
   const quality: RefColumn = { header: c.headings.quality, value: (s) => s.qualityName ?? '—' }
   const container: RefColumn = { header: c.container, value: (s) => s.containerNr ?? '—', sub: icoText }
-  return [...audienceCols, quality, container]
+  return [sample, contract, quality, container]
 }
 
 function refCellText(c: RefColumn, s: QualitySampleSummary): string {
@@ -239,9 +258,8 @@ export function buildQualitySummaryText(groups: QualitySummaryGroup[], opts?: Qu
         .filter(Boolean)
         .join('   ')
       out.push(`   ${metrics}`)
-      if (s.decision === 'rejected' && s.reason && s.reason.trim()) {
-        for (const line of s.reason.split('\n')) out.push(`   ${c.reasonLabel}: ${line.trim()}`)
-      }
+      const reason = reasonInline(s)
+      if (reason) out.push(`   ${c.reasonLabel}: ${reason}`)
       if (showsSellerComment(s, opts)) {
         for (const line of s.sellerComment!.split('\n')) out.push(`   ${c.headings.note}: ${line.trim()}`)
       }
@@ -275,8 +293,14 @@ function stackedCell(main: string, ...subs: Array<string | null | undefined>): s
   return `<div>${escapeHtml(main)}</div>${subHtml}`
 }
 
-/** "Seller Ref EXP-029/26": a labelled reference line, or null when there is none. */
-const labelledRef = (label: string, ref: string | null): string | null => (ref?.trim() ? `${label} ${ref.trim()}` : null)
+const REASON_STYLE = 'color:#b91c1c;font-style:italic;font-size:9pt;'
+
+/** The Contract cell: one line, the reason (when rejected) right after the reference. */
+function contractCellHtml(s: QualitySampleSummary, audience: 'buyer' | 'seller'): string {
+  const ref = `<span style="white-space:nowrap;">${escapeHtml(contractRefLine(s, audience))}</span>`
+  const reason = reasonInline(s)
+  return reason ? `${ref} <span style="${REASON_STYLE}">– ${escapeHtml(reason)}</span>` : ref
+}
 
 function okHtml(v: boolean | null): string {
   if (v === null) return `<span style="color:#6b7280;">—</span>`
@@ -292,28 +316,18 @@ export function buildQualitySummaryHtml(groups: QualitySummaryGroup[], opts?: Qu
   const blocks: string[] = []
   for (const group of groups) {
     const sieves = sieveColumns(group.samples, audience)
-    const colCount = 3 + sieves.length + 4 // Sample, Contract/Buyer Ref, Quality, sieves, Def., Type, Cup, Result
+    const colCount = 3 + sieves.length + 4 // Sample, Contract, Quality, sieves, Def., Type, Cup, Result
     const rows: string[] = []
     for (const s of group.samples) {
-      const reasonHtml =
-        s.decision === 'rejected' && s.reason && s.reason.trim()
-          ? `<div style="color:#b91c1c;font-style:italic;font-size:9pt;margin-top:3px;">${escapeHtml(s.reason).replace(/\n/g, '<br/>')}</div>`
-          : ''
+      // The rejection reason rides in the Contract cell, next to the contract.
       const result =
         s.decision === 'rejected'
-          ? `<span style="color:#ef4444;font-weight:600;">${escapeHtml(resultHeading(s, c))}</span>${reasonHtml}`
+          ? `<span style="color:#ef4444;font-weight:600;">${escapeHtml(resultHeading(s, c))}</span>`
           : `<span style="color:#22c55e;font-weight:600;">${escapeHtml(resultHeading(s, c))}</span>`
       const sampleSub = [s.containerNr?.trim() || null, icoText(s)].filter((x): x is string => !!x).join(' · ')
       const refTds =
         `<td style="${TD_STYLE}">${stackedCell(sampleCellValue(s), sampleSub)}</td>` +
-        (audience === 'buyer'
-          ? `<td style="${TD_STYLE}">${stackedCell(s.buyerContractNr ?? '—')}</td>`
-          : // The seller sees our number with their own reference and the buyer's under it.
-            `<td style="${TD_STYLE}">${stackedCell(
-              s.wolthersContractNr ?? '—',
-              labelledRef(c.sellerRef, s.sellerContractNr),
-              labelledRef(c.headings.buyerRef, s.buyerContractNr),
-            )}</td>`) +
+        `<td style="${TD_STYLE}">${contractCellHtml(s, audience)}</td>` +
         `<td style="${TD_STYLE}">${escapeHtml(s.qualityName ?? '—')}</td>`
       const byKey = new Map(shownScreen(s, audience).map((r) => [r.key, r]))
       const sieveTds = sieves
@@ -362,7 +376,7 @@ export function buildQualitySummaryHtml(groups: QualitySummaryGroup[], opts?: Qu
     }
     const headerThs =
       `<th style="${TH_STYLE}">${escapeHtml(c.headings.sample)}</th>` +
-      `<th style="${TH_STYLE}">${escapeHtml(audience === 'buyer' ? c.headings.buyerRef : c.headings.contract)}</th>` +
+      `<th style="${TH_STYLE}">${escapeHtml(c.headings.contract)}</th>` +
       `<th style="${TH_STYLE}">${escapeHtml(c.headings.quality)}</th>` +
       sieves.map((col) => `<th style="${THN_STYLE}">${escapeHtml(sieveLabel(col.label, col.isPan, lang))}</th>`).join('') +
       `<th style="${THN_STYLE}">${escapeHtml(c.headings.defects)}</th>` +
@@ -381,12 +395,6 @@ export function buildQualitySummaryHtml(groups: QualitySummaryGroup[], opts?: Qu
 export function buildQualityCoverNote(greeting: string, attached: boolean, language: Lang = 'en'): string {
   const c = COPY[language]
   return [c.greeting(greeting), '', attached ? c.leadAttached : c.leadPlain].join('\n')
-}
-
-/** Blank and "TBI" / "T.B.I." (to-be-informed) placeholders are not references. */
-const cleanRef = (s: string | null | undefined): string | null => {
-  const t = s?.trim()
-  return !t || /^t\.?b\.?i\.?$/i.test(t) ? null : t
 }
 
 /** Stage order in a mixed subject: "PSS + SS", never "SS + PSS". */
