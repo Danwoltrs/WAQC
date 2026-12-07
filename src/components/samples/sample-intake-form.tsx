@@ -37,6 +37,7 @@ import {
 } from './intake'
 import type { SubContractFormData } from './intake'
 import { OtherSampleIntake } from './intake/other-sample-intake'
+import { SsFollowUpView } from './intake/ss-follow-up-view'
 import { ContractStep } from './intake/contract-step'
 import { LabOriginPickers } from './intake/lab-origin-pickers'
 import { withContractQuality, withLaboratory } from './intake/lab-change'
@@ -55,8 +56,9 @@ import {
   type ContractResolution,
   mapContractToSubContract,
 } from '@/lib/contract-intake-mapping'
-import { mapPssToFormData, mapSiblingToContractRow } from '@/lib/pss-intake-mapping'
-import { pssOfficialRef, resolvePssSelection, siblingAsSample } from '@/lib/pss-picker-option'
+import { mapPssToFormData } from '@/lib/pss-intake-mapping'
+import { pssOfficialRef, resolvePssSelection } from '@/lib/pss-picker-option'
+import { contractFamilyFollowUps, pssFollowUps, withoutRegistered, type SsFollowUp } from '@/lib/ss-follow-ups'
 import { contractDisplayNumber } from '@/lib/contract-family'
 import { mergePrefill, type PrefillOptions } from '@/lib/intake-prefill'
 import type { ContractInput } from '@/lib/sample-group'
@@ -743,6 +745,47 @@ export function SampleIntakeForm({ onSuccess, asDialog = false, onCancel, specia
       next.contracts = prev.contracts.filter(c => c.proposed_from !== 'contract')
       return next
     })
+    clearSsFollowUps()
+  }
+
+  // The other contracts of the linked PSS (or sys contract family) that still
+  // need a shipment sample of their own: the review step names them and,
+  // once this SS is created, the form offers to register each one. Contracts
+  // that already have a live SS are left out. Only the latest link's answer
+  // is kept, so a quick re-link never shows the previous PSS's contracts.
+  const [ssFollowUps, setSsFollowUps] = useState<SsFollowUp[]>([])
+  // After an SS is created: the contracts still to register, until Done.
+  const [followUpOffer, setFollowUpOffer] = useState<{ created: CreatedSample; trackingNumber: string; items: SsFollowUp[] } | null>(null)
+  const followUpRequest = useRef(0)
+  const clearSsFollowUps = () => {
+    followUpRequest.current += 1
+    setSsFollowUps([])
+  }
+  const queueSsFollowUps = async (items: SsFollowUp[]) => {
+    const request = ++followUpRequest.current
+    setSsFollowUps([])
+    if (items.length === 0) return
+    let pending = items
+    try {
+      const pssIds = items.filter((i) => i.kind === 'pss').map((i) => i.id)
+      const contractIds = [
+        ...new Set(items.map((i) => (i.kind === 'pss' ? i.contractId : i.id)).filter((id): id is string => Boolean(id))),
+      ]
+      const db = supabase as any
+      const live = (column: string, ids: string[]) =>
+        ids.length === 0
+          ? Promise.resolve({ data: [] })
+          : db.from('samples').select(column).eq('sample_type', 'ss').is('deleted_at', null).in(column, ids)
+      const [byPss, byContract] = await Promise.all([live('linked_pss_sample_id', pssIds), live('contract_id', contractIds)])
+      const rows = (r: any): any[] => (Array.isArray(r?.data) ? r.data : [])
+      pending = withoutRegistered(items, {
+        pssIds: rows(byPss).map((r) => r.linked_pss_sample_id),
+        contractIds: rows(byContract).map((r) => r.contract_id),
+      })
+    } catch {
+      // Unknown means offer them all: the user can still stop at Done.
+    }
+    if (request === followUpRequest.current) setSsFollowUps(pending)
   }
 
   // Proposed contract rows replace earlier proposals from the same source and
@@ -765,6 +808,13 @@ export function SampleIntakeForm({ onSuccess, asDialog = false, onCancel, specia
   // system already knows has to be retyped.
   const proposeContractFamily = async (contract: ContractWithParties) => {
     const family = contract.family ?? []
+    // A shipment sample is drawn per shipment: the family's other contracts
+    // each get an SS of their own, offered after this one (see ss-follow-ups).
+    if (formData.sample_type === 'ss') {
+      proposeContractRows('contract', [])
+      void queueSsFollowUps(contractFamilyFollowUps(family))
+      return
+    }
     if (family.length === 0) {
       proposeContractRows('contract', [])
       return
@@ -806,18 +856,14 @@ export function SampleIntakeForm({ onSuccess, asDialog = false, onCancel, specia
     const base = mapPssToFormData(sel.sample)
     applyContractPrefill(base.patch, base.prefilled)
 
-    // A PSS that covers several contracts is a lab unit plus siblings. Linking
-    // the LAB UNIT means the SS covers the same contracts: propose one contract
-    // row per sibling, each pointing at that sibling as its PSS, for the user
-    // to confirm or remove in the contracts step. Picking a sibling names the
-    // one contract the SS ships against, so nothing is proposed then.
-    const siblings: any[] = Array.isArray(sel.sample.sub_contracts) ? sel.sample.sub_contracts : []
-    proposeContractRows(
-      'pss',
-      !sel.sample.lab_source_sample_id
-        ? siblings.filter((sc) => sc?.id).map((sc) => mapSiblingToContractRow(siblingAsSample(sel.sample, sc)))
-        : [],
-    )
+    // A PSS that covers several contracts is a lab unit plus siblings. The
+    // SS links the one contract it ships against, whichever row was picked:
+    // the others are never added to it as sub-contracts (they once were, but
+    // only when the lab unit, contract #1, was picked). A shipment sample is
+    // drawn per shipment, so each other contract gets an SS of its own,
+    // offered once this one is created.
+    proposeContractRows('pss', [])
+    void queueSsFollowUps(pssFollowUps(approvedPSSSamples, sel.sample.id))
 
     // The PSS's own sys contract IS the SS's contract: an SS ships against
     // the contract its PSS was approved for, so the link is taken from the PSS
@@ -867,11 +913,13 @@ export function SampleIntakeForm({ onSuccess, asDialog = false, onCancel, specia
     applyContractPrefill({}, [])
     updateFormData('linked_pss_sample_id', '')
     proposeContractRows('pss', [])
+    clearSsFollowUps()
   }
 
   // Step-1 sample-type change: leaving SS clears any linked PSS + its prefill.
   const handleStep1TypeChange = (value: string) => {
     updateFormData('sample_type', value as FormData['sample_type'])
+    if (value !== 'ss') clearSsFollowUps()
     if (value !== 'ss' && formData.linked_pss_sample_id) {
       handleClearPss()
     }
@@ -1320,6 +1368,18 @@ export function SampleIntakeForm({ onSuccess, asDialog = false, onCancel, specia
       }
 
       setCreatedSamples([result.sample, ...(result.siblings?.created ?? [])])
+
+      // An SS whose PSS (or contract family) covers other contracts: before
+      // the window closes, offer to register the SS for each of them.
+      if (formData.sample_type === 'ss' && ssFollowUps.length > 0) {
+        setFollowUpOffer({
+          created: result.sample,
+          trackingNumber: result.sample.tracking_number,
+          items: ssFollowUps,
+        })
+        return
+      }
+
       setSuccess(true)
 
       if (onSuccess) {
@@ -1342,7 +1402,52 @@ export function SampleIntakeForm({ onSuccess, asDialog = false, onCancel, specia
     setError(null)
     setCreatedSamples([])
     setApprovedPSSSamples([])
+    setFollowUpOffer(null)
+    clearSsFollowUps()
     localStorage.removeItem(draftKey)
+  }
+
+  // Done after an SS: the same ending as any other sample (the host closes
+  // the window and reloads its list; the full page shows the success screen).
+  const finishFollowUps = () => {
+    const offer = followUpOffer
+    setFollowUpOffer(null)
+    clearSsFollowUps()
+    setSuccess(true)
+    if (offer) onSuccess?.(offer.trackingNumber, offer.created.id)
+  }
+
+  // Register the next contract's SS: a fresh form on the same laboratory and
+  // arrival date, linked to that contract's PSS (or sys contract) exactly as
+  // if it had been picked in Step 1, opening on Step 2 to check the sample's
+  // own figures. The link works out the contracts still left after it.
+  const registerFollowUp = (item: SsFollowUp) => {
+    const done = formData
+    setFollowUpOffer(null)
+    setCreatedSamples([])
+    setError(null)
+    setFormData({
+      ...initialFormData,
+      sample_type: 'ss',
+      sample_category: done.sample_category,
+      laboratory_id: done.laboratory_id,
+      arrival_date: done.arrival_date,
+    })
+    if (item.kind === 'pss') void handleSelectPss(item.id)
+    else void handleSelectContractNumber({ id: item.id, contract_number: item.contractNumber })
+    setCurrentStep(STEP_AFTER_CONTRACT_LINK)
+  }
+
+  if (followUpOffer) {
+    return (
+      <SsFollowUpView
+        created={followUpOffer.created}
+        items={followUpOffer.items}
+        onRegister={registerFollowUp}
+        onDone={finishFollowUps}
+        asDialog={asDialog}
+      />
+    )
   }
 
   if (success) {
@@ -1492,6 +1597,7 @@ export function SampleIntakeForm({ onSuccess, asDialog = false, onCancel, specia
                 onAddContract={handleAddContract}
                 onRemoveContract={handleRemoveContract}
                 onEdit={goToStep}
+                ssFollowUps={formData.sample_type === 'ss' ? ssFollowUps : []}
               />
             )}
           </div>
