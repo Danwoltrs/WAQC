@@ -691,6 +691,35 @@ describe('getPerformanceReportData — subject is any company', () => {
     expect(JSON.stringify(data)).not.toContain('Veloso')
   })
 
+  it('a QC client never sees the shipper on a certificate it is only the importer of, but keeps it on its own', async () => {
+    const certs = [
+      cert({
+        certificate_number: 'P-1/26',
+        sample: sample({
+          id: 'p', client_id: 'other', importer_id: 'client-1',
+          exporter: { name: 'Veloso', fantasy_name: null }, seller: { name: 'Volcafe', fantasy_name: null },
+        }),
+      }),
+    ]
+    const only = await runSS(fakeSupabase({ certs }))
+    expect(only!.ss!.rows[0].exporter_name).toBe('Volcafe')
+    expect(only!.ratings.shippers).toEqual([])
+    expect(JSON.stringify(only)).not.toContain('Veloso')
+
+    const own = cert({
+      certificate_number: 'O-1/26',
+      sample: sample({
+        id: 'o', client_id: 'client-1',
+        exporter: { name: 'Veloso', fantasy_name: null }, seller: { name: 'Volcafe', fantasy_name: null },
+      }),
+    })
+    const both = await runSS(fakeSupabase({ certs: [...certs, own] }))
+    const ex = both!.ss!.rows.find(r => r.certificate_number === 'O-1/26')!
+    expect(ex.exporter_name).toBe('Veloso')
+    expect(both!.ratings.shippers.map(r => r.name)).toEqual(['Veloso'])
+    expect(both!.ratings.shippers[0].total).toBe(1)
+  })
+
   it('a QC client keeps its shipper breakdown and ratings', async () => {
     const data = await runSS(fakeSupabase())
     expect(data!.ss!.rows.map(r => r.certificate_number)).toEqual(['BR-000001/26', 'BR-000002/26', 'BR-000003/26'])

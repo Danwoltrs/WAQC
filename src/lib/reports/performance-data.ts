@@ -10,7 +10,7 @@
 
 import { SupabaseClient } from '@supabase/supabase-js'
 import { sankeyVisible } from './sankey-visibility'
-import { SUBJECT_COMPANY_SELECT, SUBJECT_SAMPLE_FIELDS, narrowToSubject, type SubjectRole, type SubjectCompanyRow } from './report-subject'
+import { SUBJECT_COMPANY_SELECT, SUBJECT_SAMPLE_FIELDS, narrowToSubject, rolesOn, type SubjectRole, type SubjectCompanyRow } from './report-subject'
 import {
   mapCertRowToReportRow,
   maskShipper,
@@ -566,11 +566,14 @@ export async function getPerformanceReportData(
       .filter((c: any) => c.sample.sample_type === type)
       .map((c: any) => {
         const row = toPerformanceRow(c as RawCertSampleRow)
-        // A party never sees the shipper when a seller is named. Masked before
-        // any aggregation, rating or Sankey reads exporter_name.
-        return subject.isParty ? maskShipper(row) : row
+        // Only the certificate's client sees the shipper. Masked per certificate,
+        // before any aggregation, rating or Sankey reads exporter_name.
+        const asClient = rolesOn(c as RawCertSampleRow, subject.id).has('client')
+        ;(row as { _asClient?: boolean })._asClient = asClient
+        return asClient ? row : maskShipper(row)
       })
 
+  const asClientRow = (r: PerformanceRow) => !!(r as { _asClient?: boolean })._asClient
   const ytdPssRows = ytdBucketRows('pss')
   const ytdSsRows = ytdBucketRows('ss')
   const inPeriod = (r: PerformanceRow) => new Date(r.approval_date).getTime() >= periodStartMs
@@ -663,8 +666,10 @@ export async function getPerformanceReportData(
     period: { start_date: startDate, end_date: endDate, issued_at: new Date().toISOString() },
     origin,
     ratings: {
-      // A party never sees shippers.
-      shippers: subject.isParty ? [] : buildSupplierRatings(ytdPssRows, ytdSsRows, r => r.exporter_name),
+      // Shippers rate only the certificates the subject is the client of; a party has none.
+      shippers: buildSupplierRatings(
+        ytdPssRows.filter(asClientRow), ytdSsRows.filter(asClientRow), r => r.exporter_name,
+      ),
       // Seller falls back to the shipper, matching `bySeller` and `buildSankey`.
       sellers: buildSupplierRatings(ytdPssRows, ytdSsRows, r => r.seller_name || r.exporter_name),
       window: { start: ytdStart, end: endDate },
