@@ -10,10 +10,9 @@
 
 import { SupabaseClient } from '@supabase/supabase-js'
 import { sankeyVisible } from './sankey-visibility'
-import { SUBJECT_COMPANY_SELECT, SUBJECT_SAMPLE_FIELDS, narrowToSubject, rolesOn, type SubjectRole, type SubjectCompanyRow } from './report-subject'
+import { SUBJECT_COMPANY_SELECT, SUBJECT_SAMPLE_FIELDS, narrowToSubject, ownShipperRows, toSubjectRow, type SubjectRole, type SubjectCompanyRow } from './report-subject'
 import {
   mapCertRowToReportRow,
-  maskShipper,
   buildSankey,
   aggregateDefectBreakdown,
   extractGreenDefects,
@@ -564,16 +563,8 @@ export async function getPerformanceReportData(
   const ytdBucketRows = (type: ReportBucketKey): PerformanceRow[] =>
     forClient
       .filter((c: any) => c.sample.sample_type === type)
-      .map((c: any) => {
-        const row = toPerformanceRow(c as RawCertSampleRow)
-        // Only the certificate's client sees the shipper. Masked per certificate,
-        // before any aggregation, rating or Sankey reads exporter_name.
-        const asClient = rolesOn(c as RawCertSampleRow, subject.id).has('client')
-        row.as_client = asClient
-        return asClient ? row : maskShipper(row)
-      })
+      .map((c: any) => toSubjectRow(toPerformanceRow(c as RawCertSampleRow), c as RawCertSampleRow, subject.id))
 
-  const asClientRow = (r: PerformanceRow) => r.as_client !== false
   const ytdPssRows = ytdBucketRows('pss')
   const ytdSsRows = ytdBucketRows('ss')
   const inPeriod = (r: PerformanceRow) => new Date(r.approval_date).getTime() >= periodStartMs
@@ -639,8 +630,8 @@ export async function getPerformanceReportData(
     const agg = aggregateBucket(rows, metric)
     // Shipper headings hold only the subject's own certificates' shippers.
     // (Party Sankey column 0 holds sellers; its rates come from the masked names.)
-    const sankeyScorecardGroups = subject.isParty ? agg.byExporter : groupBy(rows.filter(asClientRow), r => r.exporter_name)
-    agg.byExporter = groupBy(rows.filter(asClientRow), r => r.exporter_name)
+    const sankeyScorecardGroups = subject.isParty ? agg.byExporter : groupBy(ownShipperRows(rows), r => r.exporter_name)
+    agg.byExporter = groupBy(ownShipperRows(rows), r => r.exporter_name)
     return {
       ...agg,
       rows,
@@ -672,7 +663,7 @@ export async function getPerformanceReportData(
     ratings: {
       // Shippers rate only the certificates the subject is the client of; a party has none.
       shippers: buildSupplierRatings(
-        ytdPssRows.filter(asClientRow), ytdSsRows.filter(asClientRow), r => r.exporter_name,
+        ownShipperRows(ytdPssRows), ownShipperRows(ytdSsRows), r => r.exporter_name,
       ),
       // Seller falls back to the shipper, matching `bySeller` and `buildSankey`.
       sellers: buildSupplierRatings(ytdPssRows, ytdSsRows, r => r.seller_name || r.exporter_name),

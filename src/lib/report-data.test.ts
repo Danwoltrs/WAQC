@@ -4,7 +4,6 @@ import {
   maskShipper,
   buildSankey,
   type WeeklySSCertRow,
-  reportRowClientId,
   categorizeViolation,
   computeBagsAndMt,
   extractGreenDefects,
@@ -183,21 +182,6 @@ describe('mapCertRowToReportRow — sibling certificates', () => {
     ].map(c => mapCertRowToReportRow(c))
     expect(rows.map(r => r.bags)).toEqual([333, 275, 100])
     expect(rows.reduce((sum, r) => sum + (r.bags ?? 0), 0)).toBe(708)
-  })
-})
-
-describe('reportRowClientId', () => {
-  it('is the QC client on the certificate’s own sample row', () => {
-    expect(reportRowClientId(raw())).toBe('client-1')
-  })
-
-  it('a sibling sold to another QC client carries that client on its own row', () => {
-    const c = raw({ sample: { ...raw().sample!, id: 's2', lab_source_sample_id: 's1', client_id: 'client-2' } })
-    expect(reportRowClientId(c)).toBe('client-2')
-  })
-
-  it('is null when the sample join is missing', () => {
-    expect(reportRowClientId(raw({ sample: null }))).toBeNull()
   })
 })
 

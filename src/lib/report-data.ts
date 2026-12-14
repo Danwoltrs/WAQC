@@ -218,15 +218,6 @@ export function computeBagsAndMt(s: {
 }
 
 /**
- * The QC client a certificate belongs to: the one on its own sample row. A
- * sibling sold to a different QC client than its lab unit carries that client
- * itself, so there is nothing to look past.
- */
-export function reportRowClientId(c: RawCertSampleRow): string | null {
-  return c.sample?.client_id ?? null
-}
-
-/**
  * Map one joined `certificates ⋈ samples` row to a `WeeklySSCertRow`.
  * Shared by the performance + annual fetchers so their field mapping can't drift.
  *

@@ -44,7 +44,7 @@ export default function ReportsPage() {
   const defaultWeek = useMemo(() => getPreviousWorkWeek(), [])
   const defaultHalf = useMemo(() => previousHalfMonth(new Date()), [])
 
-  const [clients, setClients] = useState<ReportCompanyOption[]>([])
+  const [companies, setCompanies] = useState<ReportCompanyOption[]>([])
   const [clientId, setClientId] = useState<string>('')
   const [loadingClients, setLoadingClients] = useState(true)
   const [active, setActive] = useState<ActivePreview | null>(null)
@@ -60,7 +60,7 @@ export default function ReportsPage() {
         if (!res.ok) throw new Error('Failed to load companies')
         const json = await res.json()
         const opts: ReportCompanyOption[] = json.companies || []
-        if (!cancelled) setClients(opts)
+        if (!cancelled) setCompanies(opts)
       } catch (err) {
         console.error(err)
         toast({
@@ -95,7 +95,7 @@ export default function ReportsPage() {
     setPreviewOpen(true)
   }
 
-  const clientName = clients.find(c => c.id === clientId)?.label || 'Company'
+  const clientName = companies.find(c => c.id === clientId)?.label || 'Company'
 
   return (
     <MainLayout>
@@ -123,7 +123,7 @@ export default function ReportsPage() {
                 </div>
               ) : (
                 <CompanyReportPicker
-                  options={clients}
+                  options={companies}
                   value={clientId}
                   onValueChange={setClientId}
                 />

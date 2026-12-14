@@ -16,7 +16,9 @@ import {
   SUBJECT_COMPANY_SELECT,
   SUBJECT_SAMPLE_FIELDS,
   narrowToSubject,
-  rolesOn,
+  isOwnShipperRow,
+  ownShipperRows,
+  toSubjectRow,
   type SubjectCompanyRow,
   type SubjectRole,
 } from './report-subject'
@@ -30,7 +32,6 @@ import {
 } from '@/lib/reports/performance-data'
 import {
   buildSankey,
-  maskShipper,
   type ClientSankeyType,
   type RawCertSampleRow,
 } from '@/lib/report-data'
@@ -119,7 +120,7 @@ function distinctCount(rows: AnnualRow[], key: (r: AnnualRow) => string | null):
 }
 
 /** Rows of certificates the subject is the client of; only these name a shipper. */
-const asClientRow = (r: AnnualRow) => r.as_client !== false
+const asClientRow = isOwnShipperRow
 
 /** Which chain grids a report type prints: a party sees the side it does not sit on. */
 function chainGridsFor(type: ClientSankeyType): { importer: boolean; roaster: boolean } {
@@ -212,9 +213,9 @@ export function buildAnnualAggregates(
   const ss = aggregateBucket(ssRows, 'bags')
   // Shipper headings hold only the shippers of the subject's own certificates;
   // the Sankey's first column on a party report holds sellers (masked names).
-  const sankeyScorecardGroups = opts.isParty ? ss.byExporter : groupBy(ssRows.filter(asClientRow), r => r.exporter_name)
-  pss.byExporter = groupBy(pssRows.filter(asClientRow), r => r.exporter_name)
-  ss.byExporter = groupBy(ssRows.filter(asClientRow), r => r.exporter_name)
+  const sankeyScorecardGroups = opts.isParty ? ss.byExporter : groupBy(ownShipperRows(ssRows), r => r.exporter_name)
+  pss.byExporter = groupBy(ownShipperRows(pssRows), r => r.exporter_name)
+  ss.byExporter = groupBy(ownShipperRows(ssRows), r => r.exporter_name)
   const allRows = [...pssRows, ...ssRows]
 
   const bySellerPss = groupBy(pssRows, sellerOf)
@@ -328,7 +329,7 @@ export async function getAnnualPerformanceReportData(
         is_rejected,
         compliance_violations,
         sample:samples!certificates_sample_id_fkey(
-          id, deleted_at, lab_source_sample_id, sample_type, client_id, origin, micro_origin, laboratory_id, container_nr, ico_number,
+          id, deleted_at, lab_source_sample_id, sample_type, client_id, origin, micro_origin, container_nr, ico_number,
           bag_count, bag_weight_kg, bag_type, equivalent_60kg_bags, bags_quantity_mt, container_count,
           buyer_contract_nr, importer_is_qc_client, ${SUBJECT_SAMPLE_FIELDS},
           exporter:companies!samples_exporter_id_fkey(name,fantasy_name),
@@ -363,10 +364,7 @@ export async function getAnnualPerformanceReportData(
   // Only the certificate's client sees the shipper. Masked per certificate,
   // before any aggregation, grid or Sankey reads exporter_name.
   const shape = (c: RawCertSampleRow) => {
-    const row = toAnnualRow(c, labNameById.get(c.sample!.laboratory_id as string) ?? null)
-    const asClient = rolesOn(c, subject.id).has('client')
-    row.as_client = asClient
-    return asClient ? row : maskShipper(row)
+    return toSubjectRow(toAnnualRow(c, labNameById.get(c.sample!.laboratory_id as string) ?? null), c, subject.id)
   }
   const pssRows = forClient.filter(c => c.sample!.sample_type === 'pss').map(shape)
   const ssRows = forClient.filter(c => c.sample!.sample_type === 'ss').map(shape)

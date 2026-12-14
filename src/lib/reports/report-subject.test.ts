@@ -6,6 +6,8 @@ import {
   sharedPairsNeeded,
   visibleToSubject,
   resolveSubject,
+  toSubjectRow,
+  ownShipperRows,
   narrowToSubject,
   type SubjectCompanyRow,
 } from './report-subject'
@@ -121,6 +123,26 @@ describe('resolveSubject — non-QC client majority', () => {
     const c = () => cert({ client: 'X' })
     const i = () => cert({ client: 'C', importer: 'X' })
     expect(resolveSubject(company({ is_qc_client: false }), [c(), i()])).toMatchObject({ role: 'importer', isParty: true })
+  })
+})
+
+describe('toSubjectRow / ownShipperRows', () => {
+  const base = () => ({
+    approval_date: '2026-01-05', certificate_number: 'X-1/26', exporter_name: 'Grano', seller_name: 'Volcafe',
+    importer_name: null, client_name: null, importer_contract_nr: null, roaster_name: null,
+    container_nr: null, ico_marks: null, bags: 1, mt: 1, is_rejected: false,
+  })
+  it('keeps the shipper on the subject\'s own certificates', () => {
+    const r = toSubjectRow(base(), cert({ client: 'X' }), 'X')
+    expect(r).toMatchObject({ as_client: true, exporter_name: 'Grano' })
+  })
+  it('masks the shipper to the seller where the subject is not the client', () => {
+    const r = toSubjectRow(base(), cert({ client: 'C', importer: 'X' }), 'X')
+    expect(r).toMatchObject({ as_client: false, exporter_name: 'Volcafe' })
+  })
+  it('ownShipperRows drops only as_client:false rows', () => {
+    const rows = [{ as_client: true }, { as_client: false }, {}]
+    expect(ownShipperRows(rows)).toHaveLength(2)
   })
 })
 

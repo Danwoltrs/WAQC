@@ -17,7 +17,7 @@ describe('sankeyVisible', () => {
     expect(visible('party_roaster', [row({})])).toBe(false)
   })
   it('shows a party chain with two sellers', () => {
-    expect(visible('party_roaster', [row({}), row({ exporter_name: 'Seller B' })])).toBe(true)
+    expect(visible('party_roaster', [row({}), row({ seller_name: 'Seller B' })])).toBe(true)
   })
   it('keeps the two-column gate for a client of type importer, even when it branches', () => {
     expect(visible('importer', [row({}), row({ seller_name: 'Seller B' })])).toBe(false)

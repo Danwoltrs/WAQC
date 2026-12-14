@@ -1,9 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   isRoasterCompany,
+  maskShipper,
   resolveClientSankeyType,
   type ClientSankeyType,
   type RawCertSampleRow,
+  type WeeklySSCertRow,
 } from '@/lib/report-data'
 import { fetchShareWithAllClients, shareKey } from '@/lib/approval-notification/send-queue'
 
@@ -47,6 +49,23 @@ export function rolesOn(c: RawCertSampleRow, subjectId: string): Set<SubjectRole
   if (s.importer_id === subjectId) roles.add('importer')
   if (s.roaster_id === subjectId) roles.add('roaster')
   return roles
+}
+
+/**
+ * Mark a mapped row with whether the subject is the certificate's client, and
+ * mask the shipper when it is not (only the client sees the shipper). Call per
+ * certificate, before any aggregation, rating or Sankey reads exporter_name.
+ */
+export function toSubjectRow<T extends WeeklySSCertRow>(row: T, c: RawCertSampleRow, subjectId: string): T {
+  const asClient = rolesOn(c, subjectId).has('client')
+  row.as_client = asClient
+  return asClient ? row : maskShipper(row)
+}
+
+/** Rows of certificates the subject is the client of; only these name a shipper. */
+export const isOwnShipperRow = (r: { as_client?: boolean }): boolean => r.as_client !== false
+export function ownShipperRows<T extends { as_client?: boolean }>(rows: T[]): T[] {
+  return rows.filter(isOwnShipperRow)
 }
 
 function isRoasterOnly(c: RawCertSampleRow, subjectId: string): boolean {
