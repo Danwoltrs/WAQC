@@ -21,6 +21,20 @@ vi.mock('@/lib/portal/qc-portal-gate', async (orig) => ({
     }),
   }),
 }))
+// Companies by handle: 'fantasy-roasters' is one company, 'twin-co' is two.
+vi.mock('@/lib/portal/company-handle', async (orig) => {
+  const real = await orig<any>()
+  const byHandle: Record<string, string[]> = {
+    'fantasy-roasters': ['11111111-1111-4111-8111-111111111111'],
+    'twin-co': ['22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333'],
+  }
+  return {
+    ...real,
+    companiesByHandle: async (_admin: unknown, handle: string) => byHandle[handle] ?? [],
+    uniqueHandleFor: async (_admin: unknown, id: string, name: string) =>
+      (byHandle[real.companyHandle(name)] ?? []).length === 1 ? real.companyHandle(name) : id,
+  }
+})
 vi.mock('@/lib/portal/invite-service', () => ({ loadCompanyIdentity: async () => ({ name: 'Fantasy Roasters', logoUrl: 'https://x/logo.png' }) }))
 
 import { GET } from './route'
@@ -74,5 +88,49 @@ describe('GET /api/portal/me', () => {
     const res = await viewAs()
     expect(res.status).toBe(200)
     expect((await res.json()).viewAs).toBe(true)
+  })
+
+  describe('the company named by its fantasy name', () => {
+    const open = (company: string) => GET({ nextUrl: new URL(`http://x/api/portal/me?company=${company}`) } as any)
+    const staff = { full_name: 'Ana', email: 'ana@wolthers.com', qc_role: 'lab_quality_manager', is_global_admin: false }
+
+    it('opened by id, it hands back the fantasy-name handle for the address', async () => {
+      profileRow.current = staff
+      labType.current = 'hq'
+      const body = await (await open(CO)).json()
+      expect(body.companies[0]).toMatchObject({ id: CO, handle: 'fantasy-roasters' })
+    })
+
+    it('opened by handle, it finds the company and keeps the handle', async () => {
+      profileRow.current = staff
+      labType.current = 'hq'
+      const body = await (await open('fantasy-roasters')).json()
+      expect(body.companies[0]).toMatchObject({ id: CO, handle: 'fantasy-roasters' })
+    })
+
+    it('a handle that names no company is a 404', async () => {
+      profileRow.current = staff
+      labType.current = 'hq'
+      expect((await open('nobody-here')).status).toBe(404)
+    })
+
+    it('a handle two companies share says to open it from the client page', async () => {
+      profileRow.current = staff
+      labType.current = 'hq'
+      const res = await open('twin-co')
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toMatch(/More than one client/)
+    })
+
+    it('the name as typed (spaces, capitals, accents) finds it too', async () => {
+      profileRow.current = staff
+      labType.current = 'hq'
+      const body = await (await open('F%C3%A1ntasy%20Roasters')).json()
+      expect(body.companies[0]).toMatchObject({ id: CO, handle: 'fantasy-roasters' })
+    })
+
+    it('an address with nothing usable is refused before any lookup', async () => {
+      expect((await open('%20--%20')).status).toBe(400)
+    })
   })
 })

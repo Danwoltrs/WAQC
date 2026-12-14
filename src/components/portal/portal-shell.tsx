@@ -3,9 +3,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { portalFetch, withCompany } from '@/lib/portal/portal-fetch'
-import type { PortalMe } from '@/lib/portal/portal-me'
+import type { PortalCompany, PortalMe } from '@/lib/portal/portal-me'
 import { PORTAL_ACCESS_HQ_ONLY } from '@/lib/auth/lab-scope'
 import { PortalTopNav } from './portal-top-nav'
+import { companyHandle } from '@/lib/portal/company-handle'
 import { usePortalFilters } from '@/lib/portal/use-portal-filters'
 import { firstVisibleHref, visibleNav } from './portal-nav'
 import { PortalProvider } from './portal-context'
@@ -29,6 +30,17 @@ function useForceLightTheme() {
   }, [])
 }
 
+/**
+ * The company the address asks for: by its fantasy-name handle, by its id (an
+ * old link), or by its name as typed ('Swiss Water').
+ */
+export function findRequestedCompany(me: PortalMe, requested: string | null): PortalCompany | undefined {
+  const wanted = requested?.trim().toLowerCase() ?? ''
+  if (!wanted) return undefined
+  const asHandle = companyHandle(requested)
+  return me.companies.find((c) => c.id.toLowerCase() === wanted || c.handle === wanted || (!!asHandle && c.handle === asHandle))
+}
+
 export function PortalShell({ children }: { children: React.ReactNode }) {
   useForceLightTheme()
   usePortalLightBody()
@@ -41,6 +53,8 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    // Already loaded for this company (say the address just went from its id to its name): no new call.
+    if (me && (!requested || findRequestedCompany(me, requested))) return
     let active = true
     ;(async () => {
       const res = await fetch(withCompany('/api/portal/me', requested))
@@ -53,7 +67,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
         router.replace('/auth/no-access')
         return
       }
-      if (res.status === 400) {
+      if (res.status === 400 || res.status === 404) {
         // The server's own text, e.g. a staff member who opened /portal without a client.
         const body = await res.json().catch(() => null)
         setError(typeof body?.error === 'string' ? body.error : 'The portal could not load. Please refresh the page.')
@@ -65,14 +79,29 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       if (active) setError('The portal could not load. Please refresh the page.')
     })
     return () => { active = false }
-  }, [requested, router])
+  }, [requested, router, me])
 
+  // The address names the company by its fantasy name (its handle); an old link may still carry its id.
   const company = useMemo(
-    () => (me ? me.companies.find((c) => c.id === requested) ?? me.companies[0] ?? null : null),
+    () => (me ? findRequestedCompany(me, requested) ?? me.companies[0] ?? null : null),
     [me, requested],
   )
 
-  const switchCompany = useCallback((id: string) => router.push(withCompany(pathname, id)), [router, pathname])
+  // Show the fantasy name in the address, not the id, keeping every other parameter.
+  useEffect(() => {
+    if (!company || requested === company.handle) return
+    const params = new URLSearchParams(searchParams.toString())
+    params.set('company', company.handle)
+    router.replace(`${pathname}?${params.toString()}`)
+  }, [company, requested, searchParams, pathname, router])
+
+  const switchCompany = useCallback(
+    (id: string) => {
+      const next = me?.companies.find((c) => c.id === id)
+      router.push(withCompany(pathname, next?.handle ?? id))
+    },
+    [router, pathname, me],
+  )
   const scopedFetch = useCallback(
     (path: string, init?: RequestInit) => portalFetch(path, company?.id ?? null, init),
     [company?.id],
@@ -82,7 +111,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   const overviewVisible = items.some((i) => i.href === '/portal')
   useEffect(() => {
     if (company && pathname === '/portal' && !overviewVisible && items.length > 0) {
-      router.replace(withCompany(firstVisibleHref(items), company.id))
+      router.replace(withCompany(firstVisibleHref(items), company.handle))
     }
   }, [company, pathname, overviewVisible, items, router])
 
@@ -117,6 +146,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           logoUrl={company.logoUrl}
           query={linkQuery}
           companyId={company.id}
+          companyHandle={company.handle}
           companies={me.companies.map((c) => ({ id: c.id, name: c.name }))}
           onSwitchCompany={switchCompany}
           onSignOut={signOut}

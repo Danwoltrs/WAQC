@@ -13,7 +13,7 @@ export function formatCalendarDate(ymd: string): string {
   return format(new Date(y, m - 1, d), 'd MMM yyyy')
 }
 
-export function QualitiesTable({ qualities, companyId, carried }: { qualities: QualityListRow[]; companyId: string; carried: string }) {
+export function QualitiesTable({ qualities, companyHandle, carried }: { qualities: QualityListRow[]; companyHandle: string; carried: string }) {
   const origins = Array.from(new Set(qualities.map(q => q.origin)))
   return (
     <section className="overflow-x-auto rounded-[10px] border-[0.5px] border-black/10 bg-[#F9F9FA] px-6 py-3">
@@ -27,7 +27,7 @@ export function QualitiesTable({ qualities, companyId, carried }: { qualities: Q
             {qualities.filter(q => q.origin === origin).map(q => (
               <tr key={q.id} className="hover:bg-black/[0.03]">
                 <td className={`${td} font-semibold`}>
-                  <Link href={withCarried(`/portal/qualities/${q.id}`, companyId, carried)} className="hover:underline">{q.name}</Link>
+                  <Link href={withCarried(`/portal/qualities/${q.id}`, companyHandle, carried)} className="hover:underline">{q.name}</Link>
                 </td>
                 <td className={td}>{q.labName ?? '-'}</td>
                 <td className={td}>

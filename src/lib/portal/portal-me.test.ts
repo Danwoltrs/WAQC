@@ -12,8 +12,8 @@ describe('buildExternalMe', () => {
     expect(me).toEqual({
       kind: 'external', fullName: 'Ana Lima', email: 'ana@client.com', viewAs: false,
       companies: [
-        { id: 'a', name: 'Alpha Coffee SA', keys: { views: ['qc_certificates'], capabilities: [] }, isCompanyAdmin: false, logoUrl: null },
-        { id: 'b', name: 'Beta Roasters', keys: { views: ['qc_samples'], capabilities: [] }, isCompanyAdmin: true, logoUrl: 'https://x/b.png' },
+        { id: 'a', name: 'Alpha Coffee SA', handle: 'alpha-coffee-sa', keys: { views: ['qc_certificates'], capabilities: [] }, isCompanyAdmin: false, logoUrl: null },
+        { id: 'b', name: 'Beta Roasters', handle: 'beta-roasters', keys: { views: ['qc_samples'], capabilities: [] }, isCompanyAdmin: true, logoUrl: 'https://x/b.png' },
       ],
     })
   })

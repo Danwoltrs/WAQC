@@ -5,11 +5,13 @@ import { withCarried } from '@/lib/portal/portal-fetch'
 import type { PortalNavItem } from './portal-nav'
 
 export function PortalTopNav({
-  pathname, items, companyId, companies, logoUrl, query = '', onSwitchCompany, onSignOut,
+  pathname, items, companyId, companyHandle, companies, logoUrl, query = '', onSwitchCompany, onSignOut,
 }: {
   pathname: string
   items: PortalNavItem[]
   companyId: string
+  /** What links put in ?company=: the fantasy-name handle (falls back to the id). */
+  companyHandle?: string
   companies: { id: string; name: string }[]
   logoUrl: string | null
   /** Period and flow-filter params ('period=..&seller=..') that follow the user from tab to tab. */
@@ -18,7 +20,7 @@ export function PortalTopNav({
   onSignOut: () => void
 }) {
   const current = companies.find((c) => c.id === companyId)
-  const hrefFor = (href: string) => withCarried(href, companyId, query)
+  const hrefFor = (href: string) => withCarried(href, companyHandle ?? companyId, query)
   return (
     <header className="border-b border-black/10 bg-white">
       <div className="mx-auto flex max-w-[1280px] items-center justify-between px-8 py-3.5">

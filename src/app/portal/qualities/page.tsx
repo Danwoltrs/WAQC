@@ -73,7 +73,7 @@ export default function PortalQualitiesPage() {
     body = (
       <div className="space-y-4">
         <OriginSummary origins={data.origins} />
-        <QualitiesTable qualities={data.qualities} companyId={company.id} carried={periodKey ? `period=${encodeURIComponent(periodKey)}` : ''} />
+        <QualitiesTable qualities={data.qualities} companyHandle={company.handle} carried={periodKey ? `period=${encodeURIComponent(periodKey)}` : ''} />
       </div>
     )
   }

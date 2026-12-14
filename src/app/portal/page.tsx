@@ -78,7 +78,7 @@ export default function PortalOverviewPage() {
   if (failed) return errorNotice
   if (!data) return <div className="text-sm text-black/40">Loading...</div>
   const noPaths = data.paths.length === 0
-  const allCertificatesHref = withCarried('/portal/certificates', company.id, linkQuery)
+  const allCertificatesHref = withCarried('/portal/certificates', company.handle, linkQuery)
   const noCerts = `No certificates in ${data.period.label}`
 
   const { flow } = model

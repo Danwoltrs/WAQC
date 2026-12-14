@@ -86,7 +86,7 @@ export default function PortalQualityDetailPage() {
 
   const back = (
     <Link
-      href={withCarried('/portal/qualities', company.id, periodKey ? `period=${encodeURIComponent(periodKey)}` : '')}
+      href={withCarried('/portal/qualities', company.handle, periodKey ? `period=${encodeURIComponent(periodKey)}` : '')}
       className="inline-flex items-center gap-1 text-[13px] text-black/40 hover:text-black"
     >
       <ChevronLeft className="h-4 w-4" /> Qualities

@@ -13,7 +13,7 @@ vi.mock('next/navigation', () => ({
 const portalFetch = vi.fn()
 let companyId = 'c1'
 vi.mock('@/components/portal/portal-context', () => ({
-  usePortal: () => ({ fetch: portalFetch, company: { id: companyId, name: 'X' } }),
+  usePortal: () => ({ fetch: portalFetch, company: { id: companyId, name: 'X', handle: companyId } }),
   PortalNotice: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
 }))
 
