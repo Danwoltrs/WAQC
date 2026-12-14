@@ -167,6 +167,17 @@ describe('buildRejectionOverview', () => {
     expect(o.sellers[1].showShippers).toBe(false)
   })
 
+  it('never makes a shipper group out of a non-client row', () => {
+    const o = buildRejectionOverview([
+      row({ seller_name: 'Volcafe', exporter_name: 'Grano', as_client: true, violations: [Q] }),
+      row({ seller_name: 'Volcafe', exporter_name: 'Volcafe', as_client: false, violations: [Q] }),
+      row({ seller_name: 'Volcafe', exporter_name: 'Volcafe', as_client: false, violations: [F] }),
+    ])!
+    expect(o.sellers[0].certificates).toBe(3)
+    expect(o.sellers[0].showShippers).toBe(false)
+    expect(o.sellers[0].shippers.map(s => s.shipper).sort()).toEqual(['', 'Grano'])
+  })
+
   it('falls back to the shipper when no seller is recorded', () => {
     const o = buildRejectionOverview([row({ seller_name: null, exporter_name: 'Cooxupé', violations: [Q] })])!
     expect(o.sellers[0].seller).toBe('Cooxupé')

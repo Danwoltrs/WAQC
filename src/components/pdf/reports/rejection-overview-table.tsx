@@ -153,8 +153,8 @@ export function RejectionOverviewTable({
               <Text style={styles.sellerMeta}>{s.certificates} rejected · {fmtMt(s.mt)} MT</Text>
             </View>
             {s.shippers.map(sh => (
-              <View key={sh.shipper}>
-                {s.showShippers && (
+              <View key={sh.shipper || 'no-shipper'}>
+                {s.showShippers && sh.shipper !== '' && (
                   <View style={styles.shipperRow} wrap={false} minPresenceAhead={20}>
                     <Text style={styles.shipperName}>Shipper: {sh.shipper}</Text>
                     <Text style={styles.shipperMeta}>· {sh.rows.length}</Text>

@@ -179,7 +179,10 @@ export function buildRejectionOverview(rows: PerformanceRow[]): RejectionOvervie
 
   // Seller falls back to the shipper, like the Seller chart (bySeller).
   const sellerOf = (o: OverviewRow) => o.row.seller_name?.trim() || o.row.exporter_name?.trim() || 'Not recorded'
-  const shipperOf = (o: OverviewRow) => o.row.exporter_name?.trim() || 'Not recorded'
+  // Non-client rows (a party report's supplier side) carry the seller in exporter_name; they get
+  // no shipper group name ('') so no "Shipper:" sub-heading can hold a seller.
+  const shipperOf = (o: OverviewRow) =>
+    o.row.as_client === false ? '' : o.row.exporter_name?.trim() || 'Not recorded'
 
   const bySeller = new Map<string, OverviewRow[]>()
   for (const o of rejected) bySeller.set(sellerOf(o), [...(bySeller.get(sellerOf(o)) ?? []), o])
@@ -194,7 +197,7 @@ export function buildRejectionOverview(rows: PerformanceRow[]): RejectionOvervie
         .map(([s, rs]) => ({ name: s, n: rs.length, rs }))
         .sort(byCountThenName)
         .map(({ name: shipper, rs }) => ({ shipper, rows: rs }))
-      return { seller: name, certificates: list.length, mt: mtOf(list), showShippers: shippers.length > 1, shippers }
+      return { seller: name, certificates: list.length, mt: mtOf(list), showShippers: shippers.filter(sh => sh.shipper !== '').length > 1, shippers }
     })
 
   const failing: RejectionOverview['failing'] = {}
