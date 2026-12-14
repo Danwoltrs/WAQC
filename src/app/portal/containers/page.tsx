@@ -113,7 +113,7 @@ export default function PortalContainersPage() {
     <div>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-xl font-semibold">Containers</h1>
-        <input type="search" aria-label="Search containers" placeholder="Container, contract, certificate, vessel or BL"
+        <input type="search" aria-label="Search containers" placeholder="Container, contract, seller, vessel or BL"
           value={search} onChange={e => setSearch(e.target.value)}
           className="w-72 rounded-[6px] border-[0.5px] border-black/10 bg-white px-3 py-1.5 text-xs" />
       </div>

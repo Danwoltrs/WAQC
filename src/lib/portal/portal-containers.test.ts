@@ -198,6 +198,11 @@ describe('matchContainerSearch', () => {
     for (const q of ['', 'msnu', '42089', 'sag-1', 'aurora', 'bl99']) expect(matchContainerSearch(row, q)).toBe(true)
     expect(matchContainerSearch(row, 'zzz')).toBe(false)
   })
+  it('matches the seller and quality, ignoring accents', () => {
+    expect(matchContainerSearch({ ...row, seller: 'OFI' }, 'ofi')).toBe(true)
+    expect(matchContainerSearch({ ...row, seller: 'Cooxupé' }, 'cooxupe')).toBe(true)
+    expect(matchContainerSearch({ ...row, quality: 'Dunkin' }, 'dunkin')).toBe(true)
+  })
   it('matches a container number typed without its punctuation, but not bare digits across it', () => {
     expect(matchContainerSearch(row, 'MSNU1115004')).toBe(true)
     expect(matchContainerSearch(row, '1115004')).toBe(false)

@@ -1,5 +1,6 @@
 // src/lib/portal/portal-certificates.ts
 import type { PortalCertFact } from './portal-facts'
+import { foldForSearch } from './search-fold'
 
 export function certificatePdfUrl(certificateId: string, companyId: string): string {
   return `/api/portal/certificates/${encodeURIComponent(certificateId)}/pdf?company=${encodeURIComponent(companyId)}`
@@ -36,10 +37,14 @@ export function factToCertRow(fact: PortalCertFact, companyId: string): PortalCe
   }
 }
 
-/** Case-insensitive search on contract ref, certificate number and container. Empty matches all. */
+/**
+ * Search on contract ref, certificate number, container, seller, importer,
+ * quality and origin; case and accents ignored ("cooxupe" finds "Cooxupé").
+ * Empty matches all.
+ */
 export function matchCertSearch(fact: PortalCertFact, query: string): boolean {
-  const q = query.trim().toLowerCase()
+  const q = foldForSearch(query.trim())
   if (!q) return true
-  return [fact.contractRef, fact.certificateNumber, fact.containerNr]
-    .some(v => typeof v === 'string' && v.toLowerCase().includes(q))
+  return [fact.contractRef, fact.certificateNumber, fact.containerNr, fact.seller, fact.importer, fact.quality, fact.origin]
+    .some(v => typeof v === 'string' && foldForSearch(v).includes(q))
 }

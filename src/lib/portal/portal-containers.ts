@@ -9,6 +9,7 @@ import { selectAllPages } from '@/lib/supabase-paged'
 import { selectInChunks } from '@/lib/supabase-in-chunks'
 import { shownCertificateNumber } from '@/lib/sample-reference'
 import { companyDisplayName } from '@/lib/contract-intake-mapping'
+import { foldForSearch } from './search-fold'
 
 export const MILESTONE_LABEL: Record<string, string> = {
   empty_to_shipper: 'Empty container at shipper',
@@ -210,12 +211,15 @@ export async function fetchPortalContainers(admin: SupabaseClient, companyId: st
   return [...lab, ...sysOnly]
 }
 
-/** Case-insensitive search over container, contract, certificate, vessel and BL. Empty matches all. */
+/**
+ * Search over container, contract, certificate, vessel, BL, seller and
+ * quality; case and accents ignored. Empty matches all.
+ */
 export function matchContainerSearch(row: PortalContainerRow, query: string): boolean {
-  const q = query.trim().toLowerCase()
+  const q = foldForSearch(query.trim())
   if (!q) return true
   // "msnu1115004" finds "MSNU 111.500-4"; only for queries with a letter, so contract numbers stay exact.
   if (/[a-z]/.test(q) && normalizeContainerNr(row.containerNr).includes(normalizeContainerNr(q))) return true
-  return [row.containerNr, ...row.contractRefs, ...row.certificates, row.vessel, row.bl]
-    .some(v => typeof v === 'string' && v.toLowerCase().includes(q))
+  return [row.containerNr, ...row.contractRefs, ...row.certificates, row.vessel, row.bl, row.seller, row.quality]
+    .some(v => typeof v === 'string' && foldForSearch(v).includes(q))
 }

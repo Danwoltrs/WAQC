@@ -31,6 +31,17 @@ describe('matchCertSearch', () => {
     expect(matchCertSearch(fact, 'zzz')).toBe(false)
     expect(matchCertSearch({ ...fact, containerNr: null, certificateNumber: null }, 'null')).toBe(false)
   })
+
+  it('matches the seller, importer, quality and origin too, ignoring case and accents', () => {
+    const ofi = { ...fact, seller: 'OFI' }
+    expect(matchCertSearch(ofi, 'OFI')).toBe(true)
+    expect(matchCertSearch(ofi, 'ofi')).toBe(true)
+    expect(matchCertSearch({ ...fact, seller: 'Cooxupé' }, 'cooxupe')).toBe(true)
+    expect(matchCertSearch({ ...fact, seller: 'Cooxupé' }, 'COOXUPÉ')).toBe(true)
+    expect(matchCertSearch({ ...fact, importer: 'Ecom' }, 'ecom')).toBe(true)
+    expect(matchCertSearch(fact, 'gc17')).toBe(true)
+    expect(matchCertSearch(fact, 'brazil')).toBe(true)
+  })
 })
 
 describe('certificatePdfUrl', () => {

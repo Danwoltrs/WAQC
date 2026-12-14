@@ -99,7 +99,7 @@ export default function PortalCertificatesPage() {
         <FilterTags tags={tags} hasFilters={hasFilters} onRemove={remove} onClear={clear} />
       </div>
       <div className="flex gap-2">
-        <input type="search" aria-label="Search certificates" placeholder="Contract, certificate or container"
+        <input type="search" aria-label="Search certificates" placeholder="Contract, certificate, container or seller"
           value={search} onChange={e => setSearch(e.target.value)}
           className="w-64 rounded-[6px] border-[0.5px] border-black/10 bg-white px-3 py-1.5 text-xs" />
         {periods.length > 0 && (
