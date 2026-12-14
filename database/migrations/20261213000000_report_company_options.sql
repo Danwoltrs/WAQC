@@ -61,7 +61,7 @@ AS $$
   )
   SELECT
     co.id AS company_id,
-    COALESCE(NULLIF(co.fantasy_name, ''), co.name) AS display_name,
+    COALESCE(NULLIF(btrim(co.fantasy_name), ''), co.name) AS display_name,
     COALESCE(co.is_qc_client, false) AS is_qc_client,
     a.has_client_role,
     a.has_importer_role,
@@ -72,10 +72,11 @@ AS $$
   FROM agg a
   JOIN companies co ON co.id = a.company_id
   -- 'W&A QC' is our own record, not a company anyone reports on.
-  WHERE COALESCE(NULLIF(co.fantasy_name, ''), co.name) <> 'W&A QC'
+  WHERE COALESCE(NULLIF(btrim(co.fantasy_name), ''), co.name) <> 'W&A QC'
   ORDER BY a.certs_12m DESC, display_name;
 $$;
 
+REVOKE EXECUTE ON FUNCTION public.report_company_options() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.report_company_options() TO authenticated;
 
 COMMIT;
