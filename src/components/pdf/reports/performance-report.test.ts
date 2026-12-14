@@ -56,6 +56,7 @@ const bucket = (over: Partial<PerformanceBucket> = {}): PerformanceBucket => ({
     { name: 'Cooxupe', approvedCount: 1, rejectedCount: 1, approvedBags: 333, rejectedBags: 333, approvedMt: 20.0, rejectedMt: 20.0, rejectionRate: 50 },
     { name: 'Ofi', approvedCount: 1, rejectedCount: 0, approvedBags: 333, rejectedBags: 0, approvedMt: 20.0, rejectedMt: 0, rejectionRate: 0 },
   ],
+  byRoaster: [],
   byExporter: [
     { name: 'Cooxupe', approvedCount: 1, rejectedCount: 1, approvedBags: 333, rejectedBags: 333, approvedMt: 20.0, rejectedMt: 20.0, rejectionRate: 50 },
     { name: 'Ofi', approvedCount: 1, rejectedCount: 0, approvedBags: 333, rejectedBags: 0, approvedMt: 20.0, rejectedMt: 0, rejectionRate: 0 },
@@ -85,7 +86,7 @@ const bucket = (over: Partial<PerformanceBucket> = {}): PerformanceBucket => ({
 })
 
 const base = (over: Partial<PerformanceReportData> = {}): PerformanceReportData => ({
-  client: { id: 'c', name: 'Ahold', logo_url: null, is_roaster: true, sankey_type: 'roaster' },
+  client: { id: 'c', name: 'Ahold', logo_url: null, is_roaster: true, sankey_type: 'roaster', role: 'client', is_party: false },
   period: { start_date: '2026-06-01T03:00:00.000Z', end_date: '2026-07-01T03:00:00.000Z', issued_at: '2026-07-06T12:00:00Z' },
   origin: 'Brazil',
   ratings: {

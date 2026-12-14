@@ -10,16 +10,14 @@
 
 import { SupabaseClient } from '@supabase/supabase-js'
 import { sankeyVisible } from './sankey-visibility'
-import { SUBJECT_SAMPLE_FIELDS } from './report-subject'
+import { SUBJECT_COMPANY_SELECT, SUBJECT_SAMPLE_FIELDS, narrowToSubject, type SubjectRole, type SubjectCompanyRow } from './report-subject'
 import {
   mapCertRowToReportRow,
-  reportRowClientId,
+  maskShipper,
   buildSankey,
   aggregateDefectBreakdown,
   extractGreenDefects,
   extractCuppingDefects,
-  isRoasterCompany,
-  resolveClientSankeyType,
   type RawCertSampleRow,
   type WeeklySSCertRow,
   type RejectionReasonRow,
@@ -138,6 +136,7 @@ export interface BucketAggregate {
   byImporter: GroupPerf[]
   bySeller: GroupPerf[]
   byExporter: GroupPerf[]
+  byRoaster: GroupPerf[]
   /** One row per reason, each rejected certificate counted ONCE under its
    *  worst reason (rejection-reasons.ts), severity order; sums to `rejected`. */
   rejectionReasons: RejectionReasonRow[]
@@ -171,6 +170,9 @@ export interface PerformanceReportData {
     logo_url: string | null
     is_roaster: boolean
     sankey_type: ClientSankeyType
+    /** The part the subject plays; a party (non-QC-client) sees only certificates it is on. */
+    role: SubjectRole
+    is_party: boolean
   }
   period: { start_date: string; end_date: string; issued_at: string }
   origin: string | null
@@ -356,6 +358,7 @@ export function aggregateBucket(rows: PerformanceRow[], metric: 'count' | 'bags'
     // fallback `buildSankey` applies, so chart and flow name the same companies.
     bySeller: groupBy(rows, r => r.seller_name?.trim() || r.exporter_name?.trim() || null),
     byExporter: groupBy(rows, r => r.exporter_name),
+    byRoaster: groupBy(rows, r => r.roaster_name),
     rejectionReasons,
     rejectedMultiReason: worst.multiReason,
     approvedByRegion: regionBreakdown(approved, metric),
@@ -473,18 +476,13 @@ export async function getPerformanceReportData(
 
   const { data: client, error: clientError } = await (supabase as any)
     .from('companies')
-    .select('id, name, fantasy_name, logo_url, company_types, trading_roles')
+    .select(SUBJECT_COMPANY_SELECT)
     .eq('id', clientId)
     .single()
   if (clientError || !client) {
     console.error('[performance-data] client not found:', clientId, clientError)
     return null
   }
-  const companyTypes: string[] = client.company_types ?? []
-  const tradingRoles: string[] = client.trading_roles ?? []
-  const clientIsRoaster = isRoasterCompany(companyTypes)
-  const clientDisplay = client.fantasy_name || client.name
-  const sankeyType: ClientSankeyType = resolveClientSankeyType(companyTypes, tradingRoles)
 
   // EVERY certificate issued in the window. A sample covering several contracts
   // is several sample rows — a lab unit plus siblings — each with its own
@@ -546,13 +544,16 @@ export async function getPerformanceReportData(
     return null
   }
 
-  // Filter by QC client on the certificate's own sample row — a sibling can be
-  // sold to a different client than its lab unit.
-  // A soft-deleted sample's certificate row survives for the audit; it is not
-  // a result any report counts.
-  const forClient = ((certs || []) as any[])
-    .filter(c => c.sample && !c.sample.deleted_at)
-    .filter(c => reportRowClientId(c as RawCertSampleRow) === clientId)
+  // Keep what the company may see: a client's own certificates, an importer's,
+  // a roaster's only when its client shares with all parties. A sibling can be
+  // sold to a different client than its lab unit, so this reads each
+  // certificate's own sample row. Soft-deleted samples are dropped here too.
+  const { subject, certs: forClient } = await narrowToSubject(
+    supabase as any,
+    client as SubjectCompanyRow,
+    (certs || []) as RawCertSampleRow[],
+  )
+  const sankeyType: ClientSankeyType = subject.sankeyType
 
   // `forClient` now spans the whole YTD window. Everything except the rating
   // tables must see ONLY the report period — the defect breakdown and the header
@@ -563,7 +564,12 @@ export async function getPerformanceReportData(
   const ytdBucketRows = (type: ReportBucketKey): PerformanceRow[] =>
     forClient
       .filter((c: any) => c.sample.sample_type === type)
-      .map((c: any) => toPerformanceRow(c as RawCertSampleRow))
+      .map((c: any) => {
+        const row = toPerformanceRow(c as RawCertSampleRow)
+        // A party never sees the shipper when a seller is named. Masked before
+        // any aggregation, rating or Sankey reads exporter_name.
+        return subject.isParty ? maskShipper(row) : row
+      })
 
   const ytdPssRows = ytdBucketRows('pss')
   const ytdSsRows = ytdBucketRows('ss')
@@ -649,11 +655,16 @@ export async function getPerformanceReportData(
   const origin = [...originCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
 
   return {
-    client: { id: client.id, name: clientDisplay, logo_url: client.logo_url ?? null, is_roaster: clientIsRoaster, sankey_type: sankeyType },
+    client: {
+      id: subject.id, name: subject.display, logo_url: subject.logo_url ?? null,
+      is_roaster: subject.isRoaster, sankey_type: sankeyType,
+      role: subject.role, is_party: subject.isParty,
+    },
     period: { start_date: startDate, end_date: endDate, issued_at: new Date().toISOString() },
     origin,
     ratings: {
-      shippers: buildSupplierRatings(ytdPssRows, ytdSsRows, r => r.exporter_name),
+      // A party never sees shippers.
+      shippers: subject.isParty ? [] : buildSupplierRatings(ytdPssRows, ytdSsRows, r => r.exporter_name),
       // Seller falls back to the shipper, matching `bySeller` and `buildSankey`.
       sellers: buildSupplierRatings(ytdPssRows, ytdSsRows, r => r.seller_name || r.exporter_name),
       window: { start: ytdStart, end: endDate },

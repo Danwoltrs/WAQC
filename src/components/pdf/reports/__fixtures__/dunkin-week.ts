@@ -96,7 +96,7 @@ export function dunkinWeek(): PerformanceReportData {
     toRow(['2026-09-21T16:10:00Z', 'S052132-3', 37380, 'OFI', 'OFI', 'Mother Parkers', '', '', 3334, 'Cerrado Mineiro']),
   ].map(r => ({ ...r, container_nr: null, ico_marks: null, importer_contract_nr: r.importer_contract_nr || null }))
   return {
-    client: { id: 'dunkin', name: 'Dunkin', logo_url: null, is_roaster: false, sankey_type: 'final_buyer' },
+    client: { id: 'dunkin', name: 'Dunkin', logo_url: null, is_roaster: false, sankey_type: 'final_buyer', role: 'client', is_party: false },
     period: { start_date: '2026-09-21T03:00:00.000Z', end_date: '2026-09-26T03:00:00.000Z', issued_at: '2026-09-29T15:00:00.000Z' },
     origin: 'Brazil',
     ratings: {
