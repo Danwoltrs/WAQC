@@ -4,7 +4,7 @@ import * as fontkit from 'fontkit'
 import React from 'react'
 import { renderToBuffer, Document, Page } from '@react-pdf/renderer'
 import '@/components/pdf/certificate/certificate-styles'
-import { CertAppendixTable, visibleCols, totalsCols, shouldShowSeller, totalsRowsToRender } from './cert-appendix-table'
+import { CertAppendixTable, cellText, visibleCols, totalsCols, shouldShowSeller, totalsRowsToRender } from './cert-appendix-table'
 import type { WeeklySSCertRow } from '@/lib/report-data'
 
 const row = (over: Partial<WeeklySSCertRow> = {}): WeeklySSCertRow => ({
@@ -13,6 +13,14 @@ const row = (over: Partial<WeeklySSCertRow> = {}): WeeklySSCertRow => ({
   importer_contract_nr: 'P07113.000', roaster_name: 'Unsold', container_nr: 'TCKU 186.924-2',
   ico_marks: '002/4600/1551', bags: 333, mt: 20.0, is_rejected: false,
   ...over,
+})
+
+describe('cellText — shipper', () => {
+  it('shows the shipper on the subject’s own certificates and a dash where it is not the client', () => {
+    expect(cellText(row({ exporter_name: 'Veloso' }), 'shipper')).toBe('Veloso')
+    expect(cellText(row({ exporter_name: 'Veloso', as_client: true }), 'shipper')).toBe('Veloso')
+    expect(cellText(row({ exporter_name: 'Volcafe', as_client: false }), 'shipper')).toBe('—')
+  })
 })
 
 describe('visibleCols', () => {

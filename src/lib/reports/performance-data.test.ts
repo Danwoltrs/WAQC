@@ -686,7 +686,8 @@ describe('getPerformanceReportData — subject is any company', () => {
     ]
     const data = await run(fakeSupabase({ certs, company: party('imp-1', ['importer']) }), 'imp-1')
     expect(data!.ss!.rows[0].exporter_name).toBe('Volcafe')
-    expect(data!.ss!.byExporter.map(e => e.name)).toEqual(['Volcafe'])
+    expect(data!.ss!.byExporter).toEqual([])
+    expect(data!.ss!.bySeller.map(e => e.name)).toEqual(['Volcafe'])
     expect(data!.ratings.shippers).toEqual([])
     expect(JSON.stringify(data)).not.toContain('Veloso')
   })
@@ -718,6 +719,30 @@ describe('getPerformanceReportData — subject is any company', () => {
     expect(ex.exporter_name).toBe('Veloso')
     expect(both!.ratings.shippers.map(r => r.name)).toEqual(['Veloso'])
     expect(both!.ratings.shippers[0].total).toBe(1)
+  })
+
+  it('shipper headings on a QC-client report hold only the shippers of its own certificates', async () => {
+    const certs = [
+      cert({ certificate_number: 'O-1/26', sample: sample({
+        id: 'o', client_id: 'client-1',
+        exporter: { name: 'Veloso', fantasy_name: null }, seller: { name: 'Volcafe', fantasy_name: null },
+      }) }),
+      cert({ certificate_number: 'P-1/26', sample: sample({
+        id: 'p', client_id: 'other', importer_id: 'client-1',
+        exporter: { name: 'Hidden Shipper', fantasy_name: null }, seller: { name: 'Sucafina', fantasy_name: null },
+      }) }),
+    ]
+    const db = fakeSupabase({ certs, company: { ...CLIENT, company_types: ['importer'] } })
+    const data = await runSS(db)
+    expect(data!.ss!.rows).toHaveLength(2)
+    expect(data!.ss!.byExporter.map(e => e.name)).toEqual(['Veloso'])
+    expect(data!.ratings.shippers.map(r => r.name)).toEqual(['Veloso'])
+    const nodes = data!.ss!.sankey!.nodes
+    const col = (n: number) => nodes.filter((x: any) => x.column === n).map((x: any) => x.label)
+    expect(col(0)).toEqual(['Veloso'])
+    expect(col(1)).toEqual(expect.arrayContaining(['Volcafe', 'Sucafina']))
+    expect(JSON.stringify(data)).not.toContain('Hidden Shipper')
+    expect(data!.ss!.rows.find(r => r.certificate_number === 'P-1/26')!.as_client).toBe(false)
   })
 
   it('a QC client keeps its shipper breakdown and ratings', async () => {

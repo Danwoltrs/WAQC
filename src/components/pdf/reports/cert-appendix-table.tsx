@@ -131,11 +131,11 @@ const formatDate = (iso: string) => {
   return `${dd}/${mm}/${yyyy.slice(-2)}`
 }
 
-function cellText(r: WeeklySSCertRow, key: ColKey): string {
+export function cellText(r: WeeklySSCertRow, key: ColKey): string {
   switch (key) {
     case 'date': return formatDate(r.approval_date)
     case 'cert': return r.certificate_number
-    case 'shipper': return r.exporter_name || '—'
+    case 'shipper': return r.as_client === false ? '—' : r.exporter_name || '—'
     case 'client': return r.client_name || '—'
     case 'seller': return r.seller_name || '—'
     case 'importer': return r.importer_name || '—'

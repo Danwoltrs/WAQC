@@ -569,11 +569,11 @@ export async function getPerformanceReportData(
         // Only the certificate's client sees the shipper. Masked per certificate,
         // before any aggregation, rating or Sankey reads exporter_name.
         const asClient = rolesOn(c as RawCertSampleRow, subject.id).has('client')
-        ;(row as { _asClient?: boolean })._asClient = asClient
+        row.as_client = asClient
         return asClient ? row : maskShipper(row)
       })
 
-  const asClientRow = (r: PerformanceRow) => !!(r as { _asClient?: boolean })._asClient
+  const asClientRow = (r: PerformanceRow) => r.as_client !== false
   const ytdPssRows = ytdBucketRows('pss')
   const ytdSsRows = ytdBucketRows('ss')
   const inPeriod = (r: PerformanceRow) => new Date(r.approval_date).getTime() >= periodStartMs
@@ -637,11 +637,15 @@ export async function getPerformanceReportData(
 
   const bucket = (rows: PerformanceRow[], metric: 'count' | 'bags', breakdown: typeof pssBreakdown): PerformanceBucket => {
     const agg = aggregateBucket(rows, metric)
+    // Shipper headings hold only the subject's own certificates' shippers.
+    // (Party Sankey column 0 holds sellers; its rates come from the masked names.)
+    const sankeyScorecardGroups = subject.isParty ? agg.byExporter : groupBy(rows.filter(asClientRow), r => r.exporter_name)
+    agg.byExporter = groupBy(rows.filter(asClientRow), r => r.exporter_name)
     return {
       ...agg,
       rows,
       ...breakdown,
-      ...buildBucketSankey(rows, agg.byExporter, sankeyType, regionTableRows(agg)),
+      ...buildBucketSankey(rows, sankeyScorecardGroups, sankeyType, regionTableRows(agg)),
     }
   }
   const pss: PerformanceBucket | null = pssRows ? bucket(pssRows, 'count', pssBreakdown) : null

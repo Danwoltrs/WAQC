@@ -62,6 +62,9 @@ export interface WeeklySSCertRow {
   /** Bulk lots only: containers, for the "N containers in bulk" wording. */
   container_count?: number | null
   is_rejected: boolean
+  /** False when the report's subject is not this certificate's client (it is the importer or roaster):
+   *  the shipper is hidden from it. Undefined means true. */
+  as_client?: boolean
 }
 
 export interface RejectionReasonRow {
@@ -530,15 +533,19 @@ export function buildSankey(
       continue
     }
 
+    // A certificate the subject is not the client of has no shipper in this
+    // report: it enters the chain at the Seller column.
+    const hideShipper = r.as_client === false
+    if (hideShipper && type === 'importer') continue // 2-col chain: nothing left to link
     const sh = `shipper:${shipper}`
     const se = `seller:${seller}`
     const im = `importer:${importer}`
     const ro = `roaster:${roaster}`
 
-    if (!nodes.has(sh)) nodes.set(sh, { id: sh, label: shipper, column: 0, approvalRate: exporterRate.get(shipper) })
+    if (!hideShipper && !nodes.has(sh)) nodes.set(sh, { id: sh, label: shipper, column: 0, approvalRate: exporterRate.get(shipper) })
     if (!nodes.has(se)) nodes.set(se, { id: se, label: seller, column: 1 })
 
-    addLink(sh, se, bags)
+    if (!hideShipper) addLink(sh, se, bags)
 
     if (type === 'importer') {
       // 2-col chain — stop after shipper → seller.
@@ -552,6 +559,14 @@ export function buildSankey(
       if (!nodes.has(ro)) nodes.set(ro, { id: ro, label: roaster, column: 3 })
       addLink(im, ro, bags)
     }
+  }
+
+  let columnLabels = columns
+  // Only non-client certificates in the report: nothing sits in the Shipper
+  // column, and the layout needs contiguous columns, so close the gap.
+  if (nodes.size > 0 && ![...nodes.values()].some(n => n.column === 0)) {
+    for (const n of nodes.values()) n.column = (n.column - 1) as SankeyInputNode['column']
+    columnLabels = columns.slice(1)
   }
 
   const inputNodes = [...nodes.values()]
@@ -568,5 +583,5 @@ export function buildSankey(
     linkOpacity: layoutOpts.linkOpacity,
   })
 
-  return { layout, columns }
+  return { layout, columns: columnLabels }
 }
