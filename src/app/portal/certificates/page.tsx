@@ -9,11 +9,12 @@ import { PortalSessionEnded } from '@/lib/portal/portal-fetch'
 import { usePortalFilters } from '@/lib/portal/use-portal-filters'
 import { PortalNotice, usePortal } from '@/components/portal/portal-context'
 import { FilterTags, PeriodSelect } from '@/components/portal/portal-filter-bar'
+import { PINNED_TH, PORTAL_TABLE_BOX, PortalBarControls } from '@/components/portal/portal-bar'
 
 interface CertData { period: PortalPeriod; periods: PortalPeriod[]; certificates: PortalCertRow[] }
 interface Tagged<T> { companyId: string; periodKey: string | null; query: string; value: T }
 
-const th = 'px-1.5 py-2 text-left text-[11px] font-medium uppercase tracking-[0.04em] text-black/40 border-b-[0.5px] border-black/10'
+const th = `${PINNED_TH} px-1.5 py-2 text-left text-[11px] font-medium uppercase tracking-[0.04em] text-black/40 border-b-[0.5px] border-black/10`
 const td = 'px-1.5 py-[9px] border-b-[0.5px] border-black/10'
 
 function issued(iso: string | null): string {
@@ -92,20 +93,24 @@ export default function PortalCertificatesPage() {
 
   if (denied) return <PortalNotice>Certificates are not part of your access.</PortalNotice>
 
+  const controls = (
+    <div className="flex gap-2">
+      <input type="search" aria-label="Search certificates" placeholder="Contract, certificate, container or seller"
+        value={search} onChange={e => setSearch(e.target.value)}
+        className="w-64 rounded-[6px] border-[0.5px] border-black/10 bg-white px-3 py-1.5 text-xs" />
+      {periods.length > 0 && (
+        <PeriodSelect periods={periods} periodKey={periodKey ?? data?.period.key ?? periods[0].key} onPeriod={choosePeriod} />
+      )}
+    </div>
+  )
   const header = (
     <div className="flex flex-wrap items-center justify-between gap-4">
       <div className="flex flex-wrap items-center gap-3.5">
         <h1 className="text-xl font-semibold">Certificates</h1>
         <FilterTags tags={tags} hasFilters={hasFilters} onRemove={remove} onClear={clear} />
       </div>
-      <div className="flex gap-2">
-        <input type="search" aria-label="Search certificates" placeholder="Contract, certificate, container or seller"
-          value={search} onChange={e => setSearch(e.target.value)}
-          className="w-64 rounded-[6px] border-[0.5px] border-black/10 bg-white px-3 py-1.5 text-xs" />
-        {periods.length > 0 && (
-          <PeriodSelect periods={periods} periodKey={periodKey ?? data?.period.key ?? periods[0].key} onPeriod={choosePeriod} />
-        )}
-      </div>
+      {controls}
+      <PortalBarControls>{controls}</PortalBarControls>
     </div>
   )
 
@@ -118,7 +123,7 @@ export default function PortalCertificatesPage() {
     const rows = data.certificates
     const empty = hasFilters || q ? 'No certificates match' : `No certificates in ${data.period.label}`
     body = (
-      <section className="overflow-x-auto rounded-[10px] border-[0.5px] border-black/10 bg-[#F9F9FA] px-6 py-3">
+      <section className={PORTAL_TABLE_BOX}>
         <table className="w-full border-collapse text-[13px]">
           <thead>
             <tr>

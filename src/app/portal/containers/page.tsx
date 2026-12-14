@@ -3,10 +3,11 @@ import { useEffect, useMemo, useState } from 'react'
 import type { PortalContainerRow } from '@/lib/portal/portal-containers'
 import { PortalSessionEnded } from '@/lib/portal/portal-fetch'
 import { PortalNotice, usePortal } from '@/components/portal/portal-context'
+import { PINNED_TH, PORTAL_TABLE_BOX, PortalBarControls } from '@/components/portal/portal-bar'
 
 interface Tagged<T> { companyId: string; query: string; value: T }
 
-const th = 'px-1.5 py-2 text-left text-[11px] font-medium uppercase tracking-[0.04em] text-black/40 border-b-[0.5px] border-black/10'
+const th = `${PINNED_TH} px-1.5 py-2 text-left text-[11px] font-medium uppercase tracking-[0.04em] text-black/40 border-b-[0.5px] border-black/10`
 const td = 'px-1.5 py-[9px] border-b-[0.5px] border-black/10 align-top'
 const HEADERS = ['Container', 'Received', 'Certificate(s)', 'Result', 'Contract', 'Quality', 'Seller', 'Seal', 'Vessel / voyage', 'BL', 'ETD', 'ETA', 'Status']
 
@@ -71,6 +72,12 @@ export default function PortalContainersPage() {
 
   if (denied) return <PortalNotice>Containers are not part of your access.</PortalNotice>
 
+  const searchBox = (
+    <input type="search" aria-label="Search containers" placeholder="Container, contract, seller, vessel or BL"
+      value={search} onChange={e => setSearch(e.target.value)}
+      className="w-72 rounded-[6px] border-[0.5px] border-black/10 bg-white px-3 py-1.5 text-xs" />
+  )
+
   let body
   if (failed) {
     body = <PortalNotice>Could not load containers. Please refresh.</PortalNotice>
@@ -78,7 +85,7 @@ export default function PortalContainersPage() {
     body = <div className="text-sm text-black/40">Loading...</div>
   } else {
     body = (
-      <section className="overflow-x-auto rounded-[10px] border-[0.5px] border-black/10 bg-[#F9F9FA] px-6 py-3">
+      <section className={PORTAL_TABLE_BOX}>
         <table className="w-full border-collapse text-[13px]">
           <thead><tr>{HEADERS.map(h => <th key={h} className={th}>{h}</th>)}</tr></thead>
           <tbody>
@@ -113,9 +120,8 @@ export default function PortalContainersPage() {
     <div>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-xl font-semibold">Containers</h1>
-        <input type="search" aria-label="Search containers" placeholder="Container, contract, seller, vessel or BL"
-          value={search} onChange={e => setSearch(e.target.value)}
-          className="w-72 rounded-[6px] border-[0.5px] border-black/10 bg-white px-3 py-1.5 text-xs" />
+        {searchBox}
+        <PortalBarControls>{searchBox}</PortalBarControls>
       </div>
       <div className="mt-[18px]">{body}</div>
     </div>

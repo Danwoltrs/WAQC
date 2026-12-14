@@ -7,6 +7,10 @@ export interface PortalState {
   company: PortalCompany
   switchCompany: (id: string) => void
   fetch: (path: string, init?: RequestInit) => Promise<Response>
+  /** Where the slim bar takes a page's controls (PortalBarControls); absent outside the shell. */
+  barSlot?: HTMLElement | null
+  /** Whether the menu is the slim bar (the page has scrolled down). */
+  compact?: boolean
 }
 
 const PortalContext = createContext<PortalState | null>(null)

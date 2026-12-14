@@ -8,6 +8,7 @@ import { PortalNotice, usePortal } from '@/components/portal/portal-context'
 import { PeriodSelect } from '@/components/portal/portal-filter-bar'
 import { OriginSummary, type OriginCard } from '@/components/portal/qualities/origin-summary'
 import { QualitiesTable } from '@/components/portal/qualities/qualities-table'
+import { PortalBarControls } from '@/components/portal/portal-bar'
 
 interface QualitiesData { period: PortalPeriod; periods: PortalPeriod[]; origins: OriginCard[]; qualities: QualityListRow[] }
 interface Key { companyId: string; periodKey: string | null }
@@ -78,13 +79,15 @@ export default function PortalQualitiesPage() {
     )
   }
 
+  const period = periods.length > 0 && (
+    <PeriodSelect periods={periods} periodKey={periodKey ?? data?.period.key ?? periods[0].key} onPeriod={choosePeriod} />
+  )
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-xl font-semibold">Qualities</h1>
-        {periods.length > 0 && (
-          <PeriodSelect periods={periods} periodKey={periodKey ?? data?.period.key ?? periods[0].key} onPeriod={choosePeriod} />
-        )}
+        {period}
+        <PortalBarControls>{period}</PortalBarControls>
       </div>
       <div className="mt-[18px]">{body}</div>
     </div>

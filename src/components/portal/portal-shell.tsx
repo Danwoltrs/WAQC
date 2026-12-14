@@ -11,6 +11,7 @@ import { usePortalFilters } from '@/lib/portal/use-portal-filters'
 import { firstVisibleHref, visibleNav } from './portal-nav'
 import { PortalProvider } from './portal-context'
 import { usePortalLightBody } from './use-portal-light-body'
+import { usePortalBar } from './portal-bar'
 
 /** The portal is light-only: undo the app theme's `dark` class while it is open. */
 function useForceLightTheme() {
@@ -51,6 +52,8 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   const { linkQuery } = usePortalFilters()
   const [me, setMe] = useState<PortalMe | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const bar = usePortalBar()
+  const [barSlot, setBarSlot] = useState<HTMLElement | null>(null)
 
   useEffect(() => {
     // Already loaded for this company (say the address just went from its id to its name): no new call.
@@ -132,15 +135,21 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <PortalProvider value={{ me, company, switchCompany, fetch: scopedFetch }}>
-      <div className="portal-light min-h-screen bg-white text-neutral-900">
+    <PortalProvider value={{ me, company, switchCompany, fetch: scopedFetch, barSlot, compact: bar.compact }}>
+      <div
+        className="portal-light min-h-screen bg-white text-neutral-900"
+        style={{ '--portal-sticky-top': `${bar.stickyTop}px` } as React.CSSProperties}
+      >
+        <div ref={bar.stickyRef} className="sticky top-0 z-30">
         {me.viewAs && (
-          <div className="bg-[#556b2f] px-6 py-2 text-center text-xs text-white">
+          <div className={`bg-[#556b2f] px-6 text-center text-white ${bar.compact ? 'py-1 text-[11px]' : 'py-2 text-xs'}`}>
             Viewing the portal as {company.name} sees it.{' '}
             {company.isCompanyAdmin ? 'Team changes you make here are made as Wolthers staff.' : 'Read-only.'}
           </div>
         )}
         <PortalTopNav
+          compact={bar.compact}
+          slotRef={setBarSlot}
           pathname={pathname}
           items={items}
           logoUrl={company.logoUrl}
@@ -151,6 +160,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           onSwitchCompany={switchCompany}
           onSignOut={signOut}
         />
+        </div>
         <main className="mx-auto max-w-[1280px] px-8 py-7">{children}</main>
       </div>
     </PortalProvider>

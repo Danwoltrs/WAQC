@@ -3,8 +3,9 @@ import { format } from 'date-fns'
 import type { QualityListRow } from '@/lib/portal/portal-qualities'
 import { withCarried } from '@/lib/portal/portal-fetch'
 import { approvalBandColor, pctText } from './approval-band'
+import { PINNED_TH, PORTAL_TABLE_BOX } from '../portal-bar'
 
-const th = 'px-1.5 py-2 text-left text-[11px] font-medium uppercase tracking-[0.04em] text-black/40 border-b-[0.5px] border-black/10'
+const th = `${PINNED_TH} px-1.5 py-2 text-left text-[11px] font-medium uppercase tracking-[0.04em] text-black/40 border-b-[0.5px] border-black/10`
 const td = 'px-1.5 py-[9px] border-b-[0.5px] border-black/10'
 
 /** 'YYYY-MM-DD' is a calendar date: build it as a local date so no timezone shifts it. */
@@ -16,7 +17,7 @@ export function formatCalendarDate(ymd: string): string {
 export function QualitiesTable({ qualities, companyHandle, carried }: { qualities: QualityListRow[]; companyHandle: string; carried: string }) {
   const origins = Array.from(new Set(qualities.map(q => q.origin)))
   return (
-    <section className="overflow-x-auto rounded-[10px] border-[0.5px] border-black/10 bg-[#F9F9FA] px-6 py-3">
+    <section className={PORTAL_TABLE_BOX}>
       <table className="w-full border-collapse text-[13px]">
         <thead>
           <tr>{['Quality', 'Laboratory', 'Version','Certificates', 'PSS approved', 'SS approved'].map(h => <th key={h} className={th}>{h}</th>)}</tr>

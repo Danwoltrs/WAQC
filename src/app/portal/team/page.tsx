@@ -91,9 +91,9 @@ export default function PortalTeamPage() {
       </div>
       {failed && <PortalNotice>Could not refresh the team. Showing the last loaded list.</PortalNotice>}
 
-      <div className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-neutral-100">
+      <div className="overflow-clip rounded-2xl bg-white shadow-sm ring-1 ring-neutral-100">
         <table className="w-full text-sm">
-          <thead className="bg-neutral-50 text-left text-neutral-500">
+          <thead className="text-left text-neutral-500 [&_th]:bg-neutral-50 lg:[&_th]:sticky lg:[&_th]:top-[var(--portal-sticky-top,0px)] lg:[&_th]:z-10">
             <tr>
               <th className="px-5 py-3 font-medium">Person</th>
               <th className="px-5 py-3 font-medium">Access</th>
