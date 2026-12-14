@@ -396,6 +396,23 @@ describe('maskShipper', () => {
   })
 })
 
+describe('buildSankey — only non-client rows', () => {
+  it.each([
+    ['final_buyer', 3],
+    ['roaster', 2],
+  ] as const)('%s closes the Shipper gap without throwing', (type, cols) => {
+    const rows: WeeklySSCertRow[] = [{
+      approval_date: '2026-01-05', certificate_number: 'X-1/26', exporter_name: 'Volcafe', seller_name: 'Volcafe',
+      importer_name: 'Coffee America', client_name: 'Mother Parkers', importer_contract_nr: null, roaster_name: 'Mother Parkers',
+      container_nr: null, ico_marks: null, bags: 300, mt: 18, is_rejected: false, as_client: false,
+    }]
+    const { layout, columns } = buildSankey(rows, [], type)
+    expect(columns).toHaveLength(cols)
+    expect(layout.nodes.length).toBeGreaterThan(0)
+    expect(Math.min(...layout.nodes.map(n => n.column))).toBe(0)
+  })
+})
+
 describe('buildSankey — party chains', () => {
   const row = (over: Partial<WeeklySSCertRow>): WeeklySSCertRow => ({
     approval_date: '2026-01-05', certificate_number: 'X-1/26', exporter_name: 'Volcafe', seller_name: 'Volcafe',

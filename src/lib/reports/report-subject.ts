@@ -94,12 +94,24 @@ export function resolveSubject(company: SubjectCompanyRow, certs: RawCertSampleR
       sankeyType: resolveClientSankeyType(company.company_types, company.trading_roles),
     }
   }
+  let asClient = 0
   let asRoaster = 0
   let asImporter = 0
   for (const c of certs) {
     const roles = rolesOn(c, company.id)
+    if (roles.has('client')) asClient++
     if (roles.has('roaster')) asRoaster++
     if (roles.has('importer')) asImporter++
+  }
+  // A company that is not a QC client but is mostly the client on its certificates reads as a client report.
+  if (asClient > asImporter && asClient > asRoaster) {
+    return {
+      ...base,
+      role: 'client',
+      isParty: false,
+      isRoaster: isRoasterCompany(company.company_types),
+      sankeyType: resolveClientSankeyType(company.company_types, company.trading_roles),
+    }
   }
   const role: SubjectRole = asRoaster > asImporter ? 'roaster' : 'importer'
   return {

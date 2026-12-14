@@ -110,6 +110,20 @@ describe('resolveSubject', () => {
   })
 })
 
+describe('resolveSubject — non-QC client majority', () => {
+  it('resolves as a client subject when client certificates outnumber importer and roaster ones', () => {
+    const c = () => cert({ client: 'X' })
+    const i = () => cert({ client: 'C', importer: 'X' })
+    const s = resolveSubject(company({ is_qc_client: false, company_types: ['roaster'] }), [c(), c(), i()])
+    expect(s).toMatchObject({ role: 'client', isParty: false, isRoaster: true, sankeyType: 'roaster' })
+  })
+  it('stays a party when client does not strictly lead', () => {
+    const c = () => cert({ client: 'X' })
+    const i = () => cert({ client: 'C', importer: 'X' })
+    expect(resolveSubject(company({ is_qc_client: false }), [c(), i()])).toMatchObject({ role: 'importer', isParty: true })
+  })
+})
+
 describe('narrowToSubject', () => {
   it('fails closed when the settings read errors', async () => {
     const db = fakeDb({ data: null, error: { message: 'boom' } })

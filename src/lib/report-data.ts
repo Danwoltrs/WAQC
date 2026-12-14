@@ -522,12 +522,12 @@ export function buildSankey(
     const roaster = (r.roaster_name?.trim() || 'Unsold')
 
     if (type === 'party_roaster' || type === 'party_importer') {
-      // Rows are masked: exporter_name already holds the seller.
+      // Column 0 is the seller (falls back to the masked exporter), not the shipper.
       const party = type === 'party_roaster'
         ? { id: `importer:${importer}`, label: importer }
         : { id: `roaster:${roaster}`, label: roaster }
-      const first = `seller:${shipper}`
-      if (!nodes.has(first)) nodes.set(first, { id: first, label: shipper, column: 0, approvalRate: exporterRate.get(shipper) })
+      const first = `seller:${seller}`
+      if (!nodes.has(first)) nodes.set(first, { id: first, label: seller, column: 0, approvalRate: exporterRate.get(seller) })
       if (!nodes.has(party.id)) nodes.set(party.id, { id: party.id, label: party.label, column: 1 })
       addLink(first, party.id, bags)
       continue
