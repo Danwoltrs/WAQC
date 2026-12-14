@@ -15,7 +15,8 @@ import { MainLayout } from '@/components/layout/main-layout'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { SearchableSelect, type SearchableSelectOption } from '@/components/ui/searchable-select'
+import { CompanyReportPicker } from '@/components/reports/company-report-picker'
+import type { ReportCompanyOption } from '@/lib/reports/report-companies'
 import { FileText, Loader2, Eye, Activity } from 'lucide-react'
 import Link from 'next/link'
 import { useToast } from '@/hooks/use-toast'
@@ -43,7 +44,7 @@ export default function ReportsPage() {
   const defaultWeek = useMemo(() => getPreviousWorkWeek(), [])
   const defaultHalf = useMemo(() => previousHalfMonth(new Date()), [])
 
-  const [clients, setClients] = useState<SearchableSelectOption[]>([])
+  const [clients, setClients] = useState<ReportCompanyOption[]>([])
   const [clientId, setClientId] = useState<string>('')
   const [loadingClients, setLoadingClients] = useState(true)
   const [active, setActive] = useState<ActivePreview | null>(null)
@@ -55,22 +56,15 @@ export default function ReportsPage() {
     let cancelled = false
     async function loadClients() {
       try {
-        const res = await fetch('/api/clients?is_qc_client=true&limit=500')
-        if (!res.ok) throw new Error('Failed to load clients')
+        const res = await fetch('/api/reports/companies')
+        if (!res.ok) throw new Error('Failed to load companies')
         const json = await res.json()
-        const opts: SearchableSelectOption[] = (json.clients || [])
-          .map((c: any) => ({
-            value: c.id,
-            label: c.fantasy_name || c.company || c.name || c.id,
-          }))
-          .sort((a: SearchableSelectOption, b: SearchableSelectOption) =>
-            a.label.localeCompare(b.label)
-          )
+        const opts: ReportCompanyOption[] = json.companies || []
         if (!cancelled) setClients(opts)
       } catch (err) {
         console.error(err)
         toast({
-          title: 'Could not load clients',
+          title: 'Could not load companies',
           description: 'Please refresh and try again.',
           variant: 'destructive',
         })
@@ -86,7 +80,7 @@ export default function ReportsPage() {
 
   const openPreview = (kind: ReportKind) => (start: string, end: string) => {
     if (!clientId) {
-      toast({ title: 'Pick a client', variant: 'destructive' })
+      toast({ title: 'Pick a company', variant: 'destructive' })
       return
     }
     if (!start || !end) {
@@ -101,7 +95,7 @@ export default function ReportsPage() {
     setPreviewOpen(true)
   }
 
-  const clientName = clients.find(c => c.value === clientId)?.label || 'Client'
+  const clientName = clients.find(c => c.id === clientId)?.label || 'Company'
 
   return (
     <MainLayout>
@@ -121,20 +115,17 @@ export default function ReportsPage() {
         <div className="sticky top-0 z-20 -mx-6 !mt-0 bg-background px-6 pb-2 pt-6">
           <Card className="rounded-[20px]">
             <CardContent className="pt-6">
-              <Label className="text-xs mb-2 block">Client</Label>
+              <Label className="text-xs mb-2 block">Company</Label>
               {loadingClients ? (
                 <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Loading clients…
+                  Loading companies…
                 </div>
               ) : (
-                <SearchableSelect
+                <CompanyReportPicker
                   options={clients}
                   value={clientId}
                   onValueChange={setClientId}
-                  placeholder="Select a QC client"
-                  searchPlaceholder="Search clients…"
-                  emptyMessage="No QC clients found"
                 />
               )}
             </CardContent>
@@ -202,7 +193,7 @@ export default function ReportsPage() {
                 <Button
                   onClick={() => {
                     if (!clientId) {
-                      toast({ title: 'Pick a client', variant: 'destructive' })
+                      toast({ title: 'Pick a company', variant: 'destructive' })
                       return
                     }
                     setActive({ kind: ANNUAL_KIND, start: '', end: '' })
