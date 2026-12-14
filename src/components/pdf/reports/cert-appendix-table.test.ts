@@ -7,6 +7,18 @@ import '@/components/pdf/certificate/certificate-styles'
 import { CertAppendixTable, cellText, visibleCols, totalsCols, shouldShowSeller, totalsRowsToRender } from './cert-appendix-table'
 import type { WeeklySSCertRow } from '@/lib/report-data'
 
+function collectTexts(node: unknown): string[] {
+  if (node === null || node === undefined || typeof node === 'boolean') return []
+  if (typeof node === 'string' || typeof node === 'number') return [String(node)]
+  if (Array.isArray(node)) return node.flatMap(collectTexts)
+  if (typeof node === 'object' && 'type' in (node as Record<string, unknown>)) {
+    const { type, props } = node as { type: unknown; props?: { children?: unknown } }
+    if (typeof type === 'function') return collectTexts((type as (p: unknown) => unknown)(props))
+    return collectTexts(props?.children)
+  }
+  return []
+}
+
 const row = (over: Partial<WeeklySSCertRow> = {}): WeeklySSCertRow => ({
   approval_date: '2026-02-26T00:00:00Z', certificate_number: '36.686/26',
   exporter_name: 'Cooxupe', seller_name: 'Cooxupe', importer_name: 'Coffee America', client_name: 'Ahold',
@@ -193,5 +205,20 @@ describe('CertAppendixTable', () => {
     ))
     const buf = await renderToBuffer(el as any)
     expect(buf.length).toBeGreaterThan(1000)
+  })
+})
+
+describe('CertAppendixTable on a party report', () => {
+  it('never prints the shipper, even on an unmasked row', () => {
+    const el = CertAppendixTable({
+      rows: [row({ exporter_name: 'Veloso', seller_name: 'Volcafe' })],
+      totals: { approved: { certificate_count: 1, bag_count: 333, mt: 20 }, rejected: { certificate_count: 0, bag_count: 0, mt: 0 } },
+      hideRoasterCol: false,
+      hideShipperCol: true,
+    })
+    const texts = collectTexts(el)
+    expect(texts).toContain('Volcafe')
+    expect(texts).not.toContain('Shipper')
+    expect(texts.some(t => t.includes('Veloso'))).toBe(false)
   })
 })

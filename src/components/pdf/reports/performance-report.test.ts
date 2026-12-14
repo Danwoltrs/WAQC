@@ -371,7 +371,8 @@ describe('PerformanceReport content', () => {
       expect(texts).toContain('Mother Parkers')
       expect(texts).toContain('Volcafe')
       expect(texts).not.toContain('By shipper')
-      expect(texts.some(t => t.includes('Veloso'))).toBe(false)
+      // The shipper-never-appears guarantee is in performance-data.test.ts;
+      // the appendix-level defence is in cert-appendix-table.test.ts.
     })
 
     it('has no Client column when every row names one client, or none', () => {
@@ -382,11 +383,11 @@ describe('PerformanceReport content', () => {
     })
 
     it('hides the Importer column on an importer report, and keeps it on a roaster report', () => {
-      const asImporter = collectTexts(PerformanceReport({ data: partyData() }))
-      expect(asImporter).not.toContain('Importer')
-      // Two importers, so the column would otherwise show.
+      // Two importers, so only the role rule can hide the column.
       const two = partyBucket()
       two.byImporter = [roasterGroup('Pazar'), roasterGroup('Other')]
+      const asImporter = collectTexts(PerformanceReport({ data: partyData(two) }))
+      expect(asImporter).not.toContain('Importer')
       const asRoaster = collectTexts(PerformanceReport({ data: partyData(two, 'roaster') }))
       expect(asRoaster).toContain('Importer')
     })
