@@ -16,6 +16,7 @@ const row = (over: Partial<PerformanceRow> = {}): PerformanceRow => ({
   exporter_name: 'Cooxupe',
   seller_name: 'Cooxupe',
   importer_name: 'Coffee America',
+  client_name: 'Ahold',
   importer_contract_nr: 'IR1',
   roaster_name: 'Unsold',
   container_nr: 'C1',
@@ -236,13 +237,13 @@ describe('buildBucketSankey', () => {
     const built = buildBucketSankey(
       [
         row({ exporter_name: 'Grano Trading', seller_name: 'Volcafe CH', importer_name: 'Ahold', bags: 350 }),
+        row({ exporter_name: 'Cooxupe', seller_name: 'Cooxupe', importer_name: 'Ahold', bags: 300 }),
         row({ exporter_name: 'Ecom', seller_name: 'Ecom', importer_name: 'Ahold', bags: 360, is_rejected: true }),
       ],
       [
         { name: 'Grano Trading', approvedCount: 1, rejectedCount: 0, approvedBags: 350, rejectedBags: 0, approvedMt: 21, rejectedMt: 0, rejectionRate: 0 },
       ],
       'roaster',
-      'Ahold',
     )
     expect(built.sankeyColumns).toEqual(['Shipper', 'Seller', 'Importer'])
     expect(built.showSankey).toBe(true)
@@ -250,7 +251,7 @@ describe('buildBucketSankey', () => {
   })
 
   it('hides a 2-column flow', () => {
-    const built = buildBucketSankey([row()], [], 'importer', 'Blaser')
+    const built = buildBucketSankey([row()], [], 'importer')
     expect(built.sankeyColumns).toEqual(['Shipper', 'Seller'])
     expect(built.showSankey).toBe(false)
   })
@@ -263,7 +264,6 @@ describe('buildBucketSankey', () => {
       [row({ exporter_name: 'Grano Trading', seller_name: 'Volcafe CH', importer_name: 'Ahold', bags: 0 })],
       [{ name: 'Grano Trading', approvedCount: 1, rejectedCount: 0, approvedBags: 0, rejectedBags: 0, approvedMt: 0, rejectedMt: 0, rejectionRate: 0 }],
       'roaster',
-      'Ahold',
     )
     expect(built.sankeyColumns).toEqual(['Shipper', 'Seller', 'Importer'])
     expect(built.sankey!.links).toEqual([])

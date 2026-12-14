@@ -101,6 +101,6 @@ export function annualFixture(o: AnnualFixtureOptions = {}): AnnualPerformanceRe
     client: { id: 'client-ahold', name: 'Ahold', logo_url: null, is_roaster: sankeyType === 'roaster', sankey_type: sankeyType },
     period: { year: 2026, issued_at: '2026-09-25T12:00:00.000Z' },
     origin: 'Brazil',
-    agg: buildAnnualAggregates(pss, ss, { sankeyType, clientDisplay: 'Ahold', quality: buildQualityFindings(lots) }),
+    agg: buildAnnualAggregates(pss, ss, { sankeyType, quality: buildQualityFindings(lots) }),
   }
 }

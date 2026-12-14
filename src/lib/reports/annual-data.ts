@@ -11,6 +11,8 @@
  * functions above it are unit-tested in isolation.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { sankeyVisible } from './sankey-visibility'
+import { SUBJECT_SAMPLE_FIELDS } from './report-subject'
 import {
   aggregateBucket,
   groupBy,
@@ -187,7 +189,7 @@ function computeKeyFigures(
 export function buildAnnualAggregates(
   pssRows: AnnualRow[],
   ssRows: AnnualRow[],
-  opts: { sankeyType: ClientSankeyType; clientDisplay: string; quality: QualityFindings },
+  opts: { sankeyType: ClientSankeyType; quality: QualityFindings },
 ): AnnualAggregates {
   const pss = aggregateBucket(pssRows, 'count')
   const ss = aggregateBucket(ssRows, 'bags')
@@ -205,7 +207,7 @@ export function buildAnnualAggregates(
 
   // Whole-year flow from approved SS rows (trade-relevant), charcoal bands.
   const { layout: sankey, columns: sankeyColumns } = buildSankey(
-    ssApproved, scorecardFromExporters(ss.byExporter), opts.sankeyType, opts.clientDisplay,
+    ssApproved, scorecardFromExporters(ss.byExporter), opts.sankeyType,
     ANNUAL_SANKEY_HEIGHT, { width: ANNUAL_SANKEY_WIDTH, palette: CHARCOAL_SANKEY_PALETTE, linkOpacity: 0.18 },
   )
 
@@ -229,7 +231,7 @@ export function buildAnnualAggregates(
     sankey, sankeyColumns,
     // buildSankey skips rows without a quantity, so a >2 column chain can
     // still have no links — gate on the links too, as the period reports do.
-    showSankey: sankeyColumns.length > 2 && sankey.links.length > 0,
+    showSankey: sankeyVisible(opts.sankeyType, sankeyColumns, sankey),
   }
 }
 
@@ -308,7 +310,7 @@ export async function getAnnualPerformanceReportData(
       sample:samples!certificates_sample_id_fkey(
         id, deleted_at, lab_source_sample_id, sample_type, client_id, origin, micro_origin, laboratory_id, container_nr, ico_number,
         bag_count, bag_weight_kg, bag_type, equivalent_60kg_bags, bags_quantity_mt, container_count,
-        buyer_contract_nr, importer_is_qc_client,
+        buyer_contract_nr, importer_is_qc_client, ${SUBJECT_SAMPLE_FIELDS},
         exporter:companies!samples_exporter_id_fkey(name,fantasy_name),
         seller:companies!samples_seller_id_fkey(name,fantasy_name),
         importer:companies!samples_importer_id_fkey(name,fantasy_name),
@@ -330,7 +332,7 @@ export async function getAnnualPerformanceReportData(
     .filter(c => c.sample && !c.sample.deleted_at)
     .filter(c => reportRowClientId(c as RawCertSampleRow) === clientId)
   const shape = (c: any) =>
-    toAnnualRow(c as RawCertSampleRow, { sankeyType, clientDisplay }, labNameById.get(c.sample.laboratory_id) ?? null)
+    toAnnualRow(c as RawCertSampleRow, labNameById.get(c.sample.laboratory_id) ?? null)
   const pssRows = forClient.filter((c: any) => c.sample.sample_type === 'pss').map(shape)
   const ssRows = forClient.filter((c: any) => c.sample.sample_type === 'ss').map(shape)
 
@@ -343,7 +345,7 @@ export async function getAnnualPerformanceReportData(
   const origin = [...originCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
 
   const quality = await loadQuality(supabase, opts.admin ?? null, [...pssRows, ...ssRows])
-  const agg = buildAnnualAggregates(pssRows, ssRows, { sankeyType, clientDisplay, quality })
+  const agg = buildAnnualAggregates(pssRows, ssRows, { sankeyType, quality })
 
   return {
     client: { id: client.id, name: clientDisplay, logo_url: client.logo_url ?? null, is_roaster: clientIsRoaster, sankey_type: sankeyType },

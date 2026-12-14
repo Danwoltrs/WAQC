@@ -9,6 +9,8 @@
  */
 
 import { SupabaseClient } from '@supabase/supabase-js'
+import { sankeyVisible } from './sankey-visibility'
+import { SUBJECT_SAMPLE_FIELDS } from './report-subject'
 import {
   mapCertRowToReportRow,
   reportRowClientId,
@@ -374,11 +376,8 @@ export function sortAppendixRows(rows: PerformanceRow[]): PerformanceRow[] {
 }
 
 /** Map a raw cert row → a PerformanceRow, carrying region + raw violations. */
-function toPerformanceRow(
-  c: RawCertSampleRow,
-  ctx: { sankeyType: ClientSankeyType; clientDisplay: string },
-): PerformanceRow {
-  const base = mapCertRowToReportRow(c, ctx)
+function toPerformanceRow(c: RawCertSampleRow): PerformanceRow {
+  const base = mapCertRowToReportRow(c)
   const enriched = base as PerformanceRow & { _violations?: string[]; _labId?: string }
   enriched.region = c.sample?.micro_origin ?? null
   enriched._violations = rejectionViolations(!!c.is_rejected, c.compliance_violations, (c as { override_comment?: string | null }).override_comment)
@@ -440,7 +439,6 @@ export function buildBucketSankey(
   rows: PerformanceRow[],
   byExporter: GroupPerf[],
   sankeyType: ClientSankeyType,
-  clientDisplay: string,
   /** Rows the Page B region tables print above the flow (0 = no tables). */
   regionTableRows: number = 0,
 ): { sankey: SankeyLayoutResult | null; sankeyColumns: string[]; showSankey: boolean } {
@@ -453,7 +451,7 @@ export function buildBucketSankey(
     ? SANKEY_HEIGHT_COMPACT
     : sankeyHeightUnderRegions(regionTableRows)
   // Full page width: A4 landscape less the 24pt margins.
-  const built = buildSankey(approved, scorecardFromExporters(byExporter), sankeyType, clientDisplay, height, { width: SANKEY_WIDTH_PAGE })
+  const built = buildSankey(approved, scorecardFromExporters(byExporter), sankeyType, height, { width: SANKEY_WIDTH_PAGE })
   return {
     sankey: built.layout,
     sankeyColumns: built.columns,
@@ -463,7 +461,7 @@ export function buildBucketSankey(
     // having links too, or the panel prints only the chart's own
     // "Not enough supply-chain data" placeholder under a "Supply chain flow"
     // heading that promised more.
-    showSankey: built.columns.length > 2 && built.layout.links.length > 0,
+    showSankey: sankeyVisible(sankeyType, built.columns, built.layout),
   }
 }
 
@@ -529,7 +527,7 @@ export async function getPerformanceReportData(
         sample:samples!certificates_sample_id_fkey(
           id, deleted_at, lab_source_sample_id, sample_type, client_id, origin, micro_origin, container_nr, ico_number,
           bag_count, bag_weight_kg, bag_type, equivalent_60kg_bags, bags_quantity_mt, container_count,
-          buyer_contract_nr, importer_is_qc_client,
+          buyer_contract_nr, importer_is_qc_client, ${SUBJECT_SAMPLE_FIELDS},
           exporter:companies!samples_exporter_id_fkey(name,fantasy_name),
           seller:companies!samples_seller_id_fkey(name,fantasy_name),
           importer:companies!samples_importer_id_fkey(name,fantasy_name),
@@ -565,7 +563,7 @@ export async function getPerformanceReportData(
   const ytdBucketRows = (type: ReportBucketKey): PerformanceRow[] =>
     forClient
       .filter((c: any) => c.sample.sample_type === type)
-      .map((c: any) => toPerformanceRow(c as RawCertSampleRow, { sankeyType, clientDisplay }))
+      .map((c: any) => toPerformanceRow(c as RawCertSampleRow))
 
   const ytdPssRows = ytdBucketRows('pss')
   const ytdSsRows = ytdBucketRows('ss')
@@ -634,7 +632,7 @@ export async function getPerformanceReportData(
       ...agg,
       rows,
       ...breakdown,
-      ...buildBucketSankey(rows, agg.byExporter, sankeyType, clientDisplay, regionTableRows(agg)),
+      ...buildBucketSankey(rows, agg.byExporter, sankeyType, regionTableRows(agg)),
     }
   }
   const pss: PerformanceBucket | null = pssRows ? bucket(pssRows, 'count', pssBreakdown) : null

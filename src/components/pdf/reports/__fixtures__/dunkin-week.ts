@@ -51,6 +51,7 @@ const toRow = ([date, contract, cert, shipper, importer, roaster, container, ico
     exporter_name: shipper,
     seller_name: shipper,
     importer_name: importer,
+    client_name: 'Dunkin',
     importer_contract_nr: contract,
     roaster_name: roaster,
     container_nr: container || null,
@@ -84,7 +85,7 @@ function bucket(rows: PerformanceRow[], metric: 'count' | 'bags'): PerformanceBu
     ],
     defectLoad: { avg: 25, max: 28.2, graded: 15 },
     cuppingDefects: [{ name: 'Hard (riado)', kind: 'fault', count: 3 }],
-    ...buildBucketSankey(rows, agg.byExporter, 'final_buyer', 'Dunkin', regionTableRows(agg)),
+    ...buildBucketSankey(rows, agg.byExporter, 'final_buyer', regionTableRows(agg)),
   } as PerformanceBucket
 }
 

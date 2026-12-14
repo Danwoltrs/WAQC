@@ -37,7 +37,7 @@ describe('buildAnnualAggregates', () => {
   ]
 
   it('produces per-exporter PSS (count) and SS (bags) buckets', () => {
-    const agg = buildAnnualAggregates(pssRows, ssRows, { sankeyType: 'importer', clientDisplay: 'Test Co', quality: emptyQualityFindings() })
+    const agg = buildAnnualAggregates(pssRows, ssRows, { sankeyType: 'importer', quality: emptyQualityFindings() })
     expect(agg.pss.totals.evaluated).toBe(2)
     expect(agg.ss.totals.bagsApproved).toBe(1200)
     expect(agg.pss.byExporter.map(g => g.name)).toContain('Comexim')
@@ -47,7 +47,7 @@ describe('buildAnnualAggregates', () => {
     // Eisa row has seller_name: null — must bucket under its shipper (Eisa),
     // not a placeholder, or the Seller Performance page and the Year Flow
     // Sankey a few pages later would name the same lot two different ways.
-    const agg = buildAnnualAggregates(pssRows, ssRows, { sankeyType: 'importer', clientDisplay: 'Test Co', quality: emptyQualityFindings() })
+    const agg = buildAnnualAggregates(pssRows, ssRows, { sankeyType: 'importer', quality: emptyQualityFindings() })
     const names = agg.bySellerPss.map(g => g.name)
     expect(names).toContain('Comexim')
     expect(names).toContain('Eisa')
@@ -58,12 +58,12 @@ describe('buildAnnualAggregates', () => {
     const noCounterparty = [
       row({ is_rejected: false, exporter_name: null, seller_name: null, importer_name: 'Imp A' }),
     ]
-    const agg = buildAnnualAggregates(noCounterparty, [], { sankeyType: 'importer', clientDisplay: 'Test Co', quality: emptyQualityFindings() })
+    const agg = buildAnnualAggregates(noCounterparty, [], { sankeyType: 'importer', quality: emptyQualityFindings() })
     expect(agg.bySellerPss).toEqual([])
   })
 
   it('builds by-origin and by-lab from combined rows', () => {
-    const agg = buildAnnualAggregates(pssRows, ssRows, { sankeyType: 'importer', clientDisplay: 'Test Co', quality: emptyQualityFindings() })
+    const agg = buildAnnualAggregates(pssRows, ssRows, { sankeyType: 'importer', quality: emptyQualityFindings() })
     expect(agg.byOrigin.map(g => g.name).sort()).toEqual(['Brazil', 'Colombia'])
     expect(agg.byLab.map(g => g.name).sort()).toEqual(['Buenaventura', 'Santos'])
     expect(agg.labsCovered.sort()).toEqual(['Buenaventura', 'Santos'])
@@ -73,7 +73,7 @@ describe('buildAnnualAggregates', () => {
   it('sets showSankey false when fewer than 3 columns resolve', () => {
     // single counterparty → not enough columns for a meaningful flow
     const thin = [row({ is_rejected: false, bags: 100, exporter_name: 'Comexim', importer_name: null })]
-    const agg = buildAnnualAggregates([], thin, { sankeyType: 'importer', clientDisplay: 'Test Co', quality: emptyQualityFindings() })
+    const agg = buildAnnualAggregates([], thin, { sankeyType: 'importer', quality: emptyQualityFindings() })
     expect(typeof agg.showSankey).toBe('boolean')
   })
 })
@@ -95,7 +95,7 @@ describe('toAnnualRow', () => {
         roaster: null,
       },
     } as any
-    const r = toAnnualRow(raw, { sankeyType: 'importer', clientDisplay: 'Test Co' }, 'Santos')
+    const r = toAnnualRow(raw, 'Santos')
     expect(r.origin).toBe('Brazil')
     expect(r.region).toBe('Cerrado')
     expect(r.laboratory_name).toBe('Santos')
@@ -119,7 +119,7 @@ describe('toAnnualRow', () => {
         roaster: null,
       },
     } as any
-    const r = toAnnualRow(raw, { sankeyType: 'importer', clientDisplay: 'Test Co' }, 'Santos')
+    const r = toAnnualRow(raw, 'Santos')
     expect(r.approval_date).toBe(knownTimestamp)
     expect(r.created_at).toBe(knownTimestamp)
     expect(r.approval_date).toBe(r.created_at)
@@ -249,7 +249,7 @@ describe('buildAnnualAggregates — redesign', () => {
   ]
 
   it('puts the glance, month sections, supplier review and key figures on the aggregates', () => {
-    const agg = buildAnnualAggregates(pss, ss, { sankeyType: 'roaster', clientDisplay: 'Ahold', quality })
+    const agg = buildAnnualAggregates(pss, ss, { sankeyType: 'roaster', quality })
     expect(agg.glance).toMatchObject({ basis: 'ss', bags: 960, mt: 57.6, containers: 2 })
     expect(agg.ssContainers).toEqual({ byShipper: { Comexim: 2 }, bySeller: { 'Comexim EU': 2 }, total: 2 })
     expect(agg.months.pss.byShipper.rows.map(r => r.name)).toEqual(['EISA'])
@@ -270,11 +270,14 @@ describe('buildAnnualAggregates — redesign', () => {
   })
 
   it('draws the year flow in the charcoal palette at the landscape size', () => {
-    const agg = buildAnnualAggregates(pss, ss, { sankeyType: 'roaster', clientDisplay: 'Ahold', quality })
+    const agg = buildAnnualAggregates(pss, ss, { sankeyType: 'roaster', quality })
     expect(agg.sankey.width).toBe(760)
     expect(agg.sankey.height).toBe(330)
     expect(agg.sankey.palette).toEqual(CHARCOAL_SANKEY_PALETTE)
-    expect(agg.showSankey).toBe(true)
+    // One shipper, one seller, one importer is a straight line: not drawn.
+    expect(agg.showSankey).toBe(false)
+    const branching = buildAnnualAggregates(pss, [...ss, annualRow({ exporter_name: 'Ecom', seller_name: 'Ecom', container_nr: 'C3' })], { sankeyType: 'roaster', quality })
+    expect(branching.showSankey).toBe(true)
   })
 
   it('adds importer and roaster grids only for a final-buyer client with more than one of them', () => {
@@ -282,15 +285,15 @@ describe('buildAnnualAggregates — redesign', () => {
       annualRow({ importer_name: 'OFI', roaster_name: 'Unsold' }),
       annualRow({ importer_name: 'Coffee America', roaster_name: 'Unsold' }),
     ]
-    const buyer = buildAnnualAggregates(rows, [], { sankeyType: 'final_buyer', clientDisplay: 'Dunkin', quality })
+    const buyer = buildAnnualAggregates(rows, [], { sankeyType: 'final_buyer', quality })
     expect(buyer.months.pss.byImporter?.rows.map(r => r.name).sort()).toEqual(['Coffee America', 'OFI'])
     expect(buyer.months.pss.byRoaster).toBeNull()
-    const roaster = buildAnnualAggregates(rows, [], { sankeyType: 'roaster', clientDisplay: 'Ahold', quality })
+    const roaster = buildAnnualAggregates(rows, [], { sankeyType: 'roaster', quality })
     expect(roaster.months.pss.byImporter).toBeNull()
   })
 
   it('falls back to pre-shipment figures for a client without shipment samples', () => {
-    const agg = buildAnnualAggregates(pss, [], { sankeyType: 'roaster', clientDisplay: 'Ahold', quality })
+    const agg = buildAnnualAggregates(pss, [], { sankeyType: 'roaster', quality })
     expect(agg.glance.basis).toBe('pss')
     expect(agg.keyFigures.ss).toBeNull()
     expect(agg.keyFigures.busiestMonth).toMatchObject({ label: 'Jun', unit: 'certificates' })
@@ -298,7 +301,7 @@ describe('buildAnnualAggregates — redesign', () => {
   })
 
   it('is zero-safe for a year without certificates', () => {
-    const agg = buildAnnualAggregates([], [], { sankeyType: 'roaster', clientDisplay: 'Ahold', quality })
+    const agg = buildAnnualAggregates([], [], { sankeyType: 'roaster', quality })
     expect(agg.glance.certificates.total).toBe(0)
     expect(agg.keyFigures).toMatchObject({ pss: null, ss: null, busiestMonth: null, topReason: null, largestShipper: null })
     expect(agg.supplierReview.shippers).toEqual([])

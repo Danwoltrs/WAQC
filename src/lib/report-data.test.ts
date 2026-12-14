@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
   mapCertRowToReportRow,
+  maskShipper,
+  buildSankey,
+  type WeeklySSCertRow,
   reportRowClientId,
   categorizeViolation,
   computeBagsAndMt,
@@ -35,6 +38,7 @@ const raw = (over: Partial<RawCertSampleRow> = {}): RawCertSampleRow => ({
     container_count: null,
     buyer_contract_nr: 'IR0005918-1',
     importer_is_qc_client: null,
+    client: { name: 'Ahold Delhaize', fantasy_name: 'Ahold', company_types: ['roaster'] },
     exporter: { name: 'Coop. Regional de Cafeicultores em Guaxupé Ltda.', fantasy_name: 'Cooxupé' },
     seller: { name: 'Cooxupe', fantasy_name: null },
     importer: { name: 'Coffee America', fantasy_name: null },
@@ -45,7 +49,7 @@ const raw = (over: Partial<RawCertSampleRow> = {}): RawCertSampleRow => ({
 
 describe('mapCertRowToReportRow', () => {
   it('maps joined cert/sample fields to a report row, preferring fantasy names', () => {
-    const row = mapCertRowToReportRow(raw(), { sankeyType: 'final_buyer', clientDisplay: 'Dunkin' })
+    const row = mapCertRowToReportRow(raw())
     expect(row.certificate_number).toBe('BR-000001/26')
     // exporter has a fantasy_name → it wins over the long legal name
     expect(row.exporter_name).toBe('Cooxupé')
@@ -60,25 +64,33 @@ describe('mapCertRowToReportRow', () => {
   it('falls back importer to the client name for roaster-type clients with no importer', () => {
     const row = mapCertRowToReportRow(
       raw({ sample: { ...raw().sample!, importer: null } }),
-      { sankeyType: 'roaster', clientDisplay: 'Ahold' },
     )
     expect(row.importer_name).toBe('Ahold')
+  })
+
+  it('leaves the importer blank for a client without a roaster tag and no flag', () => {
+    const row = mapCertRowToReportRow(
+      raw({ sample: { ...raw().sample!, importer: null, importer_is_qc_client: false, client: { name: 'Dunkin Brands', fantasy_name: 'Dunkin', company_types: [] } } }),
+    )
+    expect(row.importer_name).toBeNull()
+  })
+
+  it('carries the certificate\'s own client as client_name, fantasy name first', () => {
+    expect(mapCertRowToReportRow(raw()).client_name).toBe('Ahold')
   })
 
   it('names the QC client as importer when the sample flags the importer as the QC client', () => {
     // The certificate itself prints the client as importer on this flag
     // (certificate-data.ts), for any sample row; the report says the same.
     const row = mapCertRowToReportRow(
-      raw({ sample: { ...raw().sample!, importer: null, importer_is_qc_client: true } }),
-      { sankeyType: 'final_buyer', clientDisplay: 'Dunkin' },
+      raw({ sample: { ...raw().sample!, importer: null, importer_is_qc_client: true, client: { name: 'Dunkin Brands', fantasy_name: 'Dunkin', company_types: [] } } }),
     )
     expect(row.importer_name).toBe('Dunkin')
   })
 
   it('leaves the importer blank for a final-buyer client with no importer and no flag', () => {
     const row = mapCertRowToReportRow(
-      raw({ sample: { ...raw().sample!, importer: null, importer_is_qc_client: false } }),
-      { sankeyType: 'final_buyer', clientDisplay: 'Dunkin' },
+      raw({ sample: { ...raw().sample!, importer: null, importer_is_qc_client: false, client: { name: 'Dunkin Brands', fantasy_name: 'Dunkin', company_types: [] } } }),
     )
     expect(row.importer_name).toBeNull()
   })
@@ -89,7 +101,6 @@ describe('mapCertRowToReportRow', () => {
         ...raw().sample!, bag_type: 'bulk', bag_count: 720, bag_weight_kg: 21600,
         equivalent_60kg_bags: 720, bags_quantity_mt: 43.2, container_count: 2,
       } }),
-      { sankeyType: 'final_buyer', clientDisplay: 'Dunkin' },
     )
     expect(row.bags).toBe(720)
     expect(row.mt).toBe(43.2)
@@ -122,7 +133,6 @@ describe('mapCertRowToReportRow — sibling certificates', () => {
   const siblingRow = (over: Partial<RawSample> = {}) =>
     mapCertRowToReportRow(
       raw({ certificate_number: 'BR-000002/26', sample: sibling(over) }),
-      { sankeyType: 'final_buyer', clientDisplay: 'Dunkin' },
     )
 
   it('reports the sibling’s own buyer side, refs and quantity', () => {
@@ -157,7 +167,7 @@ describe('mapCertRowToReportRow — sibling certificates', () => {
   })
 
   it('names the QC client as importer when the sibling flags the importer as the QC client', () => {
-    const row = siblingRow({ importer: null, importer_is_qc_client: true })
+    const row = siblingRow({ importer: null, importer_is_qc_client: true, client: { name: 'Dunkin Brands', fantasy_name: 'Dunkin', company_types: [] } })
     expect(row.importer_name).toBe('Dunkin')
   })
 
@@ -170,7 +180,7 @@ describe('mapCertRowToReportRow — sibling certificates', () => {
       raw(),
       raw({ certificate_number: 'BR-000002/26', sample: sibling() }),
       raw({ certificate_number: 'BR-000003/26', sample: sibling({ id: 's3', bag_count: 100 }) }),
-    ].map(c => mapCertRowToReportRow(c, { sankeyType: 'final_buyer', clientDisplay: 'Dunkin' }))
+    ].map(c => mapCertRowToReportRow(c))
     expect(rows.map(r => r.bags)).toEqual([333, 275, 100])
     expect(rows.reduce((sum, r) => sum + (r.bags ?? 0), 0)).toBe(708)
   })
@@ -371,5 +381,45 @@ describe('isRoasterCompany', () => {
     expect(isRoasterCompany(['ROASTER'])).toBe(true)
     expect(isRoasterCompany(['exporter'])).toBe(false)
     expect(isRoasterCompany(null)).toBe(false)
+  })
+})
+
+describe('maskShipper', () => {
+  const r = (exporter_name: string | null, seller_name: string | null) =>
+    ({ exporter_name, seller_name } as WeeklySSCertRow)
+  it('replaces the shipper with the seller', () => {
+    expect(maskShipper(r('Veloso', 'Volcafe')).exporter_name).toBe('Volcafe')
+  })
+  it('keeps the shipper when no seller is recorded', () => {
+    expect(maskShipper(r('OFI', '  ')).exporter_name).toBe('OFI')
+    expect(maskShipper(r('OFI', null)).exporter_name).toBe('OFI')
+  })
+})
+
+describe('buildSankey — party chains', () => {
+  const row = (over: Partial<WeeklySSCertRow>): WeeklySSCertRow => ({
+    approval_date: '2026-01-05', certificate_number: 'X-1/26', exporter_name: 'Volcafe', seller_name: 'Volcafe',
+    importer_name: 'Coffee America', client_name: 'Mother Parkers', importer_contract_nr: null, roaster_name: 'Mother Parkers',
+    container_nr: null, ico_marks: null, bags: 300, mt: 18, is_rejected: false, ...over,
+  })
+  const score = [{ exporter_name: 'Volcafe', approval_rate: 95 }] as never
+
+  it('party_importer runs Seller to Roaster with no shipper node', () => {
+    const { layout, columns } = buildSankey([maskShipper(row({ exporter_name: 'Veloso' }))], score, 'party_importer')
+    expect(columns).toEqual(['Seller', 'Roaster'])
+    expect(layout.links.map(l => [l.source.label, l.target.label])).toEqual([['Volcafe', 'Mother Parkers']])
+    expect(layout.nodes.map(n => n.label)).not.toContain('Veloso')
+    expect(layout.nodes.find(n => n.label === 'Volcafe')?.approvalRate).toBe(95)
+  })
+
+  it('party_roaster runs Seller to Importer, unnamed importer is Unknown importer', () => {
+    const { layout, columns } = buildSankey([row({ importer_name: null })], score, 'party_roaster')
+    expect(columns).toEqual(['Seller', 'Importer'])
+    expect(layout.links.map(l => l.target.label)).toEqual(['Unknown importer'])
+  })
+
+  it('party_importer names a blank roaster Unsold', () => {
+    const { layout } = buildSankey([row({ roaster_name: null })], score, 'party_importer')
+    expect(layout.links.map(l => l.target.label)).toEqual(['Unsold'])
   })
 })

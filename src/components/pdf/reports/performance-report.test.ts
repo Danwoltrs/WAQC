@@ -67,13 +67,13 @@ const bucket = (over: Partial<PerformanceBucket> = {}): PerformanceBucket => ({
   rows: [
     {
       approval_date: '2026-06-02T00:00:00Z', certificate_number: 'SAX-011690/26',
-      exporter_name: 'Cooxupe', seller_name: 'Cooxupe', importer_name: 'Ahold',
+      exporter_name: 'Cooxupe', seller_name: 'Cooxupe', importer_name: 'Ahold', client_name: 'Ahold',
       importer_contract_nr: 'IR0007351-1', roaster_name: 'Unsold', container_nr: 'MSBU 286.641-9',
       ico_marks: '002/1848/1751', bags: 333, mt: 20.0, is_rejected: false, region: 'Cerrado',
     },
     {
       approval_date: '2026-06-03T00:00:00Z', certificate_number: 'SAX-011691/26',
-      exporter_name: 'Ofi', seller_name: 'Ofi', importer_name: 'Ahold',
+      exporter_name: 'Ofi', seller_name: 'Ofi', importer_name: 'Ahold', client_name: 'Ahold',
       importer_contract_nr: 'IR0007352-1', roaster_name: 'Unsold', container_nr: null,
       ico_marks: null, bags: 333, mt: 20.0, is_rejected: true, region: 'Cerrado',
     },
@@ -270,7 +270,7 @@ describe('PerformanceReport content', () => {
   it('shows the appendix Seller column once a row differs from its shipper, with separate approved/rejected totals', () => {
     const row = (over: Partial<PerformanceBucket['rows'][number]>) => ({
       approval_date: '2026-06-02T00:00:00Z', certificate_number: 'SAX-1',
-      exporter_name: 'Grano', seller_name: 'Volcafe', importer_name: 'Ahold',
+      exporter_name: 'Grano', seller_name: 'Volcafe', importer_name: 'Ahold', client_name: 'Ahold',
       importer_contract_nr: 'IR1', roaster_name: 'Unsold', container_nr: 'C1',
       ico_marks: null, bags: 400, mt: 24.0, is_rejected: false, region: 'Cerrado',
       ...over,
