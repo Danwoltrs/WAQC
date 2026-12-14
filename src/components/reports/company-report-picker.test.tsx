@@ -35,6 +35,31 @@ describe('CompanyReportPicker', () => {
     expect(screen.queryByText('Ahold')).toBeNull()
   })
 
+  it('typing "cafe" ignores hex-like ids: only Cafe Imports remains', () => {
+    const options: ReportCompanyOption[] = [
+      { id: 'cafe0000-1111', label: 'Mother Parkers', roles: ['Roaster'], certs3m: 1, certs6m: 2, certs12m: 3 },
+      { id: 'b0b0b0b0-2222', label: 'Cafe Imports', roles: ['Importer'], certs3m: 1, certs6m: 2, certs12m: 9 },
+    ]
+    render(<CompanyReportPicker options={options} value="" onValueChange={() => {}} />)
+    fireEvent.click(screen.getByRole('combobox'))
+    fireEvent.change(screen.getByPlaceholderText('Search companies…'), { target: { value: 'cafe' } })
+    expect(screen.getByText('Cafe Imports')).toBeTruthy()
+    expect(screen.queryByText('Mother Parkers')).toBeNull()
+  })
+
+  it('sorts by 12-month count desc, then label', () => {
+    const options: ReportCompanyOption[] = [
+      { id: 'a', label: 'Zeta', roles: [], certs3m: 0, certs6m: 0, certs12m: 5 },
+      { id: 'b', label: 'Beta', roles: [], certs3m: 0, certs6m: 0, certs12m: 5 },
+      { id: 'c', label: 'Alpha', roles: [], certs3m: 0, certs6m: 0, certs12m: 1 },
+      { id: 'd', label: 'Top', roles: [], certs3m: 0, certs6m: 0, certs12m: 50 },
+    ]
+    render(<CompanyReportPicker options={options} value="" onValueChange={() => {}} />)
+    fireEvent.click(screen.getByRole('combobox'))
+    const names = screen.getAllByRole('option').map((o) => o.textContent?.slice(0, 3))
+    expect(names).toEqual(['Top', 'Bet', 'Zet', 'Alp'])
+  })
+
   it('a row shows the role chip and the 12-month count', () => {
     open()
     expect(screen.getByText('Importer')).toBeTruthy()

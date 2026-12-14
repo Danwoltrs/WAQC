@@ -5,8 +5,7 @@
  * Each row shows the company name, its role chips and the certificate counts
  * for the last 3 / 6 / 12 months.
  *
- * cmdk trap: CommandItem value is the label (searchable) with the id as a
- * keyword; selection uses the id captured in the closure, never the value
+ * cmdk trap: CommandItem value is the label (searchable); selection uses the id captured in the closure, never the value
  * string, so two companies sharing a label still resolve correctly.
  */
 
@@ -34,6 +33,10 @@ interface CompanyReportPickerProps {
 
 export function CompanyReportPicker({ options, value, onValueChange, loading }: CompanyReportPickerProps) {
   const [open, setOpen] = React.useState(false)
+  const sorted = React.useMemo(
+    () => [...options].sort((a, b) => b.certs12m - a.certs12m || a.label.localeCompare(b.label)),
+    [options],
+  )
   const selected = options.find((o) => o.id === value)
 
   return (
@@ -60,11 +63,10 @@ export function CompanyReportPicker({ options, value, onValueChange, loading }: 
           <CommandList>
             <CommandEmpty>No companies found</CommandEmpty>
             <CommandGroup>
-              {options.map((option) => (
+              {sorted.map((option) => (
                 <CommandItem
                   key={option.id}
                   value={option.label}
-                  keywords={[option.id]}
                   onSelect={() => {
                     onValueChange(option.id)
                     setOpen(false)
