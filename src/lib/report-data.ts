@@ -16,7 +16,7 @@ import {
 } from '@/lib/charts/sankey-layout'
 
 /** Which Sankey shape to render. Decided from the client's client_types. */
-export type ClientSankeyType = 'final_buyer' | 'roaster' | 'importer'
+export type ClientSankeyType = 'final_buyer' | 'roaster' | 'importer' | 'party_roaster' | 'party_importer'
 
 /** True when the company is typed as a roaster (case-insensitive). */
 export function isRoasterCompany(companyTypes: unknown[] | null | undefined): boolean {
@@ -158,6 +158,13 @@ export interface RawCertSampleRow {
     seller: { name: string | null; fantasy_name: string | null } | null
     importer: { name: string | null; fantasy_name: string | null } | null
     roaster: { name: string | null; fantasy_name: string | null } | null
+    /** Report-subject matching (report-subject.ts): which company plays which role on this row. */
+    importer_id?: string | null
+    roaster_id?: string | null
+    laboratory_id?: string | null
+    client?: { name: string | null; fantasy_name: string | null; company_types?: string[] | null } | null
+    /** Soft-delete stamp; narrowToSubject drops rows that carry one. */
+    deleted_at?: string | null
   } | null
 }
 
