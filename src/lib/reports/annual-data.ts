@@ -12,7 +12,15 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { sankeyVisible } from './sankey-visibility'
-import { SUBJECT_SAMPLE_FIELDS } from './report-subject'
+import {
+  SUBJECT_COMPANY_SELECT,
+  SUBJECT_SAMPLE_FIELDS,
+  narrowToSubject,
+  rolesOn,
+  type SubjectCompanyRow,
+  type SubjectRole,
+} from './report-subject'
+import { selectAllPages } from '@/lib/supabase-paged'
 import {
   aggregateBucket,
   groupBy,
@@ -22,9 +30,7 @@ import {
 } from '@/lib/reports/performance-data'
 import {
   buildSankey,
-  reportRowClientId,
-  isRoasterCompany,
-  resolveClientSankeyType,
+  maskShipper,
   type ClientSankeyType,
   type RawCertSampleRow,
 } from '@/lib/report-data'
@@ -99,7 +105,7 @@ export interface AnnualAggregates {
 }
 
 export interface AnnualPerformanceReportData {
-  client: { id: string; name: string; logo_url: string | null; is_roaster: boolean; sankey_type: ClientSankeyType }
+  client: { id: string; name: string; logo_url: string | null; is_roaster: boolean; sankey_type: ClientSankeyType; role: SubjectRole; is_party: boolean }
   period: { year: number; issued_at: string }
   origin: string | null         // dominant origin
   agg: AnnualAggregates
@@ -112,13 +118,24 @@ function distinctCount(rows: AnnualRow[], key: (r: AnnualRow) => string | null):
   return new Set(rows.map(key).filter((v): v is string => !!v)).size
 }
 
-function monthlySection(rows: AnnualRow[], basis: MonthlyBasis, chainGrids: boolean): MonthlySection {
+/** Rows of certificates the subject is the client of; only these name a shipper. */
+const asClientRow = (r: AnnualRow) => r.as_client !== false
+
+/** Which chain grids a report type prints: a party sees the side it does not sit on. */
+function chainGridsFor(type: ClientSankeyType): { importer: boolean; roaster: boolean } {
+  if (type === 'final_buyer') return { importer: true, roaster: true }
+  if (type === 'party_importer') return { importer: false, roaster: true }
+  if (type === 'party_roaster') return { importer: true, roaster: false }
+  return { importer: false, roaster: false }
+}
+
+function monthlySection(rows: AnnualRow[], basis: MonthlyBasis, chain: { importer: boolean; roaster: boolean }): MonthlySection {
   return {
     totals: buildMonthTotals(rows, basis),
-    byShipper: buildMonthlyGrid(rows, shipperOf, basis),
+    byShipper: buildMonthlyGrid(rows.filter(asClientRow), shipperOf, basis),
     bySeller: buildMonthlyGrid(rows, sellerOf, basis),
-    byImporter: chainGrids && distinctCount(rows, importerOf) > 1 ? buildMonthlyGrid(rows, importerOf, basis) : null,
-    byRoaster: chainGrids && distinctCount(rows, roasterOf) > 1 ? buildMonthlyGrid(rows, roasterOf, basis) : null,
+    byImporter: chain.importer && distinctCount(rows, importerOf) > 1 ? buildMonthlyGrid(rows, importerOf, basis) : null,
+    byRoaster: chain.roaster && distinctCount(rows, roasterOf) > 1 ? buildMonthlyGrid(rows, roasterOf, basis) : null,
   }
 }
 
@@ -189,10 +206,15 @@ function computeKeyFigures(
 export function buildAnnualAggregates(
   pssRows: AnnualRow[],
   ssRows: AnnualRow[],
-  opts: { sankeyType: ClientSankeyType; quality: QualityFindings },
+  opts: { sankeyType: ClientSankeyType; isParty: boolean; quality: QualityFindings },
 ): AnnualAggregates {
   const pss = aggregateBucket(pssRows, 'count')
   const ss = aggregateBucket(ssRows, 'bags')
+  // Shipper headings hold only the shippers of the subject's own certificates;
+  // the Sankey's first column on a party report holds sellers (masked names).
+  const sankeyScorecardGroups = opts.isParty ? ss.byExporter : groupBy(ssRows.filter(asClientRow), r => r.exporter_name)
+  pss.byExporter = groupBy(pssRows.filter(asClientRow), r => r.exporter_name)
+  ss.byExporter = groupBy(ssRows.filter(asClientRow), r => r.exporter_name)
   const allRows = [...pssRows, ...ssRows]
 
   const bySellerPss = groupBy(pssRows, sellerOf)
@@ -201,13 +223,13 @@ export function buildAnnualAggregates(
   const byLab = groupBy(allRows, r => (r as AnnualRow).laboratory_name?.trim() || 'Unspecified')
 
   const ssApproved = ssRows.filter(r => !r.is_rejected)
-  const chainGrids = opts.sankeyType === 'final_buyer'
-  const months = { pss: monthlySection(pssRows, 'count', chainGrids), ss: monthlySection(ssRows, 'bags', chainGrids) }
+  const chain = chainGridsFor(opts.sankeyType)
+  const months = { pss: monthlySection(pssRows, 'count', chain), ss: monthlySection(ssRows, 'bags', chain) }
   const reasons = mergeReasons(pss, ss)
 
   // Whole-year flow from approved SS rows (trade-relevant), charcoal bands.
   const { layout: sankey, columns: sankeyColumns } = buildSankey(
-    ssApproved, scorecardFromExporters(ss.byExporter), opts.sankeyType,
+    ssApproved, scorecardFromExporters(sankeyScorecardGroups), opts.sankeyType,
     ANNUAL_SANKEY_HEIGHT, { width: ANNUAL_SANKEY_WIDTH, palette: CHARCOAL_SANKEY_PALETTE, linkOpacity: 0.18 },
   )
 
@@ -216,12 +238,12 @@ export function buildAnnualAggregates(
     pss, ss,
     bySellerPss, bySellerSs,
     ssContainers: {
-      byShipper: containersBy(ssApproved, shipperOf),
+      byShipper: containersBy(ssApproved.filter(asClientRow), shipperOf),
       bySeller: containersBy(ssApproved, sellerOf),
       total: countContainers(ssApproved),
     },
     months,
-    supplierReview: buildSupplierReview(pssRows, ssRows, reasons.map(r => r.category)),
+    supplierReview: buildSupplierReview(pssRows, ssRows, reasons.map(r => r.category), asClientRow),
     quality: opts.quality,
     reasons,
     keyFigures: computeKeyFigures(pss, ss, months, reasons, byOrigin, byLab, allRows.length),
@@ -274,18 +296,13 @@ export async function getAnnualPerformanceReportData(
 
   const { data: client, error: clientError } = await (supabase as any)
     .from('companies')
-    .select('id, name, fantasy_name, logo_url, company_types, trading_roles')
+    .select(SUBJECT_COMPANY_SELECT)
     .eq('id', clientId)
     .single()
   if (clientError || !client) {
     console.error('[annual-data] client not found:', clientId, clientError)
     return null
   }
-  const companyTypes: string[] = client.company_types ?? []
-  const tradingRoles: string[] = client.trading_roles ?? []
-  const clientIsRoaster = isRoasterCompany(companyTypes)
-  const clientDisplay = client.fantasy_name || client.name
-  const sankeyType: ClientSankeyType = resolveClientSankeyType(companyTypes, tradingRoles)
 
   // Lab id → display label (small table; load once). Cross-lab is intentional —
   // we DO NOT filter by laboratory_id. Label by city: `name` is often the legal
@@ -300,55 +317,77 @@ export async function getAnnualPerformanceReportData(
   // filter, and no group filter either: a sample covering several contracts is
   // several sample rows (a lab unit plus siblings) with one certificate each,
   // and every certificate counts, same as on the certificates page.
-  const { data: certs, error: certsError } = await supabase
-    .from('certificates')
-    .select(`
-      certificate_number,
-      created_at,
-      is_rejected,
-      compliance_violations,
-      sample:samples!certificates_sample_id_fkey(
-        id, deleted_at, lab_source_sample_id, sample_type, client_id, origin, micro_origin, laboratory_id, container_nr, ico_number,
-        bag_count, bag_weight_kg, bag_type, equivalent_60kg_bags, bags_quantity_mt, container_count,
-        buyer_contract_nr, importer_is_qc_client, ${SUBJECT_SAMPLE_FIELDS},
-        exporter:companies!samples_exporter_id_fkey(name,fantasy_name),
-        seller:companies!samples_seller_id_fkey(name,fantasy_name),
-        importer:companies!samples_importer_id_fkey(name,fantasy_name),
-        roaster:companies!samples_roaster_id_fkey(name,fantasy_name)
-      )
-    `)
-    .gte('created_at', startDate)
-    .lt('created_at', endDate)
-    .order('created_at', { ascending: true })
+  // Paged: a year of certificates passes PostgREST's 1000-row cap. `id` breaks
+  // created_at ties so no row falls between two pages.
+  const { data: certs, error: certsError } = await selectAllPages<any>((from, to) =>
+    supabase
+      .from('certificates')
+      .select(`
+        certificate_number,
+        created_at,
+        is_rejected,
+        compliance_violations,
+        sample:samples!certificates_sample_id_fkey(
+          id, deleted_at, lab_source_sample_id, sample_type, client_id, origin, micro_origin, laboratory_id, container_nr, ico_number,
+          bag_count, bag_weight_kg, bag_type, equivalent_60kg_bags, bags_quantity_mt, container_count,
+          buyer_contract_nr, importer_is_qc_client, ${SUBJECT_SAMPLE_FIELDS},
+          exporter:companies!samples_exporter_id_fkey(name,fantasy_name),
+          seller:companies!samples_seller_id_fkey(name,fantasy_name),
+          importer:companies!samples_importer_id_fkey(name,fantasy_name),
+          roaster:companies!samples_roaster_id_fkey(name,fantasy_name)
+        )
+      `)
+      .gte('created_at', startDate)
+      .lt('created_at', endDate)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to),
+  )
 
   if (certsError) {
     console.error('[annual-data] certificates query failed:', certsError)
     return null
   }
 
-  // Filter by QC client on the certificate's own sample row — a sibling can be
-  // sold to a different client than its lab unit.
-  const forClient = ((certs || []) as any[])
-    .filter(c => c.sample && !c.sample.deleted_at)
-    .filter(c => reportRowClientId(c as RawCertSampleRow) === clientId)
-  const shape = (c: any) =>
-    toAnnualRow(c as RawCertSampleRow, labNameById.get(c.sample.laboratory_id) ?? null)
-  const pssRows = forClient.filter((c: any) => c.sample.sample_type === 'pss').map(shape)
-  const ssRows = forClient.filter((c: any) => c.sample.sample_type === 'ss').map(shape)
+  // Keep what the company may see (a client's own, an importer's, a roaster's
+  // only when its client shares with all parties), judged on each
+  // certificate's own sample row — a sibling can be sold to another client
+  // than its lab unit. Soft-deleted samples are dropped here too.
+  const { subject, certs: forClient } = await narrowToSubject(
+    supabase as any,
+    client as SubjectCompanyRow,
+    (certs || []) as RawCertSampleRow[],
+  )
+  const sankeyType: ClientSankeyType = subject.sankeyType
+
+  // Only the certificate's client sees the shipper. Masked per certificate,
+  // before any aggregation, grid or Sankey reads exporter_name.
+  const shape = (c: RawCertSampleRow) => {
+    const row = toAnnualRow(c, labNameById.get(c.sample!.laboratory_id as string) ?? null)
+    const asClient = rolesOn(c, subject.id).has('client')
+    row.as_client = asClient
+    return asClient ? row : maskShipper(row)
+  }
+  const pssRows = forClient.filter(c => c.sample!.sample_type === 'pss').map(shape)
+  const ssRows = forClient.filter(c => c.sample!.sample_type === 'ss').map(shape)
 
   // Dominant origin across both buckets (header flag).
   const originCounts = new Map<string, number>()
-  for (const c of forClient as any[]) {
+  for (const c of forClient) {
     const o = c.sample?.origin
     if (o) originCounts.set(o, (originCounts.get(o) ?? 0) + 1)
   }
   const origin = [...originCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
 
   const quality = await loadQuality(supabase, opts.admin ?? null, [...pssRows, ...ssRows])
-  const agg = buildAnnualAggregates(pssRows, ssRows, { sankeyType, quality })
+  const agg = buildAnnualAggregates(pssRows, ssRows, { sankeyType, isParty: subject.isParty, quality })
 
   return {
-    client: { id: client.id, name: clientDisplay, logo_url: client.logo_url ?? null, is_roaster: clientIsRoaster, sankey_type: sankeyType },
+    client: {
+      id: subject.id, name: subject.display, logo_url: subject.logo_url ?? null,
+      is_roaster: subject.isRoaster, sankey_type: sankeyType,
+      role: subject.role, is_party: subject.isParty,
+    },
     period: { year, issued_at: new Date().toISOString() },
     origin,
     agg,

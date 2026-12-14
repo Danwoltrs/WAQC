@@ -37,7 +37,7 @@ describe('buildAnnualAggregates', () => {
   ]
 
   it('produces per-exporter PSS (count) and SS (bags) buckets', () => {
-    const agg = buildAnnualAggregates(pssRows, ssRows, { sankeyType: 'importer', quality: emptyQualityFindings() })
+    const agg = buildAnnualAggregates(pssRows, ssRows, { sankeyType: 'importer', isParty: false, quality: emptyQualityFindings() })
     expect(agg.pss.totals.evaluated).toBe(2)
     expect(agg.ss.totals.bagsApproved).toBe(1200)
     expect(agg.pss.byExporter.map(g => g.name)).toContain('Comexim')
@@ -47,7 +47,7 @@ describe('buildAnnualAggregates', () => {
     // Eisa row has seller_name: null — must bucket under its shipper (Eisa),
     // not a placeholder, or the Seller Performance page and the Year Flow
     // Sankey a few pages later would name the same lot two different ways.
-    const agg = buildAnnualAggregates(pssRows, ssRows, { sankeyType: 'importer', quality: emptyQualityFindings() })
+    const agg = buildAnnualAggregates(pssRows, ssRows, { sankeyType: 'importer', isParty: false, quality: emptyQualityFindings() })
     const names = agg.bySellerPss.map(g => g.name)
     expect(names).toContain('Comexim')
     expect(names).toContain('Eisa')
@@ -58,12 +58,12 @@ describe('buildAnnualAggregates', () => {
     const noCounterparty = [
       row({ is_rejected: false, exporter_name: null, seller_name: null, importer_name: 'Imp A' }),
     ]
-    const agg = buildAnnualAggregates(noCounterparty, [], { sankeyType: 'importer', quality: emptyQualityFindings() })
+    const agg = buildAnnualAggregates(noCounterparty, [], { sankeyType: 'importer', isParty: false, quality: emptyQualityFindings() })
     expect(agg.bySellerPss).toEqual([])
   })
 
   it('builds by-origin and by-lab from combined rows', () => {
-    const agg = buildAnnualAggregates(pssRows, ssRows, { sankeyType: 'importer', quality: emptyQualityFindings() })
+    const agg = buildAnnualAggregates(pssRows, ssRows, { sankeyType: 'importer', isParty: false, quality: emptyQualityFindings() })
     expect(agg.byOrigin.map(g => g.name).sort()).toEqual(['Brazil', 'Colombia'])
     expect(agg.byLab.map(g => g.name).sort()).toEqual(['Buenaventura', 'Santos'])
     expect(agg.labsCovered.sort()).toEqual(['Buenaventura', 'Santos'])
@@ -73,7 +73,7 @@ describe('buildAnnualAggregates', () => {
   it('sets showSankey false when fewer than 3 columns resolve', () => {
     // single counterparty → not enough columns for a meaningful flow
     const thin = [row({ is_rejected: false, bags: 100, exporter_name: 'Comexim', importer_name: null })]
-    const agg = buildAnnualAggregates([], thin, { sankeyType: 'importer', quality: emptyQualityFindings() })
+    const agg = buildAnnualAggregates([], thin, { sankeyType: 'importer', isParty: false, quality: emptyQualityFindings() })
     expect(typeof agg.showSankey).toBe('boolean')
   })
 })
@@ -135,7 +135,7 @@ describe('toAnnualRow', () => {
 
 const CLIENT = {
   id: 'client-1', name: 'Dunkin', fantasy_name: null,
-  logo_url: null, company_types: [], trading_roles: [],
+  logo_url: null, company_types: [], trading_roles: [], is_qc_client: true,
 }
 const LABS = [{ id: 'lab-santos', name: 'Santos' }]
 
@@ -158,19 +158,29 @@ const cert = (over: Record<string, unknown>) => ({
   created_at: '2025-07-02T00:00:00Z', is_rejected: false, compliance_violations: null, ...over,
 })
 
-function fakeSupabase(certs: unknown[], labs: unknown[] = LABS) {
+function fakeSupabase(
+  certs: unknown[],
+  labs: unknown[] = LABS,
+  over: { company?: unknown; settings?: unknown[] } = {},
+) {
   return {
     from(table: string) {
-      const data: any =
-        table === 'companies' ? CLIENT
+      let data: any =
+        table === 'companies' ? (over.company ?? CLIENT)
         : table === 'laboratories' ? labs
         : table === 'certificates' ? certs
+        : table === 'qc_client_settings' ? (over.settings ?? [])
         : []
       const chain: Record<string, unknown> = {}
       const self = () => chain
-      const payload = () => ({ data, error: null })
+      // PostgREST's silent cap: no read answers with more than 1000 rows.
+      const payload = () => ({ data: Array.isArray(data) ? data.slice(0, 1000) : data, error: null })
       Object.assign(chain, {
         select: self, eq: self, neq: self, or: self, overlaps: self, gte: self, lt: self, order: self, is: self, in: self,
+        range: (from: number, to: number) => {
+          if (Array.isArray(data)) data = data.slice(from, to + 1)
+          return chain
+        },
         single: async () => payload(),
         then: (resolve: (v: unknown) => unknown) => resolve(payload()),
       })
@@ -249,7 +259,7 @@ describe('buildAnnualAggregates — redesign', () => {
   ]
 
   it('puts the glance, month sections, supplier review and key figures on the aggregates', () => {
-    const agg = buildAnnualAggregates(pss, ss, { sankeyType: 'roaster', quality })
+    const agg = buildAnnualAggregates(pss, ss, { sankeyType: 'roaster', isParty: false, quality })
     expect(agg.glance).toMatchObject({ basis: 'ss', bags: 960, mt: 57.6, containers: 2 })
     expect(agg.ssContainers).toEqual({ byShipper: { Comexim: 2 }, bySeller: { 'Comexim EU': 2 }, total: 2 })
     expect(agg.months.pss.byShipper.rows.map(r => r.name)).toEqual(['EISA'])
@@ -270,13 +280,13 @@ describe('buildAnnualAggregates — redesign', () => {
   })
 
   it('draws the year flow in the charcoal palette at the landscape size', () => {
-    const agg = buildAnnualAggregates(pss, ss, { sankeyType: 'roaster', quality })
+    const agg = buildAnnualAggregates(pss, ss, { sankeyType: 'roaster', isParty: false, quality })
     expect(agg.sankey.width).toBe(760)
     expect(agg.sankey.height).toBe(330)
     expect(agg.sankey.palette).toEqual(CHARCOAL_SANKEY_PALETTE)
     // One shipper, one seller, one importer is a straight line: not drawn.
     expect(agg.showSankey).toBe(false)
-    const branching = buildAnnualAggregates(pss, [...ss, annualRow({ exporter_name: 'Ecom', seller_name: 'Ecom', container_nr: 'C3' })], { sankeyType: 'roaster', quality })
+    const branching = buildAnnualAggregates(pss, [...ss, annualRow({ exporter_name: 'Ecom', seller_name: 'Ecom', container_nr: 'C3' })], { sankeyType: 'roaster', isParty: false, quality })
     expect(branching.showSankey).toBe(true)
   })
 
@@ -285,15 +295,15 @@ describe('buildAnnualAggregates — redesign', () => {
       annualRow({ importer_name: 'OFI', roaster_name: 'Unsold' }),
       annualRow({ importer_name: 'Coffee America', roaster_name: 'Unsold' }),
     ]
-    const buyer = buildAnnualAggregates(rows, [], { sankeyType: 'final_buyer', quality })
+    const buyer = buildAnnualAggregates(rows, [], { sankeyType: 'final_buyer', isParty: false, quality })
     expect(buyer.months.pss.byImporter?.rows.map(r => r.name).sort()).toEqual(['Coffee America', 'OFI'])
     expect(buyer.months.pss.byRoaster).toBeNull()
-    const roaster = buildAnnualAggregates(rows, [], { sankeyType: 'roaster', quality })
+    const roaster = buildAnnualAggregates(rows, [], { sankeyType: 'roaster', isParty: false, quality })
     expect(roaster.months.pss.byImporter).toBeNull()
   })
 
   it('falls back to pre-shipment figures for a client without shipment samples', () => {
-    const agg = buildAnnualAggregates(pss, [], { sankeyType: 'roaster', quality })
+    const agg = buildAnnualAggregates(pss, [], { sankeyType: 'roaster', isParty: false, quality })
     expect(agg.glance.basis).toBe('pss')
     expect(agg.keyFigures.ss).toBeNull()
     expect(agg.keyFigures.busiestMonth).toMatchObject({ label: 'Jun', unit: 'certificates' })
@@ -301,7 +311,7 @@ describe('buildAnnualAggregates — redesign', () => {
   })
 
   it('is zero-safe for a year without certificates', () => {
-    const agg = buildAnnualAggregates([], [], { sankeyType: 'roaster', quality })
+    const agg = buildAnnualAggregates([], [], { sankeyType: 'roaster', isParty: false, quality })
     expect(agg.glance.certificates.total).toBe(0)
     expect(agg.keyFigures).toMatchObject({ pss: null, ss: null, busiestMonth: null, topReason: null, largestShipper: null })
     expect(agg.supplierReview.shippers).toEqual([])
@@ -318,6 +328,119 @@ describe('labUnitRefs', () => {
     expect(refs).toEqual([
       { labUnitId: 'L1', shipper: 'EISA', certificateNumber: 'SAK-1/26' },
       { labUnitId: 'L2', shipper: 'Comexim', certificateNumber: 'SAK-3/26' },
+    ])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Any company as the subject: a party sees only its own certificates, never a
+// shipper that differs from the seller; a QC client sees shippers only on the
+// certificates it is the client of.
+// ---------------------------------------------------------------------------
+
+describe('getAnnualPerformanceReportData — subject is any company', () => {
+  const party = (id: string, types: string[]) => ({
+    id, name: 'Legal ' + id, fantasy_name: 'Fancy ' + id, logo_url: 'logo.png',
+    company_types: types, trading_roles: [], is_qc_client: false,
+  })
+  const sample = (over: Record<string, unknown>) => ({
+    ...labUnit, laboratory_id: 'L', importer_id: null, roaster_id: null, deleted_at: null, ...over,
+  })
+  const veloso = { exporter: { name: 'Veloso', fantasy_name: null }, seller: { name: 'Volcafe', fantasy_name: null } }
+  const run = (db: any, clientId: string) => getAnnualPerformanceReportData(db, { clientId, year: 2025 })
+
+  it('a non-client roaster: a certificate whose client does not share is excluded, rows are masked, is_party is set', async () => {
+    const certs = [
+      cert({ certificate_number: 'A-1/25', sample: sample({ id: 'a', client_id: 'client-A', roaster_id: 'mr-1', ...veloso }) }),
+      cert({ certificate_number: 'B-1/25', sample: sample({ id: 'b', client_id: 'client-B', roaster_id: 'mr-1', ...veloso }) }),
+    ]
+    const settings = [{ company_id: 'client-A', laboratory_id: 'L' }]
+    const data = await run(fakeSupabase(certs, LABS, { company: party('mr-1', ['roaster']), settings }), 'mr-1')
+    expect(data!.agg.ss.totals.evaluated).toBe(1)
+    expect(data!.client.is_party).toBe(true)
+    expect(data!.client.role).toBe('roaster')
+    expect(data!.client.name).toBe('Fancy mr-1')
+    expect(data!.client.sankey_type).toBe('party_roaster')
+    expect(JSON.stringify(data)).not.toContain('Veloso')
+  })
+
+  it('a party importer never has a shipper anywhere in the data, and gets no shipper breakdown', async () => {
+    const certs = [
+      cert({ certificate_number: 'I-1/25', sample: sample({ id: 'i', client_id: 'client-B', importer_id: 'imp-1', ...veloso }) }),
+    ]
+    const data = await run(fakeSupabase(certs, LABS, { company: party('imp-1', ['importer']) }), 'imp-1')
+    expect(data!.client.role).toBe('importer')
+    expect(data!.agg.ss.byExporter).toEqual([])
+    expect(data!.agg.months.ss.byShipper.rows).toEqual([])
+    expect(data!.agg.ssContainers.byShipper).toEqual({})
+    expect(data!.agg.supplierReview.shippers).toEqual([])
+    expect(data!.agg.bySellerSs.map(g => g.name)).toEqual(['Volcafe'])
+    expect(JSON.stringify(data)).not.toContain('Veloso')
+  })
+
+  it('drops a soft-deleted sample', async () => {
+    const certs = [
+      cert({ certificate_number: 'I-1/25', sample: sample({ id: 'i', client_id: 'client-B', importer_id: 'imp-1', deleted_at: '2025-08-01T00:00:00Z' }) }),
+    ]
+    const data = await run(fakeSupabase(certs, LABS, { company: party('imp-1', ['importer']) }), 'imp-1')
+    expect(data!.agg.ss.totals.evaluated).toBe(0)
+  })
+
+  it('a QC client: shipper tables and grids name only the shippers of its own certificates', async () => {
+    const certs = [
+      cert({ certificate_number: 'O-1/25', sample: sample({ id: 'o', client_id: 'client-1', ...veloso }) }),
+      cert({ certificate_number: 'P-1/25', sample: sample({
+        id: 'p', client_id: 'other', importer_id: 'client-1',
+        exporter: { name: 'Hidden Shipper', fantasy_name: null }, seller: { name: 'Sucafina', fantasy_name: null },
+      }) }),
+    ]
+    const data = await run(fakeSupabase(certs), 'client-1')
+    expect(data!.agg.ss.totals.evaluated).toBe(2)
+    expect(data!.agg.ss.byExporter.map(g => g.name)).toEqual(['Veloso'])
+    expect(data!.agg.months.ss.byShipper.rows.map(r => r.name)).toEqual(['Veloso'])
+    expect(data!.agg.ssContainers.byShipper).toEqual({ Veloso: 1 })
+    expect(data!.agg.supplierReview.shippers.map(r => r.name)).toEqual(['Veloso'])
+    expect(data!.agg.bySellerSs.map(g => g.name).sort()).toEqual(['Sucafina', 'Volcafe'])
+    expect(data!.client.is_party).toBe(false)
+    expect(data!.client.role).toBe('client')
+    expect(JSON.stringify(data)).not.toContain('Hidden Shipper')
+  })
+
+  it('counts every certificate of a year that passes 1000 rows', async () => {
+    const certs = Array.from({ length: 1001 }, (_, i) =>
+      cert({
+        certificate_number: `BR-${String(i).padStart(6, '0')}/25`,
+        sample: { ...labUnit, id: `s-${i}`, container_nr: `C${i}`, ico_number: `${i}` },
+      }))
+    const data = await run(fakeSupabase(certs), 'client-1')
+    expect(data!.agg.ss.totals.evaluated).toBe(1001)
+  })
+})
+
+describe('buildAnnualAggregates — party chains', () => {
+  const quality = emptyQualityFindings()
+  const rows = [
+    annualRow({ importer_name: 'OFI', roaster_name: 'R1' }),
+    annualRow({ importer_name: 'Coffee America', roaster_name: 'R2' }),
+  ]
+  const grids = (sankeyType: any) => {
+    const a = buildAnnualAggregates(rows, [], { sankeyType, isParty: sankeyType.startsWith('party_'), quality })
+    return [a.months.pss.byImporter !== null, a.months.pss.byRoaster !== null]
+  }
+  it('importer parties get the roaster grid only, roaster parties the importer grid only, final buyers both', () => {
+    expect(grids('party_importer')).toEqual([false, true])
+    expect(grids('party_roaster')).toEqual([true, false])
+    expect(grids('final_buyer')).toEqual([true, true])
+    expect(grids('roaster')).toEqual([false, false])
+  })
+})
+
+describe('annual section keys', () => {
+  it('are unchanged for a QC client', async () => {
+    const { annualSections } = await import('@/components/pdf/reports/annual/annual-report')
+    const { annualFixture } = await import('@/components/pdf/reports/annual/__fixtures__/annual-fixture')
+    expect(annualSections({ data: annualFixture() }).map(s => s.key)).toEqual([
+      'pss-performance', 'pss-monthly', 'ss-performance', 'ss-monthly',
     ])
   })
 })

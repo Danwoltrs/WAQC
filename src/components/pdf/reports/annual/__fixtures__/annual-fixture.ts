@@ -98,9 +98,9 @@ export function annualFixture(o: AnnualFixtureOptions = {}): AnnualPerformanceRe
   }))
 
   return {
-    client: { id: 'client-ahold', name: 'Ahold', logo_url: null, is_roaster: sankeyType === 'roaster', sankey_type: sankeyType },
+    client: { id: 'client-ahold', name: 'Ahold', logo_url: null, is_roaster: sankeyType === 'roaster', sankey_type: sankeyType, role: 'client', is_party: false },
     period: { year: 2026, issued_at: '2026-09-25T12:00:00.000Z' },
     origin: 'Brazil',
-    agg: buildAnnualAggregates(pss, ss, { sankeyType, quality: buildQualityFindings(lots) }),
+    agg: buildAnnualAggregates(pss, ss, { sankeyType, isParty: false, quality: buildQualityFindings(lots) }),
   }
 }
