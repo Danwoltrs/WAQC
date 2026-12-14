@@ -108,3 +108,27 @@ export function dunkinWeek(): PerformanceReportData {
     ss: bucket(ssRows, 'bags'),
   }
 }
+
+/**
+ * The same week as an importer's own (party) report: seller Volcafe on every
+ * row (the shipper is masked behind it), two QC clients, no shipper rating.
+ */
+export function dunkinPartyWeek(): PerformanceReportData {
+  const base = dunkinWeek()
+  const mask = (r: PerformanceRow, i: number): PerformanceRow => ({
+    ...r, exporter_name: 'Volcafe', seller_name: 'Volcafe', importer_name: 'Pazar',
+    client_name: i % 2 === 0 ? 'Dunkin' : 'Ahold',
+  })
+  const rebuild = (b: PerformanceBucket, metric: 'count' | 'bags'): PerformanceBucket => {
+    const rows = b.rows.map(mask)
+    const agg = aggregateBucket(rows, metric)
+    return { ...b, ...agg, rows, ...buildBucketSankey(rows, agg.byExporter, 'party_importer', regionTableRows(agg)) } as PerformanceBucket
+  }
+  return {
+    ...base,
+    client: { id: 'pazar', name: 'Pazar', logo_url: null, is_roaster: false, sankey_type: 'party_importer', role: 'importer', is_party: true },
+    ratings: { ...base.ratings, shippers: [] },
+    pss: base.pss && rebuild(base.pss, 'count'),
+    ss: base.ss && rebuild(base.ss, 'bags'),
+  }
+}

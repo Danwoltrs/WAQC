@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import React from 'react'
 import { renderToStream } from '@react-pdf/renderer'
 import { PerformanceReport } from './performance-report'
-import { dunkinWeek } from './__fixtures__/dunkin-week'
+import { dunkinWeek, dunkinPartyWeek } from './__fixtures__/dunkin-week'
 
 /**
  * Page layout of the weekly report, measured with the real Inter metrics
@@ -58,6 +58,14 @@ describe('weekly report page layout (Dunkin, 21–25/09/2026)', () => {
     // page (region tables + flow), then the supplier rating and the 40-row
     // table on the next two. The 29/09 report printed the SS flow alone on a
     // page, leaving the one before it blank.
+    expect(pageCount(pdf)).toBe(7)
+  }, 30_000)
+  it('fits a party (importer) report on the same 7 pages as the client report', async () => {
+    const pdf = await render(React.createElement(PerformanceReport, { data: dunkinPartyWeek() }))
+    // Same pages as the client report: the roaster chart takes the importer
+    // chart's height, so nothing on Page A moves. The reasons block is
+    // wrap={false}: had it not fit under the charts it would have gone to a
+    // page of its own and the count would be 8.
     expect(pageCount(pdf)).toBe(7)
   }, 30_000)
 })

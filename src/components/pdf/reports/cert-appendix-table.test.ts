@@ -29,6 +29,17 @@ describe('visibleCols', () => {
     ])
     sums100(cols)
   })
+  it('hideShipper drops the shipper column; showClient adds Client with the freed 70 weight', () => {
+    const cols = visibleCols({ hideShipper: true, showClient: true })
+    expect(cols.find(c => c.key === 'shipper')).toBeUndefined()
+    const client = cols.find(c => c.key === 'client')!
+    expect(client.label).toBe('Client')
+    expect(client.weight).toBe(70)
+    sums100(cols)
+  })
+  it('has no Client column unless asked for', () => {
+    expect(visibleCols().find(c => c.key === 'client')).toBeUndefined()
+  })
   it('drops roaster, container and seller columns on demand, widths renormalized', () => {
     const cols = visibleCols({ hideRoaster: true, hideContainer: true, hideSeller: true })
     expect(cols.find(c => c.key === 'roaster')).toBeUndefined()

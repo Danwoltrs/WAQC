@@ -20,7 +20,7 @@ const GRAY_BORDER = '#e3e3e3'
 const ZEBRA = '#f7f7f5'
 
 export type ColKey =
-  | 'date' | 'cert' | 'shipper' | 'seller' | 'importer' | 'contract' | 'roaster'
+  | 'date' | 'cert' | 'shipper' | 'client' | 'seller' | 'importer' | 'contract' | 'roaster'
   | 'container' | 'ico' | 'bags' | 'mt' | 'status'
 
 interface ColDef { key: ColKey; label: string; weight: number; align?: 'right' | 'center' }
@@ -39,6 +39,8 @@ const ALL_COLS: ColDef[] = [
   { key: 'contract', label: 'Importer contract', weight: 86 },
   { key: 'cert', label: 'Certificate #', weight: 70 },
   { key: 'shipper', label: 'Shipper', weight: 70 },
+  // Party reports only: takes the weight the shipper column frees.
+  { key: 'client', label: 'Client', weight: 70 },
   { key: 'seller', label: 'Seller', weight: 70 },
   { key: 'importer', label: 'Importer', weight: 76 },
   { key: 'roaster', label: 'Roaster', weight: 86 },
@@ -55,6 +57,10 @@ export interface HiddenCols {
   hideIco?: boolean
   hideImporter?: boolean
   hideSeller?: boolean
+  /** Party reports never name the shipper. */
+  hideShipper?: boolean
+  /** Party reports: the certificate's own QC client. */
+  showClient?: boolean
 }
 
 /** Visible columns with widths renormalized to sum to 100%. */
@@ -64,7 +70,9 @@ export function visibleCols(hidden: HiddenCols = {}): Array<ColDef & { width: st
     (c.key !== 'container' || !hidden.hideContainer) &&
     (c.key !== 'ico' || !hidden.hideIco) &&
     (c.key !== 'importer' || !hidden.hideImporter) &&
-    (c.key !== 'seller' || !hidden.hideSeller),
+    (c.key !== 'seller' || !hidden.hideSeller) &&
+    (c.key !== 'shipper' || !hidden.hideShipper) &&
+    (c.key !== 'client' || !!hidden.showClient),
   )
   const total = cols.reduce((s, c) => c.weight + s, 0)
   return cols.map(c => ({ ...c, width: `${((c.weight / total) * 100).toFixed(2)}%` }))
@@ -128,6 +136,7 @@ function cellText(r: WeeklySSCertRow, key: ColKey): string {
     case 'date': return formatDate(r.approval_date)
     case 'cert': return r.certificate_number
     case 'shipper': return r.exporter_name || '—'
+    case 'client': return r.client_name || '—'
     case 'seller': return r.seller_name || '—'
     case 'importer': return r.importer_name || '—'
     case 'contract': return r.importer_contract_nr || '—'
@@ -195,6 +204,8 @@ export function CertAppendixTable({
   hideIcoCol = false,
   hideImporterCol = false,
   hideSellerCol = false,
+  hideShipperCol = false,
+  showClientCol = false,
   emptyMessage = 'No certificates issued in this period.',
 }: {
   rows: WeeklySSCertRow[]
@@ -210,6 +221,10 @@ export function CertAppendixTable({
   hideImporterCol?: boolean
   /** Dropped when no row's seller differs from its shipper. */
   hideSellerCol?: boolean
+  /** Party reports never name the shipper. */
+  hideShipperCol?: boolean
+  /** Party reports: a Client column (the certificate's own QC client). */
+  showClientCol?: boolean
   emptyMessage?: string
 }) {
   const cols = visibleCols({
@@ -218,6 +233,8 @@ export function CertAppendixTable({
     hideIco: hideIcoCol,
     hideImporter: hideImporterCol,
     hideSeller: hideSellerCol,
+    hideShipper: hideShipperCol,
+    showClient: showClientCol,
   })
   return (
     <>
