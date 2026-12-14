@@ -3,7 +3,8 @@ import { describe, it, expect, beforeAll } from 'vitest'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import React from 'react'
-import { renderToStream } from '@react-pdf/renderer'
+import { renderToStream, pdf, Font } from '@react-pdf/renderer'
+import layoutDocument from '@react-pdf/layout'
 import { PerformanceReport } from './performance-report'
 import { dunkinWeek, dunkinPartyWeek } from './__fixtures__/dunkin-week'
 
@@ -46,6 +47,18 @@ async function render(el: React.ReactElement): Promise<Buffer> {
   return Buffer.concat(chunks)
 }
 
+/** Laid-out pages of the document, each as the list of its text strings. */
+async function pageTexts(el: React.ReactElement): Promise<string[][]> {
+  const instance = pdf(el as any)
+  const layout: any = await (layoutDocument as any)((instance as any).container.document, Font)
+  const texts = (node: any): string[] => {
+    if (typeof node?.value === 'string') return [node.value]
+    return (node?.children ?? []).flatMap(texts)
+  }
+  return layout.children.map(texts)
+}
+const pageOfHeading = (pages: string[][], heading: string) => pages.findIndex(t => t.includes(heading)) + 1
+
 const pageCount = (pdf: Buffer) => (pdf.toString('latin1').match(/\/Type\s*\/Page(?!s)/g) || []).length
 
 describe('weekly report page layout (Dunkin, 21–25/09/2026)', () => {
@@ -68,4 +81,17 @@ describe('weekly report page layout (Dunkin, 21–25/09/2026)', () => {
     // page of its own and the count would be 8.
     expect(pageCount(pdf)).toBe(7)
   }, 30_000)
+
+  it('keeps the rejection reasons on page 1 of the SS bucket, client and party alike', async () => {
+    for (const data of [dunkinWeek(), dunkinPartyWeek()]) {
+      const pages = await pageTexts(React.createElement(PerformanceReport, { data }))
+      // Page 1 is the PSS charts page (no rejections); SS charts page is the
+      // first page holding the heading, and it must be the page right after
+      // the PSS pair, i.e. the one that also carries the SS title bar.
+      const reasonsPage = pageOfHeading(pages, 'Rejection reasons')
+      const ssChartsPage = pages.findIndex(t => t.some(x => x.startsWith('Shipment Samples')))  + 1
+      expect(reasonsPage).toBeGreaterThan(0)
+      expect(reasonsPage).toBe(ssChartsPage)
+    }
+  }, 60_000)
 })

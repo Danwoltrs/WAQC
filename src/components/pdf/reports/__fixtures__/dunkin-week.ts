@@ -5,6 +5,7 @@
  * through the real aggregators so region tables, reasons and the flow come
  * out the way the fetcher makes them.
  */
+import { maskShipper } from '@/lib/report-data'
 import {
   aggregateBucket,
   buildBucketSankey,
@@ -115,8 +116,10 @@ export function dunkinWeek(): PerformanceReportData {
  */
 export function dunkinPartyWeek(): PerformanceReportData {
   const base = dunkinWeek()
-  const mask = (r: PerformanceRow, i: number): PerformanceRow => ({
-    ...r, exporter_name: 'Volcafe', seller_name: 'Volcafe', importer_name: 'Pazar',
+  // The shipper is Veloso, the seller Volcafe; maskShipper (what the fetcher
+  // applies to party rows) puts the seller where the shipper was.
+  const mask = (r: PerformanceRow, i: number): PerformanceRow => maskShipper({
+    ...r, exporter_name: 'Veloso', seller_name: 'Volcafe', importer_name: 'Pazar',
     client_name: i % 2 === 0 ? 'Dunkin' : 'Ahold',
   })
   const rebuild = (b: PerformanceBucket, metric: 'count' | 'bags'): PerformanceBucket => {

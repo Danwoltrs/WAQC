@@ -415,6 +415,7 @@ export function PerformanceReport({ data, wolthersLogoBase64, clientLogoBase64, 
         hideContainerCol={kind === 'PSS'}
         hideIcoCol={kind === 'PSS'}
         hideImporterCol={b.byImporter.length <= 1 || data.client.role === 'importer'}
+        // Party rows are masked (seller == exporter), so Seller is the only supplier column left.
         hideSellerCol={!isParty && !shouldShowSeller(b.rows)}
         hideShipperCol={isParty}
         showClientCol={showClientCol}

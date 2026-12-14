@@ -3,6 +3,7 @@ import React from 'react'
 import { renderToBuffer } from '@react-pdf/renderer'
 import '@/components/pdf/certificate/certificate-styles'
 import { PerformanceReport } from './performance-report'
+import { maskShipper } from '@/lib/report-data'
 import type { PerformanceReportData, PerformanceBucket } from '@/lib/reports/performance-data'
 import { computeSankeyLayout } from '@/lib/charts/sankey-layout'
 
@@ -338,27 +339,28 @@ describe('PerformanceReport content', () => {
   })
   describe('party report (importer subject)', () => {
     const roasterGroup = (name: string) => ({ name, approvedCount: 1, rejectedCount: 0, approvedBags: 333, rejectedBags: 0, approvedMt: 20.0, rejectedMt: 0, rejectionRate: 0 })
-    const partyRow = (n: number, client: string, roaster: string) => ({
+    // Shipper Veloso, seller Volcafe, masked the way the fetcher masks party rows.
+    const partyRow = (n: number, client: string | null, roaster: string) => maskShipper({
       approval_date: '2026-06-02T00:00:00Z', certificate_number: `SAX-01169${n}/26`,
-      exporter_name: 'Volcafe', seller_name: 'Volcafe', importer_name: 'Pazar', client_name: client,
+      exporter_name: 'Veloso', seller_name: 'Volcafe', importer_name: 'Pazar', client_name: client,
       importer_contract_nr: `IR000735${n}-1`, roaster_name: roaster, container_nr: null,
       ico_marks: null, bags: 333, mt: 20.0, is_rejected: false, region: 'Cerrado',
     })
-    const partyBucket = () => bucket({
+    const partyBucket = (clients: [string | null, string | null] = ['Ahold', 'Dunkin']) => bucket({
       byRoaster: [roasterGroup('Mother Parkers'), roasterGroup('Reily Foods')],
       bySeller: [roasterGroup('Volcafe')],
       byExporter: [roasterGroup('Volcafe')],
-      rows: [partyRow(1, 'Ahold', 'Mother Parkers'), partyRow(2, 'Dunkin', 'Reily Foods')],
+      rows: [partyRow(1, clients[0], 'Mother Parkers'), partyRow(2, clients[1], 'Reily Foods')],
     })
-    const partyData = () => base({
-      client: { id: 'p', name: 'Pazar', logo_url: null, is_roaster: false, sankey_type: 'party_importer', role: 'importer', is_party: true },
+    const partyData = (b = partyBucket(), role: 'importer' | 'roaster' = 'importer') => base({
+      client: { id: 'p', name: 'Pazar', logo_url: null, is_roaster: false, sankey_type: role === 'importer' ? 'party_importer' : 'party_roaster', role, is_party: true },
       ratings: {
         shippers: [],
         sellers: [{ rank: 1, name: 'Volcafe', total: 4, pss: 2, ss: 2, approvalRate: 75 }],
         window: { start: '2026-01-01T03:00:00.000Z', end: '2026-07-01T03:00:00.000Z' },
       },
       pss: null,
-      ss: partyBucket(),
+      ss: b,
     })
 
     it('draws the roaster chart, a Client column and the seller; no shipper anywhere', () => {
@@ -370,6 +372,23 @@ describe('PerformanceReport content', () => {
       expect(texts).toContain('Volcafe')
       expect(texts).not.toContain('By shipper')
       expect(texts.some(t => t.includes('Veloso'))).toBe(false)
+    })
+
+    it('has no Client column when every row names one client, or none', () => {
+      for (const clients of [['Ahold', 'Ahold'], [null, null]] as Array<[string | null, string | null]>) {
+        const texts = collectTexts(PerformanceReport({ data: partyData(partyBucket(clients)) }))
+        expect(texts).not.toContain('Client')
+      }
+    })
+
+    it('hides the Importer column on an importer report, and keeps it on a roaster report', () => {
+      const asImporter = collectTexts(PerformanceReport({ data: partyData() }))
+      expect(asImporter).not.toContain('Importer')
+      // Two importers, so the column would otherwise show.
+      const two = partyBucket()
+      two.byImporter = [roasterGroup('Pazar'), roasterGroup('Other')]
+      const asRoaster = collectTexts(PerformanceReport({ data: partyData(two, 'roaster') }))
+      expect(asRoaster).toContain('Importer')
     })
 
     it('leaves a QC-client report as it was: Importer chart and both rating tables', () => {
