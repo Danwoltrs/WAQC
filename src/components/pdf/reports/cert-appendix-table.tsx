@@ -137,7 +137,8 @@ export function cellText(r: WeeklySSCertRow, key: ColKey): string {
     case 'cert': return r.certificate_number
     case 'shipper': return r.as_client === false ? '—' : r.exporter_name || '—'
     case 'client': return r.client_name || '—'
-    case 'seller': return r.seller_name || '—'
+    // On non-client rows exporter_name is already masked to seller-or-shipper.
+    case 'seller': return r.seller_name || (r.as_client === false ? r.exporter_name : null) || '—'
     case 'importer': return r.importer_name || '—'
     case 'contract': return r.importer_contract_nr || '—'
     case 'roaster': return r.roaster_name || '—'

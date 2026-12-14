@@ -35,6 +35,14 @@ describe('cellText — shipper', () => {
   })
 })
 
+describe('cellText — seller on party rows', () => {
+  it('falls back to the masked exporter when seller_name is blank', () => {
+    expect(cellText(row({ seller_name: '', exporter_name: 'OFI', as_client: false }), 'seller')).toBe('OFI')
+    expect(cellText(row({ seller_name: null, exporter_name: 'OFI', as_client: true }), 'seller')).toBe('—')
+    expect(cellText(row({ seller_name: 'Volcafe', exporter_name: 'OFI', as_client: false }), 'seller')).toBe('Volcafe')
+  })
+})
+
 describe('visibleCols', () => {
   const sums100 = (cols: Array<{ width: string }>) => {
     const sum = cols.reduce((s, c) => s + parseFloat(c.width), 0)

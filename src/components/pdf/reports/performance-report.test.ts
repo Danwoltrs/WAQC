@@ -234,6 +234,19 @@ describe('PerformanceReport content', () => {
     expect(texts).not.toContain('REJ. RATE')
   })
 
+  it('QC-client appendix shows the Seller column once a row is not the client\'s own', () => {
+    const plain = collectTexts(PerformanceReport({ data: base({ pss: bucket({ showSankey: false }), ss: null }) }))
+    expect(plain).not.toContain('Seller')
+    const b = bucket({ showSankey: false })
+    const mixed = bucket({
+      showSankey: false,
+      rows: [...b.rows, { ...b.rows[0], certificate_number: 'SAX-011699/26', as_client: false, seller_name: null, exporter_name: 'OFI' }],
+    })
+    const texts = collectTexts(PerformanceReport({ data: base({ pss: mixed, ss: null }) }))
+    expect(texts).toContain('Seller')
+    expect(texts).toContain('OFI')
+  })
+
   it('charts a single importer and a single seller too, with no donut', () => {
     // Default fixture has one importer; a single-seller bucket on top of it
     // used to collapse the whole row to a summary card.
