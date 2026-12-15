@@ -7,7 +7,7 @@ import QRCode from 'qrcode'
 import { PNG } from 'pngjs'
 import { scanText, decodeQrCodes, scanStill, pdfToStills, promote, SAFE_QR_URL } from '../scan/leak-scan.mjs'
 
-const realNames = ['Serra Alta Exportadora', 'João Pereira', 'Café Três Irmãos', 'Bom']
+const realNames = ['Serra Alta Exportadora', 'João Pereira', 'Café Três Irmãos']
 const kinds = (findings) => findings.map((f) => f.kind)
 
 /** A white PNG of the given size, optionally with another PNG pasted in. */
@@ -69,8 +69,14 @@ test('a real name inside a longer word does not fail', () => {
   assert.deepEqual(scanText('Serra Alta Exportadoras', { realNames }), [])
 })
 
-test('names shorter than four characters are not scanned', () => {
-  assert.deepEqual(scanText('Bom dia', { realNames }), [])
+test('a short real name is scanned for as a whole word', () => {
+  // Three-letter trade names are real identities; what counts as a name is the dictionary builder's call.
+  assert.deepEqual(kinds(scanText('Shipped by OFI today', { realNames: ['OFI'] })), ['name'])
+  assert.deepEqual(scanText('a profile of the lot', { realNames: ['OFI'] }), [])
+})
+
+test('a one-letter name is never scanned for', () => {
+  assert.deepEqual(scanText('Lot A arrived', { realNames: ['A'] }), [])
 })
 
 test('SAN fails, once, as SAN', () => {

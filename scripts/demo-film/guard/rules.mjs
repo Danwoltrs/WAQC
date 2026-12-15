@@ -14,7 +14,12 @@
  * guard log, so a missing one is loud.
  * @type {string[]}
  */
-export const READ_RPCS = []
+export const READ_RPCS = [
+  'waqc_access_kind', // 20261014000001: sql STABLE, reads profiles and user_profiles. The app shell and the middleware call it on every page.
+  'certificate_list_filter_options', // 20261019000000: sql STABLE, select distinct over certificates and samples.
+  'storage_lab_occupancy', // 20261013000000: sql STABLE.
+  'storage_zone_history_events', // 20261013000003: sql STABLE.
+]
 
 const SIGN_IN_HOSTS = new Set([
   'login.microsoftonline.com',

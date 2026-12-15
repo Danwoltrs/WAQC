@@ -216,3 +216,80 @@ test("a real company whose whole name sits inside one of the film's own names st
     /rename it in pool\.mjs/,
   )
 })
+
+test('a company with a short trade name is renamed and scanned for', () => {
+  const { dict, realNames } = buildDictionary(input({ companies: [{ id: 'c9', name: 'OFI Brasil Ltda', fantasy_name: 'OFI' }], roles: {} }))
+  assert.ok(dict.names.OFI)
+  assert.equal(dict.names.OFI, dict.names['OFI Brasil Ltda'])
+  assert.ok(realNames.includes('OFI'))
+})
+
+test('a lone first name under four letters is left alone, the rest of the person is not', () => {
+  const { dict } = buildDictionary(input({ profiles: [{ id: 'u9', first_name: 'Ana', last_name: 'Verdadeira', full_name: 'Ana Verdadeira' }] }))
+  assert.equal(dict.names.Ana, undefined)
+  assert.ok(dict.names.Verdadeira)
+  assert.ok(dict.names['Ana Verdadeira'])
+})
+
+test('name columns on lot rows are replaced when they are listed', () => {
+  const lotRows = [{ id: uuid(2), farm_name: 'Fazenda Verdadeira', quality_name: 'Santos NY 2/3 17/18', buyer_decision: 'approved' }]
+  const { dict, realNames } = buildDictionary(input({ lotRows, lotNameColumns: ['farm_name'] }))
+  assert.ok(dict.names['Fazenda Verdadeira'])
+  assert.ok(realNames.includes('Fazenda Verdadeira'))
+  assert.equal(dict.names['Santos NY 2/3 17/18'], undefined)
+  assert.equal(dict.names.approved, undefined)
+})
+
+test('the string columns the builder did not use are listed by name, for review', () => {
+  const { skippedColumns } = buildDictionary(input())
+  assert.ok(skippedColumns.includes('companies.city'))
+  assert.ok(skippedColumns.includes('lots.notes'))
+  assert.ok(!skippedColumns.includes('companies.name'))
+  assert.ok(!skippedColumns.includes('lots.container_nr'))
+  assert.ok(!skippedColumns.includes('lots.tracking_number'))
+})
+
+test('a plain short number or a plain word in a reference column is left alone', () => {
+  // As whole-word keys these would rewrite years, counts and ordinary words everywhere.
+  const lotRows = [{ id: uuid(3), exporter_sample_number: '2026', ico_number: '4471', marks: 'ARABICA', container_nr: '1234567', seal_number: 'AB 77120' }]
+  const companies = [{ id: 'c9', name: 'Genuine Trader Ltda', zip: '11010', phone: '+55 13 3219-0000' }]
+  const { dict } = buildDictionary(input({ lotRows, companies, roles: {} }))
+  for (const never of ['2026', '4471', 'ARABICA', '11010']) assert.equal(dict.names[never], undefined, never)
+  for (const always of ['1234567', 'AB 77120', '+55 13 3219-0000']) assert.ok(dict.names[always], always)
+})
+
+test('words named as not being identities are left alone', () => {
+  const profiles = [{ id: 'u9', first_name: 'Mark', last_name: 'Verdadeiro' }]
+  const { dict } = buildDictionary(input({ profiles, notIdentities: ['mark'] }))
+  assert.equal(dict.names.Mark, undefined)
+  assert.ok(dict.names.Verdadeiro)
+})
+
+test('the columns the builder used are listed by name too', () => {
+  const { usedColumns } = buildDictionary(input())
+  assert.ok(usedColumns.includes('lots.container_nr'))
+  assert.ok(usedColumns.includes('companies.fantasy_name'))
+  assert.ok(!usedColumns.includes('lots.notes'))
+})
+
+test('find-lots: certificate addresses follow the app\'s own slug rules', async () => {
+  const { certificatePaths } = await import('../dictionary/find-lots.mjs')
+  assert.deepEqual(certificatePaths('R-SAG-011793/26', "Café D'Ávila & Co."), {
+    page: '/certificate/cafe-d-avila-co/R-SAG-011793_26',
+    pdf: '/api/certificate/R-SAG-011793_26/pdf?buyer=cafe-d-avila-co',
+  })
+})
+
+test('find-lots: cuppers are counted per lot and session, commodity and CVA apart', async () => {
+  const { countCuppers } = await import('../dictionary/find-lots.mjs')
+  const by = countCuppers([
+    { sample_id: 's1', session_id: 'a', cupper_id: 'u1', protocol: null },
+    { sample_id: 's1', session_id: 'a', cupper_id: 'u2', protocol: null },
+    { sample_id: 's1', session_id: 'a', cupper_id: 'u2', protocol: null },
+    { sample_id: 's1', session_id: 'a', cupper_id: 'u3', protocol: 'cva' },
+    { sample_id: 's1', session_id: null, cupper_id: 'u4', protocol: null },
+  ])
+  assert.equal(by.get('s1|a').commodity.size, 2)
+  assert.equal(by.get('s1|a').cva.size, 1)
+  assert.equal(by.size, 1)
+})

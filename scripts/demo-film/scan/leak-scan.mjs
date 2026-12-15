@@ -55,7 +55,7 @@ export function scanText(text, { realNames, allow = [] }) {
   const byFirstWord = new Map()
   for (const raw of realNames) {
     const name = normalise(String(raw))
-    if (name.length < 4) continue
+    if (name.length < 2) continue // what counts as a name is the dictionary builder's decision
     WORD.lastIndex = 0
     const first = WORD.exec(name)
     if (!first) continue

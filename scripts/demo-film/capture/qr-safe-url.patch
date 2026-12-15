@@ -1,0 +1,12 @@
+diff --git a/src/lib/qr-code.ts b/src/lib/qr-code.ts
+index 5bfd8fb3..9cd082df 100644
+--- a/src/lib/qr-code.ts
++++ b/src/lib/qr-code.ts
+@@ -21,6 +21,7 @@ export async function generateQRCode(
+     }
+   }
+ ): Promise<string> {
++  data = process.env.NEXT_PUBLIC_DEMO_FILM_QR_URL || data
+   try {
+     const dataUrl = await QRCode.toDataURL(data, {
+       width: options?.width || 200,

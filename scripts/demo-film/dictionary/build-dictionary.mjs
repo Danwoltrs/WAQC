@@ -3,9 +3,10 @@
 //
 //   node --env-file=../../.env.local dictionary/build-dictionary.mjs
 //
-// It reads the live lists of companies, contacts and profiles and the rows of
-// the lots chosen for the film (.private/lots.json). It only reads, prints
-// only counts, and writes two files that never leave .private/:
+// It reads the live lists of companies, contacts and profiles and the
+// references of every lot, certificate and contract; .private/lots.json says
+// which companies play the film's roles. It only reads, prints only counts and
+// column names, and writes two files that never leave .private/:
 //   dictionary.json   { seed, names, reverse }
 //   real-names.json   every real value that must never be seen in a still
 
@@ -38,7 +39,15 @@ const LOT_COL = /ref|number|nr|mark|ico|container|seal|lot|vessel|booking/i
 const NOT_AN_IDENTITY = new Set(['santos', 'colombia', 'guatemala', 'brazil', 'brasil', 'peru', 'coffee', 'cafe', 'wolthers'])
 
 const fold = (text) => text.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().replace(/\s+/g, ' ').trim()
-const usable = (v) => typeof v === 'string' && v.trim().length >= 4 && !UUID.test(v.trim()) && !DATE.test(v.trim()) && !NOT_AN_IDENTITY.has(fold(v))
+// A company's name is an identity at any length ("OFI"). A lone first name, a
+// surname or a lot mark under four letters is not, and as a whole-word swap it
+// would rewrite ordinary words.
+const usable = (v, min = 4) => typeof v === 'string' && v.trim().length >= min && !UUID.test(v.trim()) && !DATE.test(v.trim()) && !NOT_AN_IDENTITY.has(fold(v))
+// A scrambled value becomes a whole-word key. A plain word, or a plain number
+// short enough to be a year, a count or a postal code, would rewrite ordinary
+// text everywhere, and identifies nobody.
+const scrambleable = (v) => /\d/.test(v) && !(/^\d+$/.test(v) && v.length < 7)
+const patterned = (v) => CERTIFICATE.test(v) || CONTRACT.test(v) || /^SAN-/i.test(v)
 
 const WORD = /[\p{L}\p{N}]+/gu
 const WORD_CHAR = /[\p{L}\p{N}]/u
@@ -85,12 +94,20 @@ const MAX_TRIES = 400
 /**
  * @param {{ seed: string, companies: object[], contacts: object[], profiles: object[], lotRows: object[],
  *           roles: { buyer?: string|null, importer?: string|null, shipper?: string|null, producer?: string|null, otherShippers?: string[] },
- *           intakeContract?: string|null }} input
- * @returns {{ dict: import('../guard/swap.mjs').Dictionary, realNames: string[], shared: string[] }}
+ *           intakeContract?: string|null, lotNameColumns?: string[], notIdentities?: string[] }} input
+ *   `lotNameColumns` are the columns of the lot rows that hold a name as text (a farm, say).
+ *   `notIdentities` are extra words that are not to be treated as a name (a first name that is also an ordinary word).
+ * @returns {{ dict: import('../guard/swap.mjs').Dictionary, realNames: string[], shared: string[], usedColumns: string[], skippedColumns: string[] }}
  *   `realNames` is what the leak scan forbids. `shared` are single real words (a first name, say) that are
  *   also a word of one of the film's own names: they are still swapped, but the scan cannot forbid them.
+ *   `skippedColumns` names every column that holds text the builder did not use, so a person can check
+ *   by name that none of them carries an identity.
  */
-export function buildDictionary({ seed, companies, contacts, profiles, lotRows, roles, intakeContract }) {
+export function buildDictionary({ seed, companies, contacts, profiles, lotRows, roles, intakeContract, lotNameColumns = [], notIdentities = [] }) {
+  const notNames = new Set(notIdentities.map(fold))
+  const identity = (v, min) => usable(v, min) && !notNames.has(fold(v))
+  /** @returns {Array<[string, string, boolean, number, string]>} */
+  const scrambled = (v, k) => (scrambleable(v.trim()) ? [[v, scramble(seed, v.trim()), false, 4, k]] : [])
   const isWolthers = (row) => Object.entries(row).some(([k, v]) => NAME_COL.test(k) && typeof v === 'string' && /\bwolthers\b/i.test(v))
   const strings = (row) => Object.entries(row).filter(([, v]) => typeof v === 'string')
 
@@ -106,7 +123,8 @@ export function buildDictionary({ seed, companies, contacts, profiles, lotRows, 
   // What each record needs. `pairs(n)` gives [real, invented] for try number n;
   // the real side never depends on n. `free` marks the invented values that
   // must not contain a real name (scrambled numbers cannot, by construction).
-  /** @type {Array<{ fixed?: boolean, pairs: (n: number) => Array<[string, string, boolean?]> }>} */
+  // The last two entries are the shortest real value worth swapping and the column it came from.
+  /** @type {Array<{ fixed?: boolean, company?: boolean, source: string, pairs: (n: number) => Array<[string, string, boolean, number, string]> }>} */
   const records = []
   /** @type {Map<string, (n: number) => string>} company id -> its invented long name */
   const companyName = new Map()
@@ -122,56 +140,65 @@ export function buildDictionary({ seed, companies, contacts, profiles, lotRows, 
     records.push({
       fixed: Boolean(role),
       company: true,
+      source: 'companies',
       pairs: (n) => strings(c).flatMap(([k, v]) => {
-        if (EMAIL_COL.test(k) || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.trim())) return [[v, inventEmail('contact', long(n)), true]]
-        if (PHONE_COL.test(k) || TAX_COL.test(k) || POSTAL_COL.test(k)) return [[v, scramble(seed, v.trim())]]
-        if (ADDRESS_COL.test(k)) return [[v, inventAddress(seed, `${c.id}:${k}:${n}`), true]]
-        if (NAME_COL.test(k)) return [[v, role && SHORT_NAME_COL.test(k) ? role.short : long(n), true]]
+        if (EMAIL_COL.test(k) || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.trim())) return [[v, inventEmail('contact', long(n)), true, 4, k]]
+        if (PHONE_COL.test(k) || TAX_COL.test(k) || POSTAL_COL.test(k)) return scrambled(v, k)
+        if (ADDRESS_COL.test(k)) return [[v, inventAddress(seed, `${c.id}:${k}:${n}`), true, 4, k]]
+        if (NAME_COL.test(k)) return [[v, role && SHORT_NAME_COL.test(k) ? role.short : long(n), true, 2, k]]
         return []
       }),
     })
   }
 
   // People: contacts and staff profiles.
-  const people = (rows, staff) => {
+  const people = (rows, staff, source) => {
     for (const p of rows) {
       const email = strings(p).find(([k]) => EMAIL_COL.test(k))?.[1]
       const wolthers = staff || /@wolthers\.com$/i.test(String(email ?? '').trim())
       records.push({
+        source,
         pairs: (n) => {
           const person = inventPerson(seed, n ? `${p.id}#${n}` : p.id)
           const company = wolthers ? 'Wolthers' : companyName.get(p.company_id)?.(0) ?? inventCompany(seed, `mail:${p.id}:${n}`)
           return strings(p).flatMap(([k, v]) => {
-            if (EMAIL_COL.test(k)) return [[v, inventEmail(person.name, company), true]]
-            if (PHONE_COL.test(k)) return [[v, scramble(seed, v.trim())]]
-            if (NAME_COL.test(k)) return [[v, FIRST_NAME_COL.test(k) ? person.first : LAST_NAME_COL.test(k) ? person.last : person.name, true]]
+            if (EMAIL_COL.test(k)) return [[v, inventEmail(person.name, company), true, 4, k]]
+            if (PHONE_COL.test(k)) return scrambled(v, k)
+            if (NAME_COL.test(k)) return [[v, FIRST_NAME_COL.test(k) ? person.first : LAST_NAME_COL.test(k) ? person.last : person.name, true, 4, k]]
             return []
           })
         },
       })
     }
   }
-  people(contacts, false)
-  people(profiles, true)
+  people(contacts, false, 'contacts')
+  people(profiles, true, 'profiles')
 
   // The chosen lots' own references: container, seal, ICO, marks, the buyer's
   // and the shipper's numbers. Certificate and contract numbers are swapped by
   // pattern, and tracking_number is a key that is never rewritten.
   for (const row of lotRows) {
     records.push({
-      fixed: true,
-      pairs: () => strings(row).flatMap(([k, v]) => {
+      source: 'lots',
+      pairs: (n) => strings(row).flatMap(([k, v]) => {
         const value = v.trim()
-        if (k === 'tracking_number' || !LOT_COL.test(k)) return []
-        if (CERTIFICATE.test(value) || CONTRACT.test(value) || /^SAN-/i.test(value)) return []
-        return [[value, scramble(seed, value)]]
+        if (k === 'tracking_number' || patterned(value)) return []
+        if (lotNameColumns.includes(k)) return [[value, inventCompany(seed, `lot:${fold(value)}#${n}`), true, 4, k]]
+        if (LOT_COL.test(k)) return scrambled(value, k)
+        return []
       }),
     })
   }
 
   // Every real value that will be swapped, known before anything is invented.
   const realKeys = new Set()
-  for (const r of records) for (const [real] of r.pairs(0)) if (usable(real)) realKeys.add(real.trim())
+  const usedColumns = new Set()
+  for (const r of records) {
+    for (const [real, , , min, column] of r.pairs(0)) {
+      usedColumns.add(`${r.source}.${column}`)
+      if (identity(real, min)) realKeys.add(real.trim())
+    }
+  }
   const realIn = nameFinder([...realKeys])
 
   // A real name inside one of the film's own names. A single word (a first
@@ -201,9 +228,9 @@ export function buildDictionary({ seed, companies, contacts, profiles, lotRows, 
       }
       if (r.company) for (const [, invented, free] of pairs) if (free && !invented.includes('@') && !/\d/.test(invented)) taken.add(fold(invented))
     }
-    for (const [real, invented] of pairs) {
+    for (const [real, invented, , min] of pairs) {
       const key = typeof real === 'string' ? real.trim() : ''
-      if (!usable(key) || !invented || key in names || key === invented) continue
+      if (!identity(key, min) || !invented || key in names || key === invented) continue
       names[key] = invented
     }
   }
@@ -215,7 +242,27 @@ export function buildDictionary({ seed, companies, contacts, profiles, lotRows, 
     if (invented !== intakeContract) reverse[invented] = intakeContract
   }
 
-  return { dict: { seed, names, reverse }, realNames: Object.keys(names).filter((k) => !shared.has(k)), shared: [...shared].filter((k) => k in names) }
+  // Text the builder left alone, by column name only. Keys and patterned numbers are handled elsewhere.
+  const skipped = new Set()
+  for (const [source, rows] of /** @type {const} */ ([['companies', companies], ['contacts', contacts], ['profiles', profiles], ['lots', lotRows]])) {
+    for (const row of rows) {
+      if (source === 'companies' && isWolthers(row)) continue
+      for (const [k, v] of strings(row)) {
+        const column = `${source}.${k}`
+        const value = v.trim()
+        if (k === 'tracking_number' || usedColumns.has(column) || value.length < 2 || UUID.test(value) || DATE.test(value) || patterned(value)) continue
+        skipped.add(column)
+      }
+    }
+  }
+
+  return {
+    dict: { seed, names, reverse },
+    realNames: Object.keys(names).filter((k) => !shared.has(k)),
+    shared: [...shared].filter((k) => k in names),
+    usedColumns: [...usedColumns].sort(),
+    skippedColumns: [...skipped].sort(),
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -234,6 +281,10 @@ async function selectAll(supabase, table, columns = '*', filter = (q) => q) {
   }
 }
 
+// Text columns of the lot tables that hold a name rather than a reference.
+const LOT_NAME_COLUMNS = ['supplier', 'issued_to']
+const NINE_CONTRACT = /(?<![A-Za-z]-)(?<![\d/])\b9\d{4}\/\d{2}\b(?!\/)/
+
 async function main() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -241,42 +292,53 @@ async function main() {
   const lotsPath = join(PRIVATE, 'lots.json')
   if (!existsSync(lotsPath)) throw new Error(`choose the lots first: ${lotsPath} is missing (see find-lots.mjs)`)
   const lots = JSON.parse(readFileSync(lotsPath, 'utf8'))
+  const notNamesPath = join(PRIVATE, 'not-names.json')
+  const notIdentities = existsSync(notNamesPath) ? JSON.parse(readFileSync(notNamesPath, 'utf8')) : []
 
   const { createClient } = await import('@supabase/supabase-js')
   const supabase = createClient(url, key, { auth: { persistSession: false } })
 
-  const [companies, contacts, profiles] = await Promise.all([
+  // Lists on the film's screens show many lots, not only the chosen ones, so
+  // the references of every lot, certificate and contract are replaced.
+  const [companies, contacts, profiles, samples, certificates, contracts] = await Promise.all([
     selectAll(supabase, 'companies'),
     selectAll(supabase, 'contacts'),
     selectAll(supabase, 'profiles'),
+    selectAll(supabase, 'samples'),
+    selectAll(supabase, 'certificates', 'id, sample_id, certificate_number, issued_to'),
+    selectAll(supabase, 'contracts', 'id, contract_number, seller_reference, buyer_reference'),
   ])
+  const dropped = new Set(lots.lotSkipColumns ?? [])
+  const lotRows = [...samples, ...certificates, ...contracts].map((row) =>
+    dropped.size ? Object.fromEntries(Object.entries(row).filter(([k]) => !dropped.has(k))) : row,
+  )
 
-  // The chosen samples, their contract siblings, and their certificates.
-  const sampleIds = [lots.mainstream?.sampleId, lots.specialty?.sampleId, lots.rejected?.sampleId, ...(lots.extraSampleIds ?? [])].filter(Boolean)
-  const samples = sampleIds.length ? await selectAll(supabase, 'samples', '*', (q) => q.in('id', sampleIds)) : []
-  const sources = [...new Set(samples.map((s) => s.lab_source_sample_id ?? s.id))]
-  const siblings = sources.length ? await selectAll(supabase, 'samples', '*', (q) => q.in('lab_source_sample_id', sources)) : []
-  const allSampleIds = [...new Set([...samples, ...siblings].map((s) => s.id))]
-  const certificates = allSampleIds.length ? await selectAll(supabase, 'certificates', '*', (q) => q.in('sample_id', allSampleIds)) : []
-  const lotRows = [...samples, ...siblings, ...certificates, ...(lots.extraRows ?? [])]
-
-  // The promise the swap and the scan both rest on: no real serial starts with 9.
-  const { count: nineCertificates, error: e1 } = await supabase
+  // The promise the swap and the scan both rest on: no real serial or contract
+  // number starts with 9, anywhere.
+  const { count: nineCertificates, error } = await supabase
     .from('certificates').select('id', { count: 'exact', head: true }).like('certificate_number', '%-9_____/%')
-  if (e1) throw new Error(`certificates: ${e1.message}`)
+  if (error) throw new Error(`certificates: ${error.message}`)
   if (nineCertificates) throw new Error(`${nineCertificates} real certificate serials start with 9: the invented range is not free`)
-  const nineContracts = lotRows.flatMap((r) => Object.values(r)).filter((v) => typeof v === 'string' && /^9\d{4}\/\d{2}$/.test(v.trim()))
-  if (nineContracts.length) throw new Error(`${nineContracts.length} contract numbers on the chosen lots start with 9: the invented range is not free`)
+  const nineContracts = lotRows.reduce((n, r) => n + Object.values(r).filter((v) => typeof v === 'string' && NINE_CONTRACT.test(v)).length, 0)
+  if (nineContracts) throw new Error(`${nineContracts} real contract numbers start with 9: the invented range is not free`)
   if (lots.intakeContract && String(lots.intakeContract).startsWith('9')) throw new Error('the intake contract number starts with 9')
 
   const previous = existsSync(join(PRIVATE, 'dictionary.json')) ? JSON.parse(readFileSync(join(PRIVATE, 'dictionary.json'), 'utf8')) : null
   const seed = previous?.seed ?? randomBytes(32).toString('hex') // keep the seed, so a rebuilt dictionary names things the same way
-  const { dict, realNames } = buildDictionary({ seed, companies, contacts, profiles, lotRows, roles: lots.roles ?? {}, intakeContract: lots.intakeContract ?? null })
+  const { dict, realNames, shared, usedColumns, skippedColumns } = buildDictionary({
+    seed, companies, contacts, profiles, lotRows, notIdentities,
+    roles: lots.roles ?? {},
+    intakeContract: lots.intakeContract ?? null,
+    lotNameColumns: lots.lotNameColumns ?? LOT_NAME_COLUMNS,
+  })
 
   mkdirSync(PRIVATE, { recursive: true })
   writeFileSync(join(PRIVATE, 'dictionary.json'), JSON.stringify(dict))
   writeFileSync(join(PRIVATE, 'real-names.json'), JSON.stringify(realNames))
-  console.log(`companies: ${companies.length}, people: ${contacts.length + profiles.length}, lot rows: ${lotRows.length}, names: ${realNames.length}, assertions: ok`)
+  // Column names only, never a value: this is what a person reads to check the rules.
+  console.log(`replaced columns: ${usedColumns.join(', ')}`)
+  console.log(`text columns left alone: ${skippedColumns.join(', ')}`)
+  console.log(`companies: ${companies.length}, people: ${contacts.length + profiles.length}, lot rows: ${lotRows.length}, names: ${realNames.length}, shared words: ${shared.length}, assertions: ok`)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -64,3 +64,11 @@ test('method is compared without regard to case', () => {
 test('READ_RPCS is a list', () => {
   assert.ok(Array.isArray(READ_RPCS))
 })
+
+test('the functions the app needs for reading are listed, the ones that write are not', () => {
+  // Each listed function was read in database/migrations: LANGUAGE sql STABLE, selects only.
+  assert.deepEqual([...READ_RPCS].sort(), ['certificate_list_filter_options', 'storage_lab_occupancy', 'storage_zone_history_events', 'waqc_access_kind'])
+  for (const writes of ['generate_sample_number', 'generate_tracking_number', 'save_lab_floor_plan', 'save_storage_zones', 'void_certificate', 'create_sample_group']) {
+    assert.ok(!READ_RPCS.includes(writes), writes)
+  }
+})
