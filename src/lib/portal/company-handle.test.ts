@@ -1,5 +1,5 @@
 // src/lib/portal/company-handle.test.ts
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { assignHandles, companiesByHandle, companyHandle, handleSearchPattern, isCompanyHandle, uniqueHandleFor } from './company-handle'
 
 describe('companyHandle', () => {
@@ -55,7 +55,7 @@ describe('assignHandles', () => {
 })
 
 /** A companies table that answers the .or(imatch) search like PostgREST would. */
-function fakeAdmin(rows: { id: string; name: string | null; fantasy_name: string | null }[]) {
+function fakeAdmin(rows: { id: string; name: string | null; fantasy_name: string | null; is_qc_client?: boolean }[]) {
   return {
     from: () => ({
       select: () => ({
@@ -98,5 +98,32 @@ describe('uniqueHandleFor', () => {
       { id: B, name: 'Swiss Water', fantasy_name: null },
     ])
     expect(await uniqueHandleFor(admin, A, 'Swiss Water')).toBe(A)
+  })
+
+  it('goes to the QC client when the other companies by that name are not QC clients', async () => {
+    const admin = fakeAdmin([
+      { id: A, name: 'Dunkin Brands', fantasy_name: 'Dunkin', is_qc_client: true },
+      { id: B, name: 'DUNKIN', fantasy_name: null, is_qc_client: false },
+    ])
+    expect(await uniqueHandleFor(admin, A, 'Dunkin')).toBe('dunkin')
+    expect(await uniqueHandleFor(admin, B, 'DUNKIN')).toBe(B)
+    expect(await companiesByHandle(admin, 'dunkin')).toEqual([A])
+  })
+
+  it('is the id when two QC clients share the name', async () => {
+    const admin = fakeAdmin([
+      { id: A, name: 'Twin Co', fantasy_name: null, is_qc_client: true },
+      { id: B, name: 'Twin, Co.', fantasy_name: null, is_qc_client: true },
+    ])
+    expect(await uniqueHandleFor(admin, A, 'Twin Co')).toBe(A)
+  })
+
+  it('is the id when the lookup fails: the portal still opens', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const admin = {
+      from: () => ({ select: () => ({ or: () => ({ limit: async () => ({ data: null, error: { message: 'down' } }) }) }) }),
+    } as any
+    expect(await uniqueHandleFor(admin, A, 'Dunkin')).toBe(A)
+    log.mockRestore()
   })
 })

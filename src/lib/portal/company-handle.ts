@@ -54,9 +54,13 @@ export function assignHandles<T extends { id: string; name: string }>(companies:
   })
 }
 
-const NAME_COLUMNS = 'id, name, fantasy_name'
+const NAME_COLUMNS = 'id, name, fantasy_name, is_qc_client'
 
-/** The ids of every company whose display name has this handle. */
+/**
+ * The ids of the companies whose display name has this handle. The register
+ * holds the same name twice for some companies; when exactly one of them is a
+ * QC client, the handle is that one's.
+ */
 export async function companiesByHandle(admin: SupabaseClient<any>, handle: string): Promise<string[]> {
   const pattern = handleSearchPattern(handle)
   const { data, error } = await admin
@@ -65,15 +69,23 @@ export async function companiesByHandle(admin: SupabaseClient<any>, handle: stri
     .or(`fantasy_name.imatch."${pattern}",name.imatch."${pattern}"`)
     .limit(200)
   if (error) throw error
-  return (data ?? [])
-    .filter((row: any) => companyHandle(companyDisplayName(row)) === handle)
-    .map((row: any) => String(row.id).toLowerCase())
+  const matches = (data ?? []).filter((row: any) => companyHandle(companyDisplayName(row)) === handle)
+  const qcClients = matches.filter((row: any) => row.is_qc_client)
+  return (qcClients.length === 1 ? qcClients : matches).map((row: any) => String(row.id).toLowerCase())
 }
 
-/** The handle for one company: its name when no other company shares it, else its id. */
+/**
+ * The handle for one company: its name when companiesByHandle gives the name to
+ * it alone, else its id. A failed lookup also gives the id, which always works.
+ */
 export async function uniqueHandleFor(admin: SupabaseClient<any>, companyId: string, name: string): Promise<string> {
   const handle = companyHandle(name)
   if (!handle) return companyId
-  const ids = await companiesByHandle(admin, handle)
-  return ids.length === 1 && ids[0] === companyId.toLowerCase() ? handle : companyId
+  try {
+    const ids = await companiesByHandle(admin, handle)
+    return ids.length === 1 && ids[0] === companyId.toLowerCase() ? handle : companyId
+  } catch (err) {
+    console.error('portal handle: lookup failed', (err as { message?: string })?.message ?? err)
+    return companyId
+  }
 }
