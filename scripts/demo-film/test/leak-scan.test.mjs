@@ -1,0 +1,194 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import QRCode from 'qrcode'
+import { PNG } from 'pngjs'
+import { scanText, decodeQrCodes, scanStill, pdfToStills, promote, SAFE_QR_URL } from '../scan/leak-scan.mjs'
+
+const realNames = ['Serra Alta Exportadora', 'João Pereira', 'Café Três Irmãos', 'Bom']
+const kinds = (findings) => findings.map((f) => f.kind)
+
+/** A white PNG of the given size, optionally with another PNG pasted in. */
+function canvas(width, height, paste) {
+  const png = new PNG({ width, height })
+  png.data.fill(255)
+  if (paste) {
+    const src = PNG.sync.read(paste.png)
+    PNG.bitblt(src, png, 0, 0, src.width, src.height, paste.x, paste.y)
+  }
+  return PNG.sync.write(png)
+}
+const qr = (text, width = 300) => QRCode.toBuffer(text, { type: 'png', width, margin: 2 })
+
+/** The smallest PDF that says something. */
+function tinyPdf(text) {
+  const stream = `BT /F1 24 Tf 72 700 Td (${text}) Tj ET`
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ]
+  let body = '%PDF-1.4\n'
+  const offsets = []
+  objects.forEach((o, i) => {
+    offsets.push(body.length)
+    body += `${i + 1} 0 obj\n${o}\nendobj\n`
+  })
+  const xref = body.length
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+  for (const off of offsets) body += `${String(off).padStart(10, '0')} 00000 n \n`
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+  return Buffer.from(body, 'latin1')
+}
+
+test('clean invented text passes', () => {
+  const text =
+    'Serra do Vale Exportadora SAG-912345/26 R-SAG-900001/26 contract 91234/26 ' +
+    'rui@serradovale.example qualitycontrol@wolthers.com'
+  assert.deepEqual(scanText(text, { realNames }), [])
+})
+
+test('a real name fails in any case', () => {
+  assert.deepEqual(kinds(scanText('from SERRA ALTA EXPORTADORA today', { realNames })), ['name'])
+})
+
+test('a real name fails without its accents', () => {
+  assert.deepEqual(kinds(scanText('Joao Pereira', { realNames })), ['name'])
+  assert.deepEqual(kinds(scanText('CAFE TRES IRMAOS', { realNames })), ['name'])
+})
+
+test('a real name fails when wrapped', () => {
+  assert.deepEqual(kinds(scanText('Serra Alta\n   Exportadora', { realNames })), ['name'])
+})
+
+test('a real name inside a longer word does not fail', () => {
+  assert.deepEqual(scanText('Serra Alta Exportadoras', { realNames }), [])
+})
+
+test('names shorter than four characters are not scanned', () => {
+  assert.deepEqual(scanText('Bom dia', { realNames }), [])
+})
+
+test('SAN fails, once, as SAN', () => {
+  assert.deepEqual(kinds(scanText('ref SAN-00700/26', { realNames })), ['san'])
+})
+
+test('a certificate serial not starting with 9 fails', () => {
+  const f = scanText('SAG-011895/26 and R-SAG-011793/26', { realNames })
+  assert.deepEqual(kinds(f), ['certificate', 'certificate'])
+  assert.equal(f[0].match, 'SAG-011895/26')
+})
+
+test('a contract number not starting with 9 fails', () => {
+  const f = scanText('Contract 41871/26', { realNames })
+  assert.deepEqual(kinds(f), ['contract'])
+  assert.equal(f[0].match, '41871/26')
+})
+
+test('a date is not a contract number', () => {
+  assert.deepEqual(scanText('15/12/26, 2026-12-15, 15/12/2026, 12/2026', { realNames }), [])
+})
+
+test('an outside email fails, wolthers.com and .example pass', () => {
+  assert.deepEqual(kinds(scanText('write to joao@serraalta.com.br', { realNames })), ['email'])
+  assert.deepEqual(scanText('anna@wolthers.com, rui@serradovale.example', { realNames }), [])
+})
+
+test('an emoji fails', () => {
+  assert.deepEqual(kinds(scanText('Approved \u{2705}', { realNames })), ['emoji'])
+  assert.deepEqual(scanText('Approved ✓ © 2026', { realNames }), [])
+})
+
+test('allow list silences one exact finding only', () => {
+  const text = 'Serra Alta Exportadora and João Pereira'
+  const f = scanText(text, { realNames, allow: ['Serra Alta Exportadora'] })
+  assert.deepEqual(kinds(f), ['name'])
+  assert.equal(f[0].match.toLowerCase(), 'joao pereira')
+})
+
+test('QR: safe address passes', async () => {
+  const png = canvas(600, 600, { png: await qr(SAFE_QR_URL), x: 100, y: 100 })
+  const out = scanStill({ png, text: '', expectQr: true, realNames })
+  assert.deepEqual(out.qr, ['https://www.wolthers.com'])
+  assert.equal(out.ok, true)
+})
+
+test('QR: any other payload fails, expected or not', async () => {
+  const png = canvas(600, 600, { png: await qr('https://qc.wolthers.com/certificate/x/SAG-011895_26'), x: 100, y: 100 })
+  assert.equal(scanStill({ png, text: '', expectQr: true, realNames }).ok, false)
+  assert.equal(scanStill({ png, text: '', expectQr: false, realNames }).ok, false)
+})
+
+test('QR: expected but none decodable fails', () => {
+  const out = scanStill({ png: canvas(400, 400), text: '', expectQr: true, realNames })
+  assert.equal(out.ok, false)
+  assert.deepEqual(kinds(out.findings), ['qr-missing'])
+})
+
+test('QR: none expected and none present passes', () => {
+  assert.equal(scanStill({ png: canvas(400, 400), text: 'Serra do Vale', expectQr: false, realNames }).ok, true)
+})
+
+test('QR: a small code in a large still is still found', async () => {
+  const png = canvas(3200, 2000, { png: await qr(SAFE_QR_URL, 120), x: 2700, y: 1500 })
+  assert.deepEqual(decodeQrCodes(png), ['https://www.wolthers.com'])
+})
+
+test('QR: two different codes in one still are both found', async () => {
+  const a = canvas(1600, 800, { png: await qr(SAFE_QR_URL, 260), x: 80, y: 80 })
+  const both = PNG.sync.read(a)
+  const second = PNG.sync.read(await qr('https://example.org/other', 260))
+  PNG.bitblt(second, both, 0, 0, second.width, second.height, 1200, 400)
+  assert.deepEqual(decodeQrCodes(PNG.sync.write(both)).sort(), ['https://example.org/other', 'https://www.wolthers.com'])
+})
+
+test('pdfToStills gives one PNG and its text per page', () => {
+  const pages = pdfToStills(tinyPdf('Serra do Vale'), 2)
+  assert.equal(pages.length, 1)
+  assert.deepEqual([...pages[0].png.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47])
+  assert.match(pages[0].text, /Serra do Vale/)
+  const size = PNG.sync.read(pages[0].png)
+  assert.equal(size.width, 1190)
+})
+
+test('promote writes a passing still and records it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'demo-film-scan-'))
+  const realNamesPath = join(dir, 'real-names.json')
+  writeFileSync(realNamesPath, JSON.stringify(realNames))
+  const stillsDir = join(dir, 'stills')
+  await promote('03-grading', { png: canvas(200, 100), text: 'Serra do Vale', expectQr: false }, { stillsDir, realNamesPath })
+  assert.ok(existsSync(join(stillsDir, '03-grading.png')))
+  const manifest = JSON.parse(readFileSync(join(stillsDir, 'manifest.json'), 'utf8'))
+  assert.equal(manifest.length, 1)
+  assert.equal(manifest[0].name, '03-grading')
+  assert.match(manifest[0].sha256, /^[0-9a-f]{64}$/)
+  await promote('03-grading', { png: canvas(220, 100), text: '', expectQr: false }, { stillsDir, realNamesPath })
+  assert.equal(JSON.parse(readFileSync(join(stillsDir, 'manifest.json'), 'utf8')).length, 1)
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('promote refuses a failing still and writes nothing', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'demo-film-scan-'))
+  const realNamesPath = join(dir, 'real-names.json')
+  writeFileSync(realNamesPath, JSON.stringify(realNames))
+  const stillsDir = join(dir, 'stills')
+  await assert.rejects(
+    promote('06-verdict', { png: canvas(200, 100), text: 'Serra Alta Exportadora', expectQr: false }, { stillsDir, realNamesPath }),
+    /06-verdict.*name/s,
+  )
+  assert.ok(!existsSync(stillsDir) || readdirSync(stillsDir).length === 0)
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('promote refuses to run without the list of real names', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'demo-film-scan-'))
+  await assert.rejects(
+    promote('x', { png: canvas(10, 10), text: '', expectQr: false }, { stillsDir: join(dir, 'stills'), realNamesPath: join(dir, 'missing.json') }),
+    /real names/i,
+  )
+  rmSync(dir, { recursive: true, force: true })
+})
