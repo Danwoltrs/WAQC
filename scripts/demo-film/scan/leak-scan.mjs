@@ -8,7 +8,7 @@
 // What it cannot see: logos and photographs. Those are checked by eye.
 
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as mupdf from 'mupdf'
@@ -22,6 +22,7 @@ export const SAFE_QR_URL = 'https://www.wolthers.com'
 export const DEFAULT_STILLS_DIR = join(here, '../../../docs/demo-film/stills')
 export const DEFAULT_REAL_NAMES = join(here, '../.private/real-names.json')
 export const DEFAULT_ALLOW = join(here, '../.private/scan-allow.json')
+export const DEFAULT_RAW_DIR = join(here, '../.private/raw')
 
 const WORD = /[\p{L}\p{N}]+/gu
 const WORD_CHAR = /[\p{L}\p{N}]/u
@@ -213,4 +214,56 @@ export async function promote(name, input, opts = {}) {
   }
   const next = [...manifest.filter((e) => e.name !== name), entry].sort((a, b) => a.name.localeCompare(b.name))
   writeFileSync(manifestPath, JSON.stringify(next, null, 2) + '\n')
+}
+
+/**
+ * The last look before the film is built: every picture in the stills folder
+ * must be one that promote() let in, unchanged since, and must still pass the
+ * scan against the list of real names as it is now.
+ * @param {{ stillsDir?: string, rawDir?: string, realNamesPath?: string, allowPath?: string }} [opts]
+ * @returns {string[]} one line per problem; empty when every still is sound
+ */
+export function recheckStills(opts = {}) {
+  const stillsDir = opts.stillsDir ?? DEFAULT_STILLS_DIR
+  const rawDir = opts.rawDir ?? DEFAULT_RAW_DIR
+  const realNamesPath = opts.realNamesPath ?? DEFAULT_REAL_NAMES
+  const allowPath = opts.allowPath ?? DEFAULT_ALLOW
+  if (!existsSync(realNamesPath)) throw new Error(`cannot check the stills: the list of real names is missing (${realNamesPath})`)
+  const realNames = JSON.parse(readFileSync(realNamesPath, 'utf8'))
+  const allow = existsSync(allowPath) ? JSON.parse(readFileSync(allowPath, 'utf8')) : []
+  const manifestPath = join(stillsDir, 'manifest.json')
+  /** @type {Array<{ name: string, sha256: string, qr: string[] }>} */
+  const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : []
+
+  const problems = []
+  const listed = new Set(manifest.map((e) => e.name))
+  for (const file of existsSync(stillsDir) ? readdirSync(stillsDir).sort() : []) {
+    if (file.endsWith('.png') && !listed.has(file.slice(0, -4))) problems.push(`${file.slice(0, -4)}: not in the manifest`)
+  }
+  for (const entry of manifest) {
+    const pngPath = join(stillsDir, `${entry.name}.png`)
+    const textPath = join(rawDir, `${entry.name}.txt`)
+    if (!existsSync(pngPath)) {
+      problems.push(`${entry.name}: the picture is missing`)
+      continue
+    }
+    const png = readFileSync(pngPath)
+    if (createHash('sha256').update(png).digest('hex') !== entry.sha256) {
+      problems.push(`${entry.name}: changed since it was checked`)
+      continue
+    }
+    if (!existsSync(textPath)) {
+      problems.push(`${entry.name}: its text was not kept, it cannot be checked again`)
+      continue
+    }
+    const result = scanStill({ png, text: readFileSync(textPath, 'utf8'), expectQr: (entry.qr ?? []).length > 0, realNames, allow })
+    for (const f of result.findings) problems.push(`${entry.name}: ${f.kind}: ${f.match}`)
+  }
+  return problems
+}
+
+if (process.argv[1] && process.argv[1] === fileURLToPath(import.meta.url)) {
+  const problems = recheckStills()
+  console.log(problems.length ? problems.join('\n') : 'every still is in the manifest, unchanged, and clean')
+  if (problems.length) process.exitCode = 1
 }

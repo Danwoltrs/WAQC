@@ -5,7 +5,7 @@
 //
 //   node capture/scenes/12-reports.mjs
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { pdfToStills, promote } from '../../scan/leak-scan.mjs'
@@ -24,6 +24,7 @@ const wanted = {
 for (const [name, pageNumber] of Object.entries(wanted)) {
   const still = stills[pageNumber - 1]
   if (!still) throw new Error(`${name}: the report has ${stills.length} pages, page ${pageNumber} was asked for`)
+  writeFileSync(join(RAW, `${name}.txt`), still.text) // kept so the final safety pass can scan it again
   await promote(name, { png: still.png, text: still.text, expectQr: false })
   console.log(`${name}: page ${pageNumber} added`)
 }

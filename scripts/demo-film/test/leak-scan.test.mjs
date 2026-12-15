@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import QRCode from 'qrcode'
 import { PNG } from 'pngjs'
-import { scanText, decodeQrCodes, scanStill, pdfToStills, promote, SAFE_QR_URL } from '../scan/leak-scan.mjs'
+import { scanText, decodeQrCodes, scanStill, pdfToStills, promote, recheckStills, SAFE_QR_URL } from '../scan/leak-scan.mjs'
 
 const realNames = ['Serra Alta Exportadora', 'João Pereira', 'Café Três Irmãos']
 const kinds = (findings) => findings.map((f) => f.kind)
@@ -196,5 +196,52 @@ test('promote refuses to run without the list of real names', async () => {
     promote('x', { png: canvas(10, 10), text: '', expectQr: false }, { stillsDir: join(dir, 'stills'), realNamesPath: join(dir, 'missing.json') }),
     /real names/i,
   )
+  rmSync(dir, { recursive: true, force: true })
+})
+
+/** A stills folder with one promoted still and its raw text, as the capture leaves them. */
+async function promoted(names = realNames) {
+  const dir = mkdtempSync(join(tmpdir(), 'demo-film-recheck-'))
+  const opts = { stillsDir: join(dir, 'stills'), rawDir: join(dir, 'raw'), realNamesPath: join(dir, 'real-names.json'), allowPath: join(dir, 'allow.json') }
+  writeFileSync(opts.realNamesPath, JSON.stringify(names))
+  mkdirSync(opts.rawDir)
+  writeFileSync(join(opts.rawDir, '03-grading.txt'), 'Serra do Vale')
+  await promote('03-grading', { png: canvas(200, 100), text: 'Serra do Vale', expectQr: false }, opts)
+  return { dir, opts }
+}
+
+test('recheck passes a still that is as it was when promoted', async () => {
+  const { dir, opts } = await promoted()
+  assert.deepEqual(recheckStills(opts), [])
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('recheck fails a still that changed after it was checked', async () => {
+  const { dir, opts } = await promoted()
+  writeFileSync(join(opts.stillsDir, '03-grading.png'), canvas(201, 100))
+  assert.deepEqual(recheckStills(opts), ['03-grading: changed since it was checked'])
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('recheck fails a picture that never went through promote', async () => {
+  const { dir, opts } = await promoted()
+  writeFileSync(join(opts.stillsDir, 'stray.png'), canvas(10, 10))
+  assert.deepEqual(recheckStills(opts), ['stray: not in the manifest'])
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('recheck fails a still whose text holds a name that has since become real', async () => {
+  const { dir, opts } = await promoted()
+  writeFileSync(opts.realNamesPath, JSON.stringify([...realNames, 'Serra do Vale']))
+  assert.deepEqual(recheckStills(opts), ['03-grading: name: serra do vale'])
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('recheck fails a still whose text was not kept, or whose picture is gone', async () => {
+  const { dir, opts } = await promoted()
+  rmSync(join(opts.rawDir, '03-grading.txt'))
+  assert.deepEqual(recheckStills(opts), ['03-grading: its text was not kept, it cannot be checked again'])
+  rmSync(join(opts.stillsDir, '03-grading.png'))
+  assert.deepEqual(recheckStills(opts), ['03-grading: the picture is missing'])
   rmSync(dir, { recursive: true, force: true })
 })
