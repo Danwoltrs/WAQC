@@ -1,0 +1,429 @@
+{
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "fadeMs": 600,
+  "chapters": [
+    "Arrive",
+    "Grade",
+    "Cup",
+    "Certify",
+    "Trace",
+    "Report"
+  ],
+  "scenes": [
+    {
+      "id": "01-title",
+      "chapter": null,
+      "caption": "Every coffee you buy, checked before it ships.",
+      "shots": [
+        {
+          "still": null,
+          "kind": "card",
+          "seconds": 6,
+          "title": "Wolthers Quality Control"
+        }
+      ]
+    },
+    {
+      "id": "02-arrive",
+      "chapter": "Arrive",
+      "caption": "A sample arrives. One contract number brings in the buyer, the shipper and the quality agreed.",
+      "shots": [
+        {
+          "still": "stills/02-intake-a.png",
+          "kind": "window",
+          "seconds": 5,
+          "from": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "to": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          }
+        },
+        {
+          "still": "stills/02-intake-b.png",
+          "kind": "window",
+          "seconds": 5,
+          "from": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "to": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "03-grade",
+      "chapter": "Grade",
+      "caption": "Defects, screen size and moisture, measured against your own specification, line by line.",
+      "shots": [
+        {
+          "still": "stills/03-grading.png",
+          "kind": "window",
+          "seconds": 12,
+          "from": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "to": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "04-cup",
+      "chapter": "Cup",
+      "caption": "Cupped by a panel, each taster scoring alone. The final score is the panel's.",
+      "shots": [
+        {
+          "still": "stills/04-cupping.png",
+          "kind": "window",
+          "seconds": 12,
+          "from": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "to": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "05-specialty",
+      "chapter": "Cup",
+      "caption": "Specialty lots get a full flavour profile, not only a score.",
+      "shots": [
+        {
+          "still": "stills/05-wheel.png",
+          "kind": "window",
+          "seconds": 7,
+          "from": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "to": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          }
+        },
+        {
+          "still": "stills/05-profile.png",
+          "kind": "window",
+          "seconds": 5,
+          "from": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "to": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "06-verdict",
+      "chapter": "Certify",
+      "caption": "The answer is plain: approved, or rejected with the reason.",
+      "shots": [
+        {
+          "still": "stills/06-approved.png",
+          "kind": "window",
+          "seconds": 4,
+          "from": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "to": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          }
+        },
+        {
+          "still": "stills/06-rejected.png",
+          "kind": "window",
+          "seconds": 4,
+          "from": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "to": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "07-certificate",
+      "chapter": "Certify",
+      "caption": "The certificate is issued the same day.",
+      "shots": [
+        {
+          "still": "stills/07-certificate-p1.png",
+          "kind": "paper",
+          "seconds": 10,
+          "from": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "to": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "08-send",
+      "chapter": "Certify",
+      "caption": "Buyer, importer and shipper receive the result together.",
+      "shots": [
+        {
+          "still": "stills/08-send.png",
+          "kind": "window",
+          "seconds": 8,
+          "from": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "to": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "09-sleeve",
+      "chapter": "Trace",
+      "caption": "The sample travels on in a sleeve carrying its own QR code.",
+      "shots": [
+        {
+          "still": "stills/09-sleeve-p1.png",
+          "kind": "paper",
+          "seconds": 8,
+          "from": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "to": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "10-scan",
+      "chapter": "Trace",
+      "caption": "One scan, and the certificate verifies online.",
+      "shots": [
+        {
+          "still": "stills/10-phone.png",
+          "kind": "phone",
+          "seconds": 8,
+          "from": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "to": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "11-tin",
+      "chapter": "Trace",
+      "caption": "A reference tin stays in the lab, labelled and mapped to its shelf.",
+      "shots": [
+        {
+          "still": "stills/11-tin-p1.png",
+          "kind": "paper",
+          "seconds": 4,
+          "from": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "to": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          }
+        },
+        {
+          "still": "stills/11-storage.png",
+          "kind": "window",
+          "seconds": 4,
+          "from": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "to": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "12-reports",
+      "chapter": "Report",
+      "caption": "Every week, all certificates in one report. Every period, how each shipper performed, and why lots were rejected.",
+      "shots": [
+        {
+          "still": "stills/12-week-p1.png",
+          "kind": "paper",
+          "seconds": 5,
+          "from": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "to": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          }
+        },
+        {
+          "still": "stills/12-period-shippers.png",
+          "kind": "paper",
+          "seconds": 4,
+          "from": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "to": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          }
+        },
+        {
+          "still": "stills/12-period-rejections.png",
+          "kind": "paper",
+          "seconds": 3,
+          "from": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "to": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          }
+        },
+        {
+          "still": "stills/12-period-flow.png",
+          "kind": "paper",
+          "seconds": 4,
+          "from": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "to": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "13-close",
+      "chapter": null,
+      "caption": "",
+      "shots": [
+        {
+          "still": null,
+          "kind": "card",
+          "seconds": 6,
+          "title": "Wolthers Quality Control",
+          "lines": [
+            "Santos · Colombia · Guatemala",
+            "qualitycontrol@wolthers.com"
+          ]
+        }
+      ]
+    }
+  ]
+}
