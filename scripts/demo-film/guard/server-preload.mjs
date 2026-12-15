@@ -8,12 +8,19 @@
 //     rewritten with invented identities (swap.mjs), stored images become a
 //     blank pixel, writes are answered without being sent, everything else is
 //     refused;
-//   - every socket to a host other than loopback, Supabase and the font hosts
-//     is refused, so nothing reaches mail, OCR or SQL Server by another road.
+//   - every socket to a host other than loopback, Supabase (its own port only)
+//     and the font hosts is refused, so nothing reaches mail, OCR or SQL Server
+//     by another road;
+//   - the roads to Supabase that do not go through fetch are closed: node's
+//     http/https clients (node-fetch, ws, axios) and the global WebSocket are
+//     refused for the Supabase host, so every request to it is classified.
 //
 // It fails closed: if the dictionary cannot be read, the process does not start.
 
 import net from 'node:net'
+import http from 'node:http'
+import https from 'node:https'
+import { syncBuiltinESMExports } from 'node:module'
 import { readFileSync, appendFileSync } from 'node:fs'
 import { createSwapper } from './swap.mjs'
 import { classify, READ_RPCS } from './rules.mjs'
@@ -110,31 +117,98 @@ async function rewrite(res, method, swapper) {
   return new Response(body, { status: res.status, statusText: res.statusText, headers })
 }
 
+/** The Supabase host and port, or null when the URL is not set yet. */
+function supabaseEndpoint() {
+  try {
+    const u = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? '')
+    return { hostname: u.hostname.toLowerCase(), port: Number(u.port) || (u.protocol === 'http:' ? 80 : 443) }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Only the guarded fetch may talk to Supabase. Node's http and https clients
+ * (what node-fetch, ws and axios use) are refused for that host, so nothing can
+ * reach it without being classified.
+ */
+function installHttpGuard() {
+  for (const [mod, defaultPort] of /** @type {const} */ ([[http, 80], [https, 443]])) {
+    for (const fn of /** @type {const} */ (['request', 'get'])) {
+      const inner = mod[fn]
+      mod[fn] = function guardedRequest(...args) {
+        const supabase = supabaseEndpoint()
+        const target = requestTarget(args, defaultPort)
+        if (supabase && target && target.hostname === supabase.hostname && target.port === supabase.port) {
+          log({ action: 'deny', method: 'HTTP', path: target.path, reason: 'supabase reached outside the guarded fetch' })
+          throw denied('supabase reached outside the guarded fetch')
+        }
+        return inner.apply(this, args)
+      }
+    }
+  }
+  syncBuiltinESMExports()
+}
+
+/** @param {unknown[]} args @param {number} defaultPort */
+function requestTarget(args, defaultPort) {
+  const [first, second] = args
+  try {
+    if (typeof first === 'string' || first instanceof URL) {
+      const u = new URL(String(first))
+      return { hostname: u.hostname.toLowerCase(), port: Number(u.port) || defaultPort, path: u.pathname }
+    }
+    const o = /** @type {any} */ (first && typeof first === 'object' ? first : second) ?? {}
+    const hostname = String(o.hostname ?? (typeof o.host === 'string' ? o.host.split(':')[0] : 'localhost')).toLowerCase()
+    return { hostname, port: Number(o.port) || defaultPort, path: String(o.path ?? '/').split('?')[0] }
+  } catch {
+    return null
+  }
+}
+
+/** The global WebSocket does not go through fetch either: it is classified here. */
+function installWebSocketGuard() {
+  const Inner = globalThis.WebSocket
+  if (!Inner) return
+  globalThis.WebSocket = class GuardedWebSocket extends Inner {
+    constructor(url, protocols) {
+      const verdict = classify({ method: 'GET', url: String(url) }, config())
+      if (verdict.action !== 'pass') {
+        log({ action: 'deny', method: 'WEBSOCKET', path: pathOf(String(url)), reason: verdict.reason })
+        throw denied(verdict.reason)
+      }
+      super(url, protocols)
+    }
+  }
+}
+
 function installSocketGuard() {
   const connect = net.Socket.prototype.connect
 
-  function allowed(host) {
+  function allowed(host, port) {
     const name = String(host).toLowerCase()
     if (LOOPBACK.has(name) || FONT_HOSTS.has(name)) return true
-    try {
-      return name === new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').hostname
-    } catch {
-      return false
-    }
+    const supabase = supabaseEndpoint()
+    return supabase !== null && name === supabase.hostname && Number(port) === supabase.port
   }
 
   net.Socket.prototype.connect = function guardedConnect(...args) {
     // net.connect() passes its already-normalised [options, callback] array.
     const first = Array.isArray(args[0]) ? args[0][0] : args[0]
     let host
+    let port
     if (first && typeof first === 'object') {
-      if (first.path === undefined && first.port !== undefined) host = first.host ?? 'localhost'
+      if (first.path === undefined && first.port !== undefined) {
+        host = first.host ?? 'localhost'
+        port = first.port
+      }
     } else if (typeof first === 'number' || (typeof first === 'string' && /^\d+$/.test(first))) {
       host = typeof args[1] === 'string' ? args[1] : 'localhost'
+      port = first
     }
-    if (host !== undefined && !allowed(host)) {
-      log({ action: 'deny', method: 'CONNECT', path: String(host), reason: `socket to ${host}` })
-      const error = denied(`socket to ${host}`)
+    if (host !== undefined && !allowed(host, port)) {
+      log({ action: 'deny', method: 'CONNECT', path: `${host}:${port}`, reason: `socket to ${host}:${port}` })
+      const error = denied(`socket to ${host}:${port}`)
       process.nextTick(() => this.destroy(error))
       return this
     }
@@ -145,5 +219,7 @@ function installSocketGuard() {
 if (DICT_PATH) {
   const swapper = createSwapper(JSON.parse(readFileSync(DICT_PATH, 'utf8')))
   installFetchGuard(swapper)
+  installHttpGuard()
+  installWebSocketGuard()
   installSocketGuard()
 }

@@ -41,6 +41,10 @@ before(async () => {
       res.writeHead(200, { 'content-type': 'application/json' }).end('"reached the stub"')
     }
   })
+  stub.on('upgrade', (req, socket) => {
+    seen.push({ method: 'UPGRADE', url: req.url ?? '' })
+    socket.destroy()
+  })
   await new Promise((r) => stub.listen(0, '127.0.0.1', () => r(undefined)))
   const address = /** @type {import('node:net').AddressInfo} */ (stub.address())
   base = `http://127.0.0.1:${address.port}`
@@ -55,11 +59,11 @@ after(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-/** @param {string} name @param {{ guarded?: boolean }} [opts] */
+/** @param {string} name @param {{ guarded?: boolean, supabase?: string }} [opts] */
 function run(name, opts = {}) {
   seen = []
   if (existsSync(logPath)) rmSync(logPath)
-  const env = { ...process.env, NEXT_PUBLIC_SUPABASE_URL: base, DEMO_FILM_LOG: logPath }
+  const env = { ...process.env, NEXT_PUBLIC_SUPABASE_URL: opts.supabase ?? base, DEMO_FILM_LOG: logPath }
   delete env.DEMO_FILM_DICT
   delete env.NODE_OPTIONS
   if (opts.guarded !== false) env.DEMO_FILM_DICT = dictPath
@@ -161,4 +165,36 @@ test('without DEMO_FILM_DICT nothing is wrapped', async () => {
   assert.equal(seen.length, 1)
   assert.equal(seen[0].method, 'PATCH')
   assert.equal(JSON.parse(out.text)[0].name, 'Serra Alta') // reached the stub, and not rewritten
+})
+
+test('an http.request to Supabase is refused: only the guarded fetch may talk to it', async () => {
+  const out = await run('http-request')
+  assert.equal(seen.length, 0)
+  assert.equal(out.error.code, 'DEMO_FILM_DENIED')
+  assert.equal(log()[0].action, 'deny')
+})
+
+test('the named import of http.request is refused too', async () => {
+  const out = await run('http-request-named')
+  assert.equal(seen.length, 0)
+  assert.equal(out.error.code, 'DEMO_FILM_DENIED')
+})
+
+test('a server-side WebSocket to Supabase is refused', async () => {
+  const out = await run('websocket')
+  assert.equal(out.connected, undefined)
+  assert.equal(seen.length, 0)
+  assert.equal(out.error.code, 'DEMO_FILM_DENIED')
+})
+
+test('the Supabase host is allowed on its own port only', async () => {
+  const out = await run('socket-supabase-other-port', { supabase: 'https://example.com' })
+  assert.equal(out.connected, undefined)
+  assert.equal(out.error.code, 'DEMO_FILM_DENIED')
+})
+
+test('http.request still works without the guard', async () => {
+  const out = await run('http-request', { guarded: false })
+  assert.equal(out.status, 200)
+  assert.equal(seen.length, 1)
 })

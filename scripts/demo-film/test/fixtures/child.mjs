@@ -1,6 +1,8 @@
 // Runs one fetch or socket case inside a child process that was started with
 // the server guard preloaded, and prints what it saw as one JSON line.
 import net from 'node:net'
+import http from 'node:http'
+import { request as namedRequest } from 'node:http'
 
 const [, , name] = process.argv
 const base = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -59,6 +61,45 @@ try {
       await new Promise((resolve) => {
         const u = new URL(base)
         const s = net.connect(Number(u.port), u.hostname)
+        s.on('connect', () => { out.connected = true; s.destroy(); resolve() })
+        s.on('error', (e) => { out.error = { code: e.code, message: e.message }; resolve() })
+      })
+      break
+    case 'http-request':
+    case 'http-request-named':
+      // A client that does not go through fetch (node-fetch, ws, axios) must not reach Supabase.
+      await new Promise((resolve) => {
+        try {
+          const make = name === 'http-request' ? http.request : namedRequest
+          const req = make(`${base}/rest/v1/samples?id=eq.1`, { method: 'PATCH' }, (res) => {
+            out.status = res.statusCode
+            res.resume()
+            res.on('end', resolve)
+          })
+          req.on('error', (e) => { out.error = { code: e.code, message: e.message }; resolve() })
+          req.end('{"a":1}')
+        } catch (e) {
+          out.error = { code: e.code, message: e.message }
+          resolve()
+        }
+      })
+      break
+    case 'websocket':
+      await new Promise((resolve) => {
+        try {
+          const ws = new WebSocket(base.replace('http', 'ws') + '/realtime/v1/websocket')
+          ws.onopen = () => { out.connected = true; ws.close(); resolve() }
+          ws.onerror = () => { out.error = { code: 'WS_ERROR' }; resolve() }
+        } catch (e) {
+          out.error = { code: e.code, message: e.message }
+          resolve()
+        }
+      })
+      break
+    case 'socket-supabase-other-port':
+      // NEXT_PUBLIC_SUPABASE_URL is https://example.com here: only its port 443 is allowed.
+      await new Promise((resolve) => {
+        const s = net.connect(5432, 'example.com')
         s.on('connect', () => { out.connected = true; s.destroy(); resolve() })
         s.on('error', (e) => { out.error = { code: e.code, message: e.message }; resolve() })
       })
