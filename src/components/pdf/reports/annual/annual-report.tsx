@@ -41,11 +41,11 @@ export function annualSections(props: AnnualReportProps): AnnualSection[] {
   if (agg.pss.totals.evaluated > 0) {
     sections.push({
       key: 'pss-performance',
-      render: n => <PerformancePage key="pss-performance" sectionNumber={n} bucket="pss" agg={agg} {...common} />,
+      render: n => <PerformancePage key="pss-performance" sectionNumber={n} bucket="pss" agg={agg} isParty={client.is_party} {...common} />,
     })
     sections.push({
       key: 'pss-monthly',
-      render: n => <MonthlyPage key="pss-monthly" sectionNumber={n} bucket="pss" section={agg.months.pss} yearContainers={null} {...common} />,
+      render: n => <MonthlyPage key="pss-monthly" sectionNumber={n} bucket="pss" section={agg.months.pss} yearContainers={null} isParty={client.is_party} {...common} />,
     })
     const pssChain = chainGrids(agg.months.pss)
     if (pssChain.length > 0) {
@@ -58,11 +58,11 @@ export function annualSections(props: AnnualReportProps): AnnualSection[] {
   if (agg.ss.totals.evaluated > 0) {
     sections.push({
       key: 'ss-performance',
-      render: n => <PerformancePage key="ss-performance" sectionNumber={n} bucket="ss" agg={agg} {...common} />,
+      render: n => <PerformancePage key="ss-performance" sectionNumber={n} bucket="ss" agg={agg} isParty={client.is_party} {...common} />,
     })
     sections.push({
       key: 'ss-monthly',
-      render: n => <MonthlyPage key="ss-monthly" sectionNumber={n} bucket="ss" section={agg.months.ss} yearContainers={agg.ssContainers.total} {...common} />,
+      render: n => <MonthlyPage key="ss-monthly" sectionNumber={n} bucket="ss" section={agg.months.ss} yearContainers={agg.ssContainers.total} isParty={client.is_party} {...common} />,
     })
     const ssChain = chainGrids(agg.months.ss)
     if (ssChain.length > 0) {

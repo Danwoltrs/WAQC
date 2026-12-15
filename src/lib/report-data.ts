@@ -16,7 +16,7 @@ import {
 } from '@/lib/charts/sankey-layout'
 
 /** Which Sankey shape to render. Decided from the client's client_types. */
-export type ClientSankeyType = 'final_buyer' | 'roaster' | 'importer'
+export type ClientSankeyType = 'final_buyer' | 'roaster' | 'importer' | 'party_roaster' | 'party_importer'
 
 /** True when the company is typed as a roaster (case-insensitive). */
 export function isRoasterCompany(companyTypes: unknown[] | null | undefined): boolean {
@@ -51,6 +51,8 @@ export interface WeeklySSCertRow {
   exporter_name: string | null    // = "Shipper" in the redesigned chart
   seller_name: string | null      // separate seller (often a trading desk)
   importer_name: string | null
+  /** The certificate's own QC client, display name. */
+  client_name: string | null
   importer_contract_nr: string | null
   roaster_name: string | null     // "Roaster Destination" column
   container_nr: string | null
@@ -60,6 +62,9 @@ export interface WeeklySSCertRow {
   /** Bulk lots only: containers, for the "N containers in bulk" wording. */
   container_count?: number | null
   is_rejected: boolean
+  /** False when the report's subject is not this certificate's client (it is the importer or roaster):
+   *  the shipper is hidden from it. Undefined means true. */
+  as_client?: boolean
 }
 
 export interface RejectionReasonRow {
@@ -158,6 +163,13 @@ export interface RawCertSampleRow {
     seller: { name: string | null; fantasy_name: string | null } | null
     importer: { name: string | null; fantasy_name: string | null } | null
     roaster: { name: string | null; fantasy_name: string | null } | null
+    /** Report-subject matching (report-subject.ts): which company plays which role on this row. */
+    importer_id?: string | null
+    roaster_id?: string | null
+    laboratory_id?: string | null
+    client?: { name: string | null; fantasy_name: string | null; company_types?: string[] | null } | null
+    /** Soft-delete stamp; narrowToSubject drops rows that carry one. */
+    deleted_at?: string | null
   } | null
 }
 
@@ -206,15 +218,6 @@ export function computeBagsAndMt(s: {
 }
 
 /**
- * The QC client a certificate belongs to: the one on its own sample row. A
- * sibling sold to a different QC client than its lab unit carries that client
- * itself, so there is nothing to look past.
- */
-export function reportRowClientId(c: RawCertSampleRow): string | null {
-  return c.sample?.client_id ?? null
-}
-
-/**
  * Map one joined `certificates ⋈ samples` row to a `WeeklySSCertRow`.
  * Shared by the performance + annual fetchers so their field mapping can't drift.
  *
@@ -226,25 +229,24 @@ export function reportRowClientId(c: RawCertSampleRow): string | null {
  * rule filled it from the lab unit when the row was built, so there is no
  * second table left to fall back to at report time.
  */
-export function mapCertRowToReportRow(
-  c: RawCertSampleRow,
-  ctx: { sankeyType: ClientSankeyType; clientDisplay: string },
-): WeeklySSCertRow {
+export function mapCertRowToReportRow(c: RawCertSampleRow): WeeklySSCertRow {
   const s = c.sample!
   const { bags, mt } = computeBagsAndMt(s)
+  const clientName = companyDisplayName(s.client)
   // No importer FK: the intake flag says the importer IS the QC client — the
   // certificate prints the client on the same flag (certificate-data.ts) — and
   // a roaster-type client is the de-facto importer regardless (Ahold style).
   const importerName =
     companyDisplayName(s.importer)
-    ?? (s.importer_is_qc_client ? ctx.clientDisplay : null)
-    ?? (ctx.sankeyType === 'roaster' ? ctx.clientDisplay : null)
+    ?? (s.importer_is_qc_client ? clientName : null)
+    ?? (isRoasterCompany(s.client?.company_types) ? clientName : null)
   return {
     approval_date: c.created_at,
     certificate_number: c.certificate_number,
     exporter_name: companyDisplayName(s.exporter),
     seller_name: companyDisplayName(s.seller),
     importer_name: importerName,
+    client_name: clientName,
     importer_contract_nr: s.buyer_contract_nr ?? null,
     roaster_name: companyDisplayName(s.roaster) ?? 'Unsold',
     container_nr: s.container_nr ?? null,
@@ -254,6 +256,16 @@ export function mapCertRowToReportRow(
     container_count: s.container_count ?? null,
     is_rejected: !!c.is_rejected,
   }
+}
+
+/**
+ * Party reports (a roaster or importer as subject) name the seller, never the
+ * shipper: the shipper column is replaced by the seller, falling back to the
+ * shipper only when no seller is recorded. Mutates and returns the row.
+ */
+export function maskShipper<T extends WeeklySSCertRow>(row: T): T {
+  row.exporter_name = row.seller_name?.trim() || row.exporter_name
+  return row
 }
 
 const SANKEY_WIDTH = 720
@@ -456,6 +468,8 @@ export function aggregateDefectBreakdown(
  *   final_buyer (Dunkin)         Shipper → Seller → Importer → Roaster
  *   roaster (Ahold)              Shipper → Seller → Importer
  *   importer (Blaser)            Shipper → Seller
+ *   party_roaster                Seller → Importer   (rows already masked)
+ *   party_importer               Seller → Roaster
  *
  * Approval rates per shipper (column 0) come from the supplier
  * scorecard; downstream columns are tinted neutral since their rate
@@ -465,13 +479,14 @@ export function buildSankey(
   approvedRows: WeeklySSCertRow[],
   scorecard: SupplierScorecardRow[],
   type: ClientSankeyType,
-  clientName: string,
   height: number = SANKEY_HEIGHT,
   layoutOpts: { width?: number; palette?: SankeyPalette; linkOpacity?: number } = {},
 ): { layout: SankeyLayoutResult; columns: string[] } {
   const columns =
     type === 'final_buyer' ? ['Shipper', 'Seller', 'Importer', 'Roaster']
     : type === 'roaster' ? ['Shipper', 'Seller', 'Importer']
+    : type === 'party_roaster' ? ['Seller', 'Importer']
+    : type === 'party_importer' ? ['Seller', 'Roaster']
     : ['Shipper', 'Seller']
 
   const exporterRate = new Map<string, number>()
@@ -494,18 +509,34 @@ export function buildSankey(
 
     const shipper = (r.exporter_name?.trim() || 'Unknown shipper')
     const seller = (r.seller_name?.trim() || shipper) // fall back to shipper when seller not set
-    const importer = (r.importer_name?.trim() || (type === 'roaster' ? clientName : 'Unknown importer'))
+    const importer = (r.importer_name?.trim() || 'Unknown importer')
     const roaster = (r.roaster_name?.trim() || 'Unsold')
 
+    if (type === 'party_roaster' || type === 'party_importer') {
+      // Column 0 is the seller (falls back to the masked exporter), not the shipper.
+      const party = type === 'party_roaster'
+        ? { id: `importer:${importer}`, label: importer }
+        : { id: `roaster:${roaster}`, label: roaster }
+      const first = `seller:${seller}`
+      if (!nodes.has(first)) nodes.set(first, { id: first, label: seller, column: 0, approvalRate: exporterRate.get(seller) })
+      if (!nodes.has(party.id)) nodes.set(party.id, { id: party.id, label: party.label, column: 1 })
+      addLink(first, party.id, bags)
+      continue
+    }
+
+    // A certificate the subject is not the client of has no shipper in this
+    // report: it enters the chain at the Seller column.
+    const hideShipper = r.as_client === false
+    if (hideShipper && type === 'importer') continue // 2-col chain: nothing left to link
     const sh = `shipper:${shipper}`
     const se = `seller:${seller}`
     const im = `importer:${importer}`
     const ro = `roaster:${roaster}`
 
-    if (!nodes.has(sh)) nodes.set(sh, { id: sh, label: shipper, column: 0, approvalRate: exporterRate.get(shipper) })
+    if (!hideShipper && !nodes.has(sh)) nodes.set(sh, { id: sh, label: shipper, column: 0, approvalRate: exporterRate.get(shipper) })
     if (!nodes.has(se)) nodes.set(se, { id: se, label: seller, column: 1 })
 
-    addLink(sh, se, bags)
+    if (!hideShipper) addLink(sh, se, bags)
 
     if (type === 'importer') {
       // 2-col chain — stop after shipper → seller.
@@ -519,6 +550,14 @@ export function buildSankey(
       if (!nodes.has(ro)) nodes.set(ro, { id: ro, label: roaster, column: 3 })
       addLink(im, ro, bags)
     }
+  }
+
+  let columnLabels = columns
+  // Only non-client certificates in the report: nothing sits in the Shipper
+  // column, and the layout needs contiguous columns, so close the gap.
+  if (nodes.size > 0 && ![...nodes.values()].some(n => n.column === 0)) {
+    for (const n of nodes.values()) n.column = (n.column - 1) as SankeyInputNode['column']
+    columnLabels = columns.slice(1)
   }
 
   const inputNodes = [...nodes.values()]
@@ -535,5 +574,5 @@ export function buildSankey(
     linkOpacity: layoutOpts.linkOpacity,
   })
 
-  return { layout, columns }
+  return { layout, columns: columnLabels }
 }

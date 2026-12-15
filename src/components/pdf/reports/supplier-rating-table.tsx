@@ -105,7 +105,8 @@ export function SupplierRatingTables({
         <Text style={styles.windowLabel}>{windowLabel}</Text>
       </View>
       <View style={styles.cols}>
-        <RatingTable title="By shipper" rows={shippers} limit={limit} />
+        {/* Party reports carry no shipper ratings: the seller table then takes the full width. */}
+        {shippers.length > 0 && <RatingTable title="By shipper" rows={shippers} limit={limit} />}
         <RatingTable title="By seller" rows={sellers} limit={limit} />
       </View>
       {/* The order is not the APPR. column's: see wilsonLowerBound. */}

@@ -5,6 +5,7 @@
  * through the real aggregators so region tables, reasons and the flow come
  * out the way the fetcher makes them.
  */
+import { maskShipper } from '@/lib/report-data'
 import {
   aggregateBucket,
   buildBucketSankey,
@@ -51,6 +52,7 @@ const toRow = ([date, contract, cert, shipper, importer, roaster, container, ico
     exporter_name: shipper,
     seller_name: shipper,
     importer_name: importer,
+    client_name: 'Dunkin',
     importer_contract_nr: contract,
     roaster_name: roaster,
     container_nr: container || null,
@@ -84,7 +86,7 @@ function bucket(rows: PerformanceRow[], metric: 'count' | 'bags'): PerformanceBu
     ],
     defectLoad: { avg: 25, max: 28.2, graded: 15 },
     cuppingDefects: [{ name: 'Hard (riado)', kind: 'fault', count: 3 }],
-    ...buildBucketSankey(rows, agg.byExporter, 'final_buyer', 'Dunkin', regionTableRows(agg)),
+    ...buildBucketSankey(rows, agg.byExporter, 'final_buyer', regionTableRows(agg)),
   } as PerformanceBucket
 }
 
@@ -95,7 +97,7 @@ export function dunkinWeek(): PerformanceReportData {
     toRow(['2026-09-21T16:10:00Z', 'S052132-3', 37380, 'OFI', 'OFI', 'Mother Parkers', '', '', 3334, 'Cerrado Mineiro']),
   ].map(r => ({ ...r, container_nr: null, ico_marks: null, importer_contract_nr: r.importer_contract_nr || null }))
   return {
-    client: { id: 'dunkin', name: 'Dunkin', logo_url: null, is_roaster: false, sankey_type: 'final_buyer' },
+    client: { id: 'dunkin', name: 'Dunkin', logo_url: null, is_roaster: false, sankey_type: 'final_buyer', role: 'client', is_party: false },
     period: { start_date: '2026-09-21T03:00:00.000Z', end_date: '2026-09-26T03:00:00.000Z', issued_at: '2026-09-29T15:00:00.000Z' },
     origin: 'Brazil',
     ratings: {
@@ -105,5 +107,31 @@ export function dunkinWeek(): PerformanceReportData {
     },
     pss: bucket(pssRows, 'count'),
     ss: bucket(ssRows, 'bags'),
+  }
+}
+
+/**
+ * The same week as an importer's own (party) report: seller Volcafe on every
+ * row (the shipper is masked behind it), two QC clients, no shipper rating.
+ */
+export function dunkinPartyWeek(): PerformanceReportData {
+  const base = dunkinWeek()
+  // The shipper is Veloso, the seller Volcafe; maskShipper (what the fetcher
+  // applies to party rows) puts the seller where the shipper was.
+  const mask = (r: PerformanceRow, i: number): PerformanceRow => maskShipper({
+    ...r, exporter_name: 'Veloso', seller_name: 'Volcafe', importer_name: 'Pazar',
+    client_name: i % 2 === 0 ? 'Dunkin' : 'Ahold',
+  })
+  const rebuild = (b: PerformanceBucket, metric: 'count' | 'bags'): PerformanceBucket => {
+    const rows = b.rows.map(mask)
+    const agg = aggregateBucket(rows, metric)
+    return { ...b, ...agg, rows, ...buildBucketSankey(rows, agg.byExporter, 'party_importer', regionTableRows(agg)) } as PerformanceBucket
+  }
+  return {
+    ...base,
+    client: { id: 'pazar', name: 'Pazar', logo_url: null, is_roaster: false, sankey_type: 'party_importer', role: 'importer', is_party: true },
+    ratings: { ...base.ratings, shippers: [] },
+    pss: base.pss && rebuild(base.pss, 'count'),
+    ss: base.ss && rebuild(base.ss, 'bags'),
   }
 }

@@ -6,6 +6,10 @@ import { annualFixture } from './__fixtures__/annual-fixture'
 import { renderPdf, renderTexts } from './__fixtures__/pdf-text'
 import { fmtInt, fmtMt } from './theme'
 import type { GroupPerf } from '@/lib/reports/performance-data'
+import { buildAnnualAggregates, type AnnualPerformanceReportData } from '@/lib/reports/annual-data'
+import { emptyQualityFindings } from '@/lib/reports/annual-quality'
+import { annualRow } from '@/lib/reports/__fixtures__/annual-rows'
+import { maskShipper } from '@/lib/report-data'
 
 const g = (name: string, approvedCount: number, rejectedCount = 0): GroupPerf => ({
   name, approvedCount, rejectedCount,
@@ -97,5 +101,40 @@ describe('perfLines', () => {
     const t = { evaluated: 3, approved: 2, rejected: 1, rejectionRate: 33, bagsApproved: 640, mtApproved: 38.4, bagsRejected: 320, mtRejected: 19.2, contracts: 3, fcl: 3 }
     expect(bucketPerfTotals(t, 'bags', 2)).toEqual({ app: 640, rej: 320, mtApp: 38.4, mtRej: 19.2, cont: 2 })
     expect(bucketPerfTotals(t, 'count', null)).toEqual({ app: 2, rej: 1, mtApp: 38.4, mtRej: 19.2, cont: null })
+  })
+})
+
+describe('AnnualReport — party importer', () => {
+  // Rows exactly as the data path hands them over: not the client of the
+  // certificate, so shipper masked to the seller. The raw rows carry 'Veloso'.
+  const raw = (i: number, seller: string, roaster: string) => annualRow({
+    exporter_name: 'Veloso', seller_name: seller, importer_name: 'Pazar', roaster_name: roaster,
+    approval_date: `2026-0${6 + (i % 3)}-10T12:00:00.000Z`,
+  })
+  const masked = (r: ReturnType<typeof raw>) => { r.as_client = false; return maskShipper(r) }
+  const pss = [raw(0, 'Volcafe', 'R1'), raw(1, 'Sucafina', 'R2'), raw(2, 'Volcafe', 'R2')].map(masked)
+  const data: AnnualPerformanceReportData = {
+    client: { id: 'imp', name: 'Pazar', logo_url: null, is_roaster: false, sankey_type: 'party_importer', role: 'importer', is_party: true },
+    period: { year: 2026, issued_at: '2026-09-25T12:00:00.000Z' },
+    origin: 'Brazil',
+    agg: buildAnnualAggregates(pss, [], { sankeyType: 'party_importer', isParty: true, quality: emptyQualityFindings() }),
+  }
+
+  it('the raw rows do contain the shipper, so the assertion below can fail', () => {
+    expect(JSON.stringify(raw(0, 'Volcafe', 'R1'))).toContain('Veloso')
+  })
+
+  it('prints By seller and By roaster, never By shipper and never the shipper name', async () => {
+    const texts = renderTexts(<AnnualReport data={data} />)
+    expect(texts).toContain('By seller')
+    expect(texts).toContain('By roaster')
+    expect(texts).not.toContain('By shipper')
+    expect(texts.join(' ')).not.toContain('Veloso')
+    const buf = await renderPdf(<AnnualReport data={data} />)
+    expect(buf.length).toBeGreaterThan(5000)
+  })
+
+  it('a QC client still prints By shipper', () => {
+    expect(renderTexts(<AnnualReport data={annualFixture()} />)).toContain('By shipper')
   })
 })

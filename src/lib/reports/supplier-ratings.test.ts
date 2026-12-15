@@ -8,6 +8,7 @@ const row = (over: Partial<PerformanceRow> = {}): PerformanceRow => ({
   exporter_name: 'Comexim',
   seller_name: 'Volcafe CH',
   importer_name: 'Ahold',
+  client_name: 'Ahold',
   importer_contract_nr: 'IR1',
   roaster_name: 'Unsold',
   container_nr: 'C1',

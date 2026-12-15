@@ -358,6 +358,8 @@ export function PerformanceReport({ data, wolthersLogoBase64, clientLogoBase64, 
     // The grid under the bars carries the exact numbers, so a shorter plot
     // costs comparison, not information.
     const barHeight = clean ? 100 : 92
+    // An importer's own report has one importer: its second chart is the roasters instead.
+    const roasterChart = data.client.role === 'importer' && data.client.is_party
     return (
       <>
         <KpiBand b={b} kind={kind} />
@@ -368,8 +370,8 @@ export function PerformanceReport({ data, wolthersLogoBase64, clientLogoBase64, 
               <VerticalGroupedBarChart categories={metricCats(b.bySeller, metric)} metric={metric} width={barWidth} height={barHeight} hideRejected={clean} />
             </View>
             <View style={styles.chartFlex}>
-              <Text style={styles.chartColTitle}>Importer {kind}</Text>
-              <VerticalGroupedBarChart categories={metricCats(b.byImporter, metric)} metric={metric} width={barWidth} height={barHeight} hideRejected={clean} />
+              <Text style={styles.chartColTitle}>{roasterChart ? 'Roaster' : 'Importer'} {kind}</Text>
+              <VerticalGroupedBarChart categories={metricCats(roasterChart ? b.byRoaster : b.byImporter, metric)} metric={metric} width={barWidth} height={barHeight} hideRejected={clean} />
             </View>
           </View>
         </View>
@@ -386,6 +388,9 @@ export function PerformanceReport({ data, wolthersLogoBase64, clientLogoBase64, 
     // (everything would collapse to a single "Unspecified" row). The flow's
     // height was sized from the same predicate (performance-data.ts).
     const hasRegions = showRegionTables(b)
+    const isParty = data.client.is_party
+    // Party reports: one distinct client or none -> no Client column.
+    const showClientCol = isParty && new Set(b.rows.map(r => r.client_name).filter(Boolean)).size > 1
     return (
     <>
       {hasRegions && (
@@ -409,8 +414,11 @@ export function PerformanceReport({ data, wolthersLogoBase64, clientLogoBase64, 
         hideRoasterCol={data.client.is_roaster}
         hideContainerCol={kind === 'PSS'}
         hideIcoCol={kind === 'PSS'}
-        hideImporterCol={b.byImporter.length <= 1}
-        hideSellerCol={!shouldShowSeller(b.rows)}
+        hideImporterCol={b.byImporter.length <= 1 || data.client.role === 'importer'}
+        // Party rows are masked (seller == exporter), so Seller is the only supplier column left.
+        hideSellerCol={!isParty && !shouldShowSeller(b.rows) && !b.rows.some(r => r.as_client === false)}
+        hideShipperCol={isParty}
+        showClientCol={showClientCol}
         emptyMessage={`No ${kind} certificates issued in this period.`}
       />
     </>

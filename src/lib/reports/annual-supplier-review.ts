@@ -45,18 +45,22 @@ export function buildSupplierReview(
   pssRows: AnnualRow[],
   ssRows: AnnualRow[],
   reasonOrder: string[],
+  /** Rows that may name a shipper (certificates the subject is the client of); sellers use every row. */
+  shipperRow: (r: AnnualRow) => boolean = () => true,
 ): SupplierReview {
   const orderOf = (category: string) => {
     const i = reasonOrder.indexOf(category)
     return i === -1 ? Number.MAX_SAFE_INTEGER : i
   }
 
-  const build = (pick: (r: PerformanceRow) => string | null): SupplierReviewRow[] =>
-    buildSupplierRatings(pssRows, ssRows, pick).map(rating => {
+  const build = (pick: (r: PerformanceRow) => string | null, keep: (r: AnnualRow) => boolean): SupplierReviewRow[] => {
+    const pssIn = pssRows.filter(keep)
+    const ssIn = ssRows.filter(keep)
+    return buildSupplierRatings(pssIn, ssIn, pick).map(rating => {
       const mine = (rows: AnnualRow[]) => rows.filter(r => pick(r) === rating.name)
-      const ss = mine(ssRows)
+      const ss = mine(ssIn)
       const counts = new Map<string, number>()
-      for (const r of [...mine(pssRows), ...ss]) {
+      for (const r of [...mine(pssIn), ...ss]) {
         if (!r.is_rejected) continue
         for (const c of reasonsOf(r)) counts.set(c, (counts.get(c) ?? 0) + 1)
       }
@@ -76,6 +80,7 @@ export function buildSupplierReview(
         mainIssue,
       }
     })
+  }
 
-  return { shippers: build(shipperOf), sellers: build(sellerOf) }
+  return { shippers: build(shipperOf, shipperRow), sellers: build(sellerOf, () => true) }
 }

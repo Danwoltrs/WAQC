@@ -28,11 +28,10 @@ export type AnnualRow = PerformanceRow & {
 /** Map a raw cert row → an AnnualRow, carrying region, origin, lab, bag type and violations. */
 export function toAnnualRow(
   c: RawCertSampleRow,
-  ctx: { sankeyType: ClientSankeyType; clientDisplay: string },
   labName: string | null,
 ): AnnualRow {
   const s = c.sample!
-  const row = mapCertRowToReportRow(c, ctx) as AnnualRow & { _violations?: string[] }
+  const row = mapCertRowToReportRow(c) as AnnualRow & { _violations?: string[] }
   row.region = s.micro_origin ?? null
   row.origin = s.origin ?? null
   row.laboratory_name = labName

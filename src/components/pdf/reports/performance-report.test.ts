@@ -3,6 +3,7 @@ import React from 'react'
 import { renderToBuffer } from '@react-pdf/renderer'
 import '@/components/pdf/certificate/certificate-styles'
 import { PerformanceReport } from './performance-report'
+import { maskShipper } from '@/lib/report-data'
 import type { PerformanceReportData, PerformanceBucket } from '@/lib/reports/performance-data'
 import { computeSankeyLayout } from '@/lib/charts/sankey-layout'
 
@@ -56,6 +57,7 @@ const bucket = (over: Partial<PerformanceBucket> = {}): PerformanceBucket => ({
     { name: 'Cooxupe', approvedCount: 1, rejectedCount: 1, approvedBags: 333, rejectedBags: 333, approvedMt: 20.0, rejectedMt: 20.0, rejectionRate: 50 },
     { name: 'Ofi', approvedCount: 1, rejectedCount: 0, approvedBags: 333, rejectedBags: 0, approvedMt: 20.0, rejectedMt: 0, rejectionRate: 0 },
   ],
+  byRoaster: [],
   byExporter: [
     { name: 'Cooxupe', approvedCount: 1, rejectedCount: 1, approvedBags: 333, rejectedBags: 333, approvedMt: 20.0, rejectedMt: 20.0, rejectionRate: 50 },
     { name: 'Ofi', approvedCount: 1, rejectedCount: 0, approvedBags: 333, rejectedBags: 0, approvedMt: 20.0, rejectedMt: 0, rejectionRate: 0 },
@@ -67,13 +69,13 @@ const bucket = (over: Partial<PerformanceBucket> = {}): PerformanceBucket => ({
   rows: [
     {
       approval_date: '2026-06-02T00:00:00Z', certificate_number: 'SAX-011690/26',
-      exporter_name: 'Cooxupe', seller_name: 'Cooxupe', importer_name: 'Ahold',
+      exporter_name: 'Cooxupe', seller_name: 'Cooxupe', importer_name: 'Ahold', client_name: 'Ahold',
       importer_contract_nr: 'IR0007351-1', roaster_name: 'Unsold', container_nr: 'MSBU 286.641-9',
       ico_marks: '002/1848/1751', bags: 333, mt: 20.0, is_rejected: false, region: 'Cerrado',
     },
     {
       approval_date: '2026-06-03T00:00:00Z', certificate_number: 'SAX-011691/26',
-      exporter_name: 'Ofi', seller_name: 'Ofi', importer_name: 'Ahold',
+      exporter_name: 'Ofi', seller_name: 'Ofi', importer_name: 'Ahold', client_name: 'Ahold',
       importer_contract_nr: 'IR0007352-1', roaster_name: 'Unsold', container_nr: null,
       ico_marks: null, bags: 333, mt: 20.0, is_rejected: true, region: 'Cerrado',
     },
@@ -85,7 +87,7 @@ const bucket = (over: Partial<PerformanceBucket> = {}): PerformanceBucket => ({
 })
 
 const base = (over: Partial<PerformanceReportData> = {}): PerformanceReportData => ({
-  client: { id: 'c', name: 'Ahold', logo_url: null, is_roaster: true, sankey_type: 'roaster' },
+  client: { id: 'c', name: 'Ahold', logo_url: null, is_roaster: true, sankey_type: 'roaster', role: 'client', is_party: false },
   period: { start_date: '2026-06-01T03:00:00.000Z', end_date: '2026-07-01T03:00:00.000Z', issued_at: '2026-07-06T12:00:00Z' },
   origin: 'Brazil',
   ratings: {
@@ -232,6 +234,19 @@ describe('PerformanceReport content', () => {
     expect(texts).not.toContain('REJ. RATE')
   })
 
+  it('QC-client appendix shows the Seller column once a row is not the client\'s own', () => {
+    const plain = collectTexts(PerformanceReport({ data: base({ pss: bucket({ showSankey: false }), ss: null }) }))
+    expect(plain).not.toContain('Seller')
+    const b = bucket({ showSankey: false })
+    const mixed = bucket({
+      showSankey: false,
+      rows: [...b.rows, { ...b.rows[0], certificate_number: 'SAX-011699/26', as_client: false, seller_name: null, exporter_name: 'OFI' }],
+    })
+    const texts = collectTexts(PerformanceReport({ data: base({ pss: mixed, ss: null }) }))
+    expect(texts).toContain('Seller')
+    expect(texts).toContain('OFI')
+  })
+
   it('charts a single importer and a single seller too, with no donut', () => {
     // Default fixture has one importer; a single-seller bucket on top of it
     // used to collapse the whole row to a summary card.
@@ -270,7 +285,7 @@ describe('PerformanceReport content', () => {
   it('shows the appendix Seller column once a row differs from its shipper, with separate approved/rejected totals', () => {
     const row = (over: Partial<PerformanceBucket['rows'][number]>) => ({
       approval_date: '2026-06-02T00:00:00Z', certificate_number: 'SAX-1',
-      exporter_name: 'Grano', seller_name: 'Volcafe', importer_name: 'Ahold',
+      exporter_name: 'Grano', seller_name: 'Volcafe', importer_name: 'Ahold', client_name: 'Ahold',
       importer_contract_nr: 'IR1', roaster_name: 'Unsold', container_nr: 'C1',
       ico_marks: null, bags: 400, mt: 24.0, is_rejected: false, region: 'Cerrado',
       ...over,
@@ -334,5 +349,68 @@ describe('PerformanceReport content', () => {
     const el = PerformanceReport({ data: base({ pss: null, ss: noFlow }) })
     const texts = collectTexts(el)
     expect(texts).not.toContain('Supply chain flow')
+  })
+  describe('party report (importer subject)', () => {
+    const roasterGroup = (name: string) => ({ name, approvedCount: 1, rejectedCount: 0, approvedBags: 333, rejectedBags: 0, approvedMt: 20.0, rejectedMt: 0, rejectionRate: 0 })
+    // Shipper Veloso, seller Volcafe, masked the way the fetcher masks party rows.
+    const partyRow = (n: number, client: string | null, roaster: string) => maskShipper({
+      approval_date: '2026-06-02T00:00:00Z', certificate_number: `SAX-01169${n}/26`,
+      exporter_name: 'Veloso', seller_name: 'Volcafe', importer_name: 'Pazar', client_name: client,
+      importer_contract_nr: `IR000735${n}-1`, roaster_name: roaster, container_nr: null,
+      ico_marks: null, bags: 333, mt: 20.0, is_rejected: false, region: 'Cerrado',
+    })
+    const partyBucket = (clients: [string | null, string | null] = ['Ahold', 'Dunkin']) => bucket({
+      byRoaster: [roasterGroup('Mother Parkers'), roasterGroup('Reily Foods')],
+      bySeller: [roasterGroup('Volcafe')],
+      byExporter: [roasterGroup('Volcafe')],
+      rows: [partyRow(1, clients[0], 'Mother Parkers'), partyRow(2, clients[1], 'Reily Foods')],
+    })
+    const partyData = (b = partyBucket(), role: 'importer' | 'roaster' = 'importer') => base({
+      client: { id: 'p', name: 'Pazar', logo_url: null, is_roaster: false, sankey_type: role === 'importer' ? 'party_importer' : 'party_roaster', role, is_party: true },
+      ratings: {
+        shippers: [],
+        sellers: [{ rank: 1, name: 'Volcafe', total: 4, pss: 2, ss: 2, approvalRate: 75 }],
+        window: { start: '2026-01-01T03:00:00.000Z', end: '2026-07-01T03:00:00.000Z' },
+      },
+      pss: null,
+      ss: b,
+    })
+
+    it('draws the roaster chart, a Client column and the seller; no shipper anywhere', () => {
+      const texts = collectTexts(PerformanceReport({ data: partyData() }))
+      expect(texts).toContain('Roaster SS')
+      expect(texts).not.toContain('Importer SS')
+      expect(texts).toContain('Client')
+      expect(texts).toContain('Mother Parkers')
+      expect(texts).toContain('Volcafe')
+      expect(texts).not.toContain('By shipper')
+      // The shipper-never-appears guarantee is in performance-data.test.ts;
+      // the appendix-level defence is in cert-appendix-table.test.ts.
+    })
+
+    it('has no Client column when every row names one client, or none', () => {
+      for (const clients of [['Ahold', 'Ahold'], [null, null]] as Array<[string | null, string | null]>) {
+        const texts = collectTexts(PerformanceReport({ data: partyData(partyBucket(clients)) }))
+        expect(texts).not.toContain('Client')
+      }
+    })
+
+    it('hides the Importer column on an importer report, and keeps it on a roaster report', () => {
+      // Two importers, so only the role rule can hide the column.
+      const two = partyBucket()
+      two.byImporter = [roasterGroup('Pazar'), roasterGroup('Other')]
+      const asImporter = collectTexts(PerformanceReport({ data: partyData(two) }))
+      expect(asImporter).not.toContain('Importer')
+      const asRoaster = collectTexts(PerformanceReport({ data: partyData(two, 'roaster') }))
+      expect(asRoaster).toContain('Importer')
+    })
+
+    it('leaves a QC-client report as it was: Importer chart and both rating tables', () => {
+      const texts = collectTexts(PerformanceReport({ data: base() }))
+      expect(texts).toContain('Importer SS')
+      expect(texts).not.toContain('Roaster SS')
+      expect(texts).toContain('By shipper')
+      expect(texts).not.toContain('Client')
+    })
   })
 })

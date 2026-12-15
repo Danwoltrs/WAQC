@@ -18,12 +18,15 @@ export function PerformancePage({
   clientName,
   year,
   agg,
+  isParty = false,
 }: {
   sectionNumber: string
   bucket: 'pss' | 'ss'
   clientName: string
   year: number
   agg: AnnualAggregates
+  /** A party report names no shipper: the shipper table is left out. */
+  isParty?: boolean
 }) {
   const b = bucket === 'pss' ? agg.pss : agg.ss
   const basis = bucket === 'pss' ? 'count' : 'bags'
@@ -53,9 +56,11 @@ export function PerformancePage({
     <AnnualPage sectionNumber={sectionNumber} title={PERFORMANCE_TITLES[bucket]} clientName={clientName} year={year}>
       <KpiStrip items={kpis} />
       <View style={{ flexDirection: 'row', gap: 24, marginTop: 16 }}>
-        <View style={{ flex: 1 }}>
-          <PerfTable title="By shipper" lines={perfLines(b.byExporter, basis, containers?.byShipper ?? null)} totals={totals} basis={basis} />
-        </View>
+        {!isParty && (
+          <View style={{ flex: 1 }}>
+            <PerfTable title="By shipper" lines={perfLines(b.byExporter, basis, containers?.byShipper ?? null)} totals={totals} basis={basis} />
+          </View>
+        )}
         <View style={{ flex: 1 }}>
           <PerfTable title="By seller" lines={perfLines(sellers, basis, containers?.bySeller ?? null)} totals={totals} basis={basis} />
         </View>

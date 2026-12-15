@@ -4,15 +4,43 @@ import * as fontkit from 'fontkit'
 import React from 'react'
 import { renderToBuffer, Document, Page } from '@react-pdf/renderer'
 import '@/components/pdf/certificate/certificate-styles'
-import { CertAppendixTable, visibleCols, totalsCols, shouldShowSeller, totalsRowsToRender } from './cert-appendix-table'
+import { CertAppendixTable, cellText, visibleCols, totalsCols, shouldShowSeller, totalsRowsToRender } from './cert-appendix-table'
 import type { WeeklySSCertRow } from '@/lib/report-data'
+
+function collectTexts(node: unknown): string[] {
+  if (node === null || node === undefined || typeof node === 'boolean') return []
+  if (typeof node === 'string' || typeof node === 'number') return [String(node)]
+  if (Array.isArray(node)) return node.flatMap(collectTexts)
+  if (typeof node === 'object' && 'type' in (node as Record<string, unknown>)) {
+    const { type, props } = node as { type: unknown; props?: { children?: unknown } }
+    if (typeof type === 'function') return collectTexts((type as (p: unknown) => unknown)(props))
+    return collectTexts(props?.children)
+  }
+  return []
+}
 
 const row = (over: Partial<WeeklySSCertRow> = {}): WeeklySSCertRow => ({
   approval_date: '2026-02-26T00:00:00Z', certificate_number: '36.686/26',
-  exporter_name: 'Cooxupe', seller_name: 'Cooxupe', importer_name: 'Coffee America',
+  exporter_name: 'Cooxupe', seller_name: 'Cooxupe', importer_name: 'Coffee America', client_name: 'Ahold',
   importer_contract_nr: 'P07113.000', roaster_name: 'Unsold', container_nr: 'TCKU 186.924-2',
   ico_marks: '002/4600/1551', bags: 333, mt: 20.0, is_rejected: false,
   ...over,
+})
+
+describe('cellText — shipper', () => {
+  it('shows the shipper on the subject’s own certificates and a dash where it is not the client', () => {
+    expect(cellText(row({ exporter_name: 'Veloso' }), 'shipper')).toBe('Veloso')
+    expect(cellText(row({ exporter_name: 'Veloso', as_client: true }), 'shipper')).toBe('Veloso')
+    expect(cellText(row({ exporter_name: 'Volcafe', as_client: false }), 'shipper')).toBe('—')
+  })
+})
+
+describe('cellText — seller on party rows', () => {
+  it('falls back to the masked exporter when seller_name is blank', () => {
+    expect(cellText(row({ seller_name: '', exporter_name: 'OFI', as_client: false }), 'seller')).toBe('OFI')
+    expect(cellText(row({ seller_name: null, exporter_name: 'OFI', as_client: true }), 'seller')).toBe('—')
+    expect(cellText(row({ seller_name: 'Volcafe', exporter_name: 'OFI', as_client: false }), 'seller')).toBe('Volcafe')
+  })
 })
 
 describe('visibleCols', () => {
@@ -28,6 +56,17 @@ describe('visibleCols', () => {
       'container', 'ico', 'bags', 'mt', 'status',
     ])
     sums100(cols)
+  })
+  it('hideShipper drops the shipper column; showClient adds Client with the freed 70 weight', () => {
+    const cols = visibleCols({ hideShipper: true, showClient: true })
+    expect(cols.find(c => c.key === 'shipper')).toBeUndefined()
+    const client = cols.find(c => c.key === 'client')!
+    expect(client.label).toBe('Client')
+    expect(client.weight).toBe(70)
+    sums100(cols)
+  })
+  it('has no Client column unless asked for', () => {
+    expect(visibleCols().find(c => c.key === 'client')).toBeUndefined()
   })
   it('drops roaster, container and seller columns on demand, widths renormalized', () => {
     const cols = visibleCols({ hideRoaster: true, hideContainer: true, hideSeller: true })
@@ -174,5 +213,20 @@ describe('CertAppendixTable', () => {
     ))
     const buf = await renderToBuffer(el as any)
     expect(buf.length).toBeGreaterThan(1000)
+  })
+})
+
+describe('CertAppendixTable on a party report', () => {
+  it('never prints the shipper, even on an unmasked row', () => {
+    const el = CertAppendixTable({
+      rows: [row({ exporter_name: 'Veloso', seller_name: 'Volcafe' })],
+      totals: { approved: { certificate_count: 1, bag_count: 333, mt: 20 }, rejected: { certificate_count: 0, bag_count: 0, mt: 0 } },
+      hideRoasterCol: false,
+      hideShipperCol: true,
+    })
+    const texts = collectTexts(el)
+    expect(texts).toContain('Volcafe')
+    expect(texts).not.toContain('Shipper')
+    expect(texts.some(t => t.includes('Veloso'))).toBe(false)
   })
 })

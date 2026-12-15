@@ -16,6 +16,7 @@ const row = (over: Partial<PerformanceRow> = {}): PerformanceRow => ({
   exporter_name: 'Cooxupe',
   seller_name: 'Cooxupe',
   importer_name: 'Coffee America',
+  client_name: 'Ahold',
   importer_contract_nr: 'IR1',
   roaster_name: 'Unsold',
   container_nr: 'C1',
@@ -236,13 +237,13 @@ describe('buildBucketSankey', () => {
     const built = buildBucketSankey(
       [
         row({ exporter_name: 'Grano Trading', seller_name: 'Volcafe CH', importer_name: 'Ahold', bags: 350 }),
+        row({ exporter_name: 'Cooxupe', seller_name: 'Cooxupe', importer_name: 'Ahold', bags: 300 }),
         row({ exporter_name: 'Ecom', seller_name: 'Ecom', importer_name: 'Ahold', bags: 360, is_rejected: true }),
       ],
       [
         { name: 'Grano Trading', approvedCount: 1, rejectedCount: 0, approvedBags: 350, rejectedBags: 0, approvedMt: 21, rejectedMt: 0, rejectionRate: 0 },
       ],
       'roaster',
-      'Ahold',
     )
     expect(built.sankeyColumns).toEqual(['Shipper', 'Seller', 'Importer'])
     expect(built.showSankey).toBe(true)
@@ -250,7 +251,7 @@ describe('buildBucketSankey', () => {
   })
 
   it('hides a 2-column flow', () => {
-    const built = buildBucketSankey([row()], [], 'importer', 'Blaser')
+    const built = buildBucketSankey([row()], [], 'importer')
     expect(built.sankeyColumns).toEqual(['Shipper', 'Seller'])
     expect(built.showSankey).toBe(false)
   })
@@ -263,7 +264,6 @@ describe('buildBucketSankey', () => {
       [row({ exporter_name: 'Grano Trading', seller_name: 'Volcafe CH', importer_name: 'Ahold', bags: 0 })],
       [{ name: 'Grano Trading', approvedCount: 1, rejectedCount: 0, approvedBags: 0, rejectedBags: 0, approvedMt: 0, rejectedMt: 0, rejectionRate: 0 }],
       'roaster',
-      'Ahold',
     )
     expect(built.sankeyColumns).toEqual(['Shipper', 'Seller', 'Importer'])
     expect(built.sankey!.links).toEqual([])
@@ -311,7 +311,7 @@ describe('sortAppendixRows', () => {
 
 const CLIENT = {
   id: 'client-1', name: 'Ahold Delhaize Coffee Company', fantasy_name: null,
-  logo_url: null, company_types: ['roaster'], trading_roles: [],
+  logo_url: null, company_types: ['roaster'], trading_roles: [], is_qc_client: true,
 }
 
 const labUnit = {
@@ -354,13 +354,14 @@ const CERTS = [
  * here excludes them in production too; every `.in()` call is recorded so a
  * test can pin WHICH ids a lookup was keyed on.
  */
-function fakeSupabase(over: { certs?: unknown[]; qa?: unknown[] } = {}) {
+function fakeSupabase(over: { certs?: unknown[]; qa?: unknown[]; settings?: unknown[]; company?: unknown } = {}) {
   const inFilters: Array<{ table: string; col: string; vals: unknown[] }> = []
   return {
     inFilters,
     from(table: string) {
       const rows: any =
-        table === 'companies' ? CLIENT
+        table === 'companies' ? (over.company ?? CLIENT)
+        : table === 'qc_client_settings' ? (over.settings ?? [])
         : table === 'certificates' ? (over.certs ?? CERTS)
         : table === 'quality_assessments' ? (over.qa ?? [])
         : []
@@ -629,5 +630,149 @@ describe('report name pickers stay as they were', () => {
     const detail = rejectionDetailOf({ green: { counts: { 'Full Black': 2, 'Full Sour': 9 } }, resolved: null })
     expect(detail!.primaryDefects).toHaveLength(2)
     expect(detail!.primaryDefectsByBeans).toEqual(['Full Sour', 'Full Black'])
+  })
+})
+
+
+// ---------------------------------------------------------------------------
+// Period report for any company: client, importer or roaster.
+// ---------------------------------------------------------------------------
+
+describe('getPerformanceReportData — subject is any company', () => {
+  const PARTY = (id: string, types: string[] = ['roaster']) => ({
+    id, name: 'Legal ' + id, fantasy_name: 'Fancy ' + id, logo_url: 'logo.png',
+    company_types: types, trading_roles: [], is_qc_client: false,
+  })
+  const party = (id: string, types?: string[]) => PARTY(id, types)
+  const sample = (over: Record<string, unknown>) => ({
+    ...labUnit, laboratory_id: 'L', importer_id: null, roaster_id: null, deleted_at: null, ...over,
+  })
+  const run = (db: any, clientId: string) =>
+    getPerformanceReportData(db, { clientId, startDate: '2026-07-01', endDate: '2026-07-31', buckets: ['ss', 'pss'] })
+
+  it('a roaster-only subject sees a certificate only when its client shares with all parties for that lab', async () => {
+    const certs = [
+      cert({ certificate_number: 'A-1/26', sample: sample({ id: 'a', client_id: 'client-A', roaster_id: 'mr-1' }) }),
+      cert({ certificate_number: 'B-1/26', sample: sample({ id: 'b', client_id: 'client-B', roaster_id: 'mr-1' }) }),
+    ]
+    const settings = [{ company_id: 'client-A', laboratory_id: 'L' }]
+    const data = await run(fakeSupabase({ certs, settings, company: party('mr-1') }), 'mr-1')
+    expect(data!.ss!.rows.map(r => r.certificate_number)).toEqual(['A-1/26'])
+    expect(data!.client.is_party).toBe(true)
+    expect(data!.client.role).toBe('roaster')
+    expect(data!.client.name).toBe('Fancy mr-1')
+    expect(data!.client.logo_url).toBe('logo.png')
+  })
+
+  it('an importer subject sees its certificates regardless of the sharing switch', async () => {
+    const certs = [
+      cert({ certificate_number: 'I-1/26', sample: sample({ id: 'i', client_id: 'client-B', importer_id: 'imp-1' }) }),
+    ]
+    const data = await run(fakeSupabase({ certs, company: party('imp-1', ['importer']) }), 'imp-1')
+    expect(data!.ss!.rows.map(r => r.certificate_number)).toEqual(['I-1/26'])
+    expect(data!.client.role).toBe('importer')
+    expect(data!.client.is_roaster).toBe(false)
+  })
+
+  it('party reports never show a shipper that differs from the seller, anywhere in the data', async () => {
+    const certs = [
+      cert({
+        certificate_number: 'I-1/26',
+        sample: sample({
+          id: 'i', client_id: 'client-B', importer_id: 'imp-1',
+          exporter: { name: 'Veloso', fantasy_name: null }, seller: { name: 'Volcafe', fantasy_name: null },
+        }),
+      }),
+    ]
+    const data = await run(fakeSupabase({ certs, company: party('imp-1', ['importer']) }), 'imp-1')
+    expect(data!.ss!.rows[0].exporter_name).toBe('Volcafe')
+    expect(data!.ss!.byExporter).toEqual([])
+    expect(data!.ss!.bySeller.map(e => e.name)).toEqual(['Volcafe'])
+    expect(data!.ratings.shippers).toEqual([])
+    expect(JSON.stringify(data)).not.toContain('Veloso')
+  })
+
+  it('a QC client never sees the shipper on a certificate it is only the importer of, but keeps it on its own', async () => {
+    const certs = [
+      cert({
+        certificate_number: 'P-1/26',
+        sample: sample({
+          id: 'p', client_id: 'other', importer_id: 'client-1',
+          exporter: { name: 'Veloso', fantasy_name: null }, seller: { name: 'Volcafe', fantasy_name: null },
+        }),
+      }),
+    ]
+    const only = await runSS(fakeSupabase({ certs }))
+    expect(only!.ss!.rows[0].exporter_name).toBe('Volcafe')
+    expect(only!.ratings.shippers).toEqual([])
+    expect(JSON.stringify(only)).not.toContain('Veloso')
+
+    const own = cert({
+      certificate_number: 'O-1/26',
+      sample: sample({
+        id: 'o', client_id: 'client-1',
+        exporter: { name: 'Veloso', fantasy_name: null }, seller: { name: 'Volcafe', fantasy_name: null },
+      }),
+    })
+    const both = await runSS(fakeSupabase({ certs: [...certs, own] }))
+    const ex = both!.ss!.rows.find(r => r.certificate_number === 'O-1/26')!
+    expect(ex.exporter_name).toBe('Veloso')
+    expect(both!.ratings.shippers.map(r => r.name)).toEqual(['Veloso'])
+    expect(both!.ratings.shippers[0].total).toBe(1)
+  })
+
+  it('shipper headings on a QC-client report hold only the shippers of its own certificates', async () => {
+    const certs = [
+      cert({ certificate_number: 'O-1/26', sample: sample({
+        id: 'o', client_id: 'client-1',
+        exporter: { name: 'Veloso', fantasy_name: null }, seller: { name: 'Volcafe', fantasy_name: null },
+      }) }),
+      cert({ certificate_number: 'P-1/26', sample: sample({
+        id: 'p', client_id: 'other', importer_id: 'client-1',
+        exporter: { name: 'Hidden Shipper', fantasy_name: null }, seller: { name: 'Sucafina', fantasy_name: null },
+      }) }),
+    ]
+    const db = fakeSupabase({ certs, company: { ...CLIENT, company_types: ['importer'] } })
+    const data = await runSS(db)
+    expect(data!.ss!.rows).toHaveLength(2)
+    expect(data!.ss!.byExporter.map(e => e.name)).toEqual(['Veloso'])
+    expect(data!.ratings.shippers.map(r => r.name)).toEqual(['Veloso'])
+    const nodes = data!.ss!.sankey!.nodes
+    const col = (n: number) => nodes.filter((x: any) => x.column === n).map((x: any) => x.label)
+    expect(col(0)).toEqual(['Veloso'])
+    expect(col(1)).toEqual(expect.arrayContaining(['Volcafe', 'Sucafina']))
+    expect(JSON.stringify(data)).not.toContain('Hidden Shipper')
+    expect(data!.ss!.rows.find(r => r.certificate_number === 'P-1/26')!.as_client).toBe(false)
+  })
+
+  it('a QC client keeps its shipper breakdown and ratings', async () => {
+    const data = await runSS(fakeSupabase())
+    expect(data!.ss!.rows.map(r => r.certificate_number)).toEqual(['BR-000001/26', 'BR-000002/26', 'BR-000003/26'])
+    expect(data!.ss!.byExporter.map(e => e.name)).toEqual(['Veloso Green Coffee'])
+    expect(data!.ratings.shippers).toHaveLength(1)
+    expect(data!.client.is_party).toBe(false)
+    expect(data!.client.role).toBe('client')
+  })
+
+  it('a QC client that is the importer on another company’s certificate gets it too', async () => {
+    const certs = [
+      cert({ certificate_number: 'P-1/26', sample: sample({ id: 'p', client_id: 'other', importer_id: 'client-1' }) }),
+    ]
+    const data = await runSS(fakeSupabase({ certs }))
+    expect(data!.ss!.rows.map(r => r.certificate_number)).toEqual(['P-1/26'])
+    expect(data!.client.is_party).toBe(false)
+  })
+
+  it('a party company with no certificates in the window gets empty buckets, not null', async () => {
+    const data = await run(fakeSupabase({ certs: [], company: party('mr-9') }), 'mr-9')
+    expect(data).not.toBeNull()
+    expect(data!.ss!.totals.evaluated).toBe(0)
+    expect(data!.pss!.rows).toEqual([])
+    expect(data!.client.is_party).toBe(true)
+  })
+
+  it('aggregates roasters per bucket', async () => {
+    const data = await runSS(fakeSupabase())
+    expect(Array.isArray(data!.ss!.byRoaster)).toBe(true)
   })
 })

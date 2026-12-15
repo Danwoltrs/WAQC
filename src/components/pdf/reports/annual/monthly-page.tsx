@@ -28,6 +28,7 @@ export function MonthlyPage({
   year,
   section,
   yearContainers,
+  isParty = false,
 }: {
   sectionNumber: string
   bucket: 'pss' | 'ss'
@@ -35,6 +36,8 @@ export function MonthlyPage({
   year: number
   section: MonthlySection
   yearContainers: number | null
+  /** A party report names no shipper: the shipper grid is left out. */
+  isParty?: boolean
 }) {
   const basis = bucket === 'pss' ? 'count' : 'bags'
   return (
@@ -42,7 +45,7 @@ export function MonthlyPage({
       <Text style={s.label}>{basis === 'bags' ? 'Bags approved and rejected by month' : 'Certificates approved and rejected by month'}</Text>
       <MonthlyColumns totals={section.totals} />
       <MonthTotalsTable totals={section.totals} basis={basis} yearContainers={yearContainers} />
-      <HeatGrid title="By shipper" grid={section.byShipper} />
+      {!isParty && <HeatGrid title="By shipper" grid={section.byShipper} />}
       <HeatGrid title="By seller" grid={section.bySeller} />
       <Text style={s.legend}>{LEGEND}</Text>
     </AnnualPage>

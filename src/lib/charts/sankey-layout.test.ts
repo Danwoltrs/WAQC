@@ -52,10 +52,10 @@ describe('buildSankey layout options', () => {
   it('passes width and palette through to the layout', () => {
     const row = {
       approval_date: '2026-06-01T00:00:00Z', certificate_number: 'X', exporter_name: 'EISA', seller_name: 'Ecom',
-      importer_name: 'Ahold', importer_contract_nr: null, roaster_name: 'Unsold', container_nr: 'C1', ico_marks: null,
+      importer_name: 'Ahold', client_name: 'Ahold', importer_contract_nr: null, roaster_name: 'Unsold', container_nr: 'C1', ico_marks: null,
       bags: 320, mt: 19.2, is_rejected: false,
     }
-    const { layout } = buildSankey([row], [], 'roaster', 'Ahold', 330, { width: 760, palette: CHARCOAL_SANKEY_PALETTE })
+    const { layout } = buildSankey([row], [], 'roaster', 330, { width: 760, palette: CHARCOAL_SANKEY_PALETTE })
     expect(layout.width).toBe(760)
     expect(layout.height).toBe(330)
     expect(layout.palette).toEqual(CHARCOAL_SANKEY_PALETTE)

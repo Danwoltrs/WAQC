@@ -111,6 +111,14 @@ describe('SupplierRatingTables', () => {
     expect(texts).toContain('No certificates this year.')
   })
 
+  it('prints the seller table alone when there are no shippers', () => {
+    const el = SupplierRatingTables({ shippers: [], sellers: [r({ name: 'Volcafe' })], windowLabel: 'Jan 01 – Jul 31' })
+    const texts = collectTexts(el)
+    expect(texts).toContain('By seller')
+    expect(texts).not.toContain('By shipper')
+    expect(texts).toContain('Volcafe')
+  })
+
   it('renders a real PDF document end to end', async () => {
     const buf = await renderToBuffer(page(React.createElement(SupplierRatingTables, {
       shippers: [r(), r({ rank: 2, name: 'Ecom', approvalRate: 97 })],
