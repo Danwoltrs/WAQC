@@ -1,0 +1,19 @@
+{
+  "name": "waqc-demo-film-tools",
+  "private": true,
+  "type": "module",
+  "description": "Tools that capture and build the QC demo film. Separate from the app: its own dependencies, never imported by src/.",
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "build": "node player/build-player.mjs",
+    "render": "node render/render-mp4.mjs"
+  },
+  "dependencies": {
+    "ffmpeg-static": "^5.2.0",
+    "jsqr": "^1.4.0",
+    "mupdf": "^1.3.0",
+    "playwright": "^1.49.0",
+    "pngjs": "^7.0.0",
+    "qrcode": "^1.5.4"
+  }
+}
