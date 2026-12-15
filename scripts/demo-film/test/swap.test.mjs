@@ -52,6 +52,16 @@ test('names: longest first, any case', () => {
   )
 })
 
+test('a name is still swapped next to a letter whose lower case is longer', () => {
+  // 'İ'.toLowerCase() is two code units; the text must not be passed through unswapped.
+  assert.equal(s.swapText('İzmir / SERRA ALTA / İ'), 'İzmir / Serra do Vale / İ')
+})
+
+test('a name written with such a letter is swapped', () => {
+  const t = createSwapper({ seed: 'x', names: { 'İpek Kahve': 'Alder Coffee' }, reverse: {} })
+  assert.equal(t.swapText('from İPEK KAHVE today'), 'from Alder Coffee today')
+})
+
 test('names do not match inside other words', () => {
   assert.equal(s.swapText('Serra Altamira'), 'Serra Altamira')
 })

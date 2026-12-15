@@ -22,6 +22,23 @@ const CERTIFICATE = /\b((?:R-)?[A-Z]{2,3}-)(\d{6})(\/\d{2})\b/g
 const CONTRACT = /(?<![A-Za-z]-)(?<![\d/])\b(\d{5})(\/\d{2})\b(?!\/)/g
 
 /**
+ * Lower case that never changes the length of the text, so an index into the
+ * folded text is an index into the original. A letter whose lower case is
+ * longer ('İ') is kept as it is, in names and in text alike, so it still matches.
+ * @param {string} text
+ */
+function fold(text) {
+  const lower = text.toLowerCase()
+  if (lower.length === text.length) return lower
+  let out = ''
+  for (const ch of text) {
+    const l = ch.toLowerCase()
+    out += l.length === ch.length ? l : ch
+  }
+  return out
+}
+
+/**
  * An invented serial of the same length whose first digit is 9.
  * @param {string} seed
  * @param {string} digits
@@ -43,7 +60,7 @@ export function createSwapper(dict) {
   /** @type {Map<string, Array<{ lower: string, offset: number, to: string }>>} */
   const byFirstWord = new Map()
   for (const [from, to] of Object.entries(dict.names ?? {})) {
-    const lower = from.toLowerCase()
+    const lower = fold(from)
     WORD.lastIndex = 0
     const first = WORD.exec(lower)
     if (!first) continue
@@ -58,8 +75,7 @@ export function createSwapper(dict) {
   /** @param {string} text */
   function swapNames(text) {
     if (byFirstWord.size === 0) return text
-    const lower = text.toLowerCase()
-    if (lower.length !== text.length) return text // exotic casing; the scan is the net
+    const lower = fold(text)
     let out = ''
     let copied = 0
     WORD.lastIndex = 0
