@@ -336,10 +336,10 @@
     {
       "id": "12-reports",
       "chapter": "Report",
-      "caption": "Every week, all certificates in one report. Every period, how each shipper performed, and why lots were rejected.",
+      "caption": "Every week, one report: every certificate, how each shipper performed, and why lots were rejected.",
       "shots": [
         {
-          "still": "stills/12-week-p1.png",
+          "still": "stills/12-report-charts.png",
           "kind": "paper",
           "seconds": 5,
           "from": {
@@ -356,7 +356,7 @@
           }
         },
         {
-          "still": "stills/12-period-shippers.png",
+          "still": "stills/12-report-rejections.png",
           "kind": "paper",
           "seconds": 4,
           "from": {
@@ -373,7 +373,7 @@
           }
         },
         {
-          "still": "stills/12-period-rejections.png",
+          "still": "stills/12-report-flow.png",
           "kind": "paper",
           "seconds": 3,
           "from": {
@@ -390,7 +390,7 @@
           }
         },
         {
-          "still": "stills/12-period-flow.png",
+          "still": "stills/12-report-rating.png",
           "kind": "paper",
           "seconds": 4,
           "from": {
