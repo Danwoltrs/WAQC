@@ -91,10 +91,6 @@ export function SamplePanel({ sample, form, cups, layout, value, onChange, readO
       {!sample.hidden && <SampleInfo sample={sample} />}
       {sample.grading && <GradingInfo grading={sample.grading} />}
 
-      <Section title={i.t('cups')} aside={<span className="text-[12px] text-muted-foreground">{i.t('cups_hint')}</span>}>
-        <CupGrid cups={cups} layout={layout} defects={form.defects} value={value.cup_defects} onChange={(cup_defects) => onChange({ ...value, cup_defects })} disabled={readOnly} />
-      </Section>
-
       <Section
         title={i.t('attributes')}
         aside={
@@ -126,6 +122,10 @@ export function SamplePanel({ sample, form, cups, layout, value, onChange, readO
           word={(w) => i.form(w)}
           text={{ done: i.t('done'), previous: i.t('previous_attribute'), next: i.t('next_attribute'), yes: i.t('yes'), no: i.t('no'), notScored: i.t('not_scored') }}
         />
+      </Section>
+
+      <Section title={i.t('cups')} aside={<span className="text-[12px] text-muted-foreground">{i.t('cups_hint')}</span>}>
+        <CupGrid cups={cups} layout={layout} defects={form.defects} value={value.cup_defects} onChange={(cup_defects) => onChange({ ...value, cup_defects })} disabled={readOnly} />
       </Section>
 
       <Section title={i.t('aromas_flavors')} aside={<span className="text-[12px] text-muted-foreground">{i.t('picks_of', { n: value.descriptors.length, cap: DESCRIPTOR_CAP })}</span>}>
