@@ -1,0 +1,66 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import { Globe } from 'lucide-react'
+import { LOCALES, LOCALE_NAMES, LOCALE_TAGS, type Locale } from '@/lib/calibration/i18n'
+import { useI18n } from '../i18n-context'
+import { initialLocale, saveLocale } from './client'
+
+/** The guest's language: saved choice, else the phone's, else English. */
+export function useGuestLocale(): [Locale, (l: Locale) => void] {
+  const [locale, set] = useState<Locale>('en')
+  useEffect(() => set(initialLocale()), [])
+  useEffect(() => {
+    document.documentElement.lang = LOCALE_TAGS[locale]
+  }, [locale])
+  return [
+    locale,
+    (l) => {
+      set(l)
+      saveLocale(l)
+    },
+  ]
+}
+
+/** Native select: the phone's own picker is the easiest thing to tap. */
+export function LanguageSelect({ value, onChange }: { value: Locale; onChange: (l: Locale) => void }) {
+  const i = useI18n()
+  return (
+    <label className="relative flex h-9 shrink-0 items-center gap-1.5 rounded-full border-[0.5px] border-border bg-card pl-2.5 pr-3 text-[13px] font-medium">
+      <Globe className="h-4 w-4 text-muted-foreground" aria-hidden />
+      <span>{value.toUpperCase()}</span>
+      <select
+        aria-label={i.t('language')}
+        value={value}
+        onChange={(e) => onChange(e.target.value as Locale)}
+        className="absolute inset-0 cursor-pointer opacity-0"
+      >
+        {LOCALES.map((l) => (
+          <option key={l} value={l}>{LOCALE_NAMES[l]}</option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+export function Brand() {
+  return (
+    <span className="flex items-center gap-2">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/logos/wolthers-logo-green.svg" alt="Wolthers & Associates" className="h-5 w-auto dark:hidden" />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/logos/wolthers-logo-off-white.svg" alt="Wolthers & Associates" className="hidden h-5 w-auto dark:block" />
+    </span>
+  )
+}
+
+/** A centred message card: not found, not open yet, errors. */
+export function Notice({ title, body, action }: { title?: string; body: string; action?: React.ReactNode }) {
+  return (
+    <div className="mx-auto mt-10 max-w-md rounded-[20px] border-[0.5px] border-border bg-card p-6 text-center">
+      {title && <h1 className="mb-2 text-[18px] font-semibold">{title}</h1>}
+      <p className="text-[14px] text-muted-foreground">{body}</p>
+      {action && <div className="mt-4">{action}</div>}
+    </div>
+  )
+}

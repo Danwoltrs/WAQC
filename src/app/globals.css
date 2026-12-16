@@ -271,3 +271,68 @@
   .wheel-stick,.wheel-stick-knob{transition:none;}
   .wheel-counter[data-pulse="1"]{animation:none;}
 }
+/* ===================================================================== */
+/* Calibration sessions: chart accents (validated for CVD on both        */
+/* surfaces) and the touch slider used on the guests' phones.            */
+/* ===================================================================== */
+:root {
+  --cal-ref: #4d7a16;  /* Wolthers reference */
+  --cal-you: #257de0;  /* the viewer */
+  --cal-dot: #8f9199;  /* every other cupper */
+  --cal-bar: #556b2f;  /* single-series bars */
+}
+.dark {
+  --cal-ref: #7aa83a;
+  --cal-you: #338ced;
+  --cal-dot: #8a8c93;
+  --cal-bar: #8aa35a;
+}
+.calibration-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  touch-action: pan-y;
+}
+.calibration-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: hsl(var(--muted));
+}
+.calibration-range::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: hsl(var(--muted));
+}
+.calibration-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 28px;
+  height: 28px;
+  margin-top: -11px;
+  border-radius: 50%;
+  background: hsl(var(--foreground));
+  border: 3px solid hsl(var(--card));
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+.calibration-range::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: hsl(var(--foreground));
+  border: 3px solid hsl(var(--card));
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+/* untouched: a hollow thumb, so nobody mistakes the starting point for a score */
+.calibration-range.is-empty::-webkit-slider-thumb {
+  background: hsl(var(--card));
+  border: 2px dashed hsl(var(--muted-foreground));
+}
+.calibration-range.is-empty::-moz-range-thumb {
+  background: hsl(var(--card));
+  border: 2px dashed hsl(var(--muted-foreground));
+}
+.calibration-range:focus-visible {
+  outline: none;
+}
+.calibration-range:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px hsl(var(--ring));
+}

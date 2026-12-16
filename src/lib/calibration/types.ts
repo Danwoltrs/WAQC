@@ -1,0 +1,126 @@
+import type { AttributeWithScale } from '@/types/cupping-templates'
+
+/** The four languages of the guest pages. */
+export const LOCALES = ['en', 'pt', 'zh', 'ja'] as const
+export type Locale = (typeof LOCALES)[number]
+
+export function isLocale(value: unknown): value is Locale {
+  return typeof value === 'string' && (LOCALES as readonly string[]).includes(value)
+}
+
+/**
+ * draft: being set up, guests cannot join yet.
+ * open: guests join and cup.
+ * revealed: results are shown to the table; scores stay editable.
+ * closed: read-only; results stay visible.
+ */
+export const SESSION_STATUSES = ['draft', 'open', 'revealed', 'closed'] as const
+export type SessionStatus = (typeof SESSION_STATUSES)[number]
+
+export const COMPANY_ROLES = ['buyer', 'roaster', 'importer', 'exporter', 'producer', 'other'] as const
+export type CompanyRole = (typeof COMPANY_ROLES)[number]
+
+/** A defect a cupper can mark on one cup. A subset of TaintFaultDefect. */
+export interface CalibrationDefect {
+  name: string
+  max_intensity: number
+  increment: number
+  /** null: always a fault. */
+  taint_range: { min: number; max: number } | null
+}
+
+/** The cupping form, frozen into the session when it is created. */
+export interface CalibrationForm {
+  source: 'builtin' | 'quality_template'
+  source_id: string
+  name: string
+  attributes: AttributeWithScale[]
+  defects: CalibrationDefect[]
+}
+
+export interface CupDefect {
+  /** 1-based cup number. */
+  cup: number
+  defect: string
+  intensity: number
+}
+
+/** One participant's reading of one lot. */
+export interface ScoreInput {
+  attributes: Record<string, number | null>
+  cup_defects: CupDefect[]
+  /** Flavour-wheel paths, each 1-3 strings. */
+  descriptors: string[][]
+  notes: string | null
+}
+
+export interface ScoreRow extends ScoreInput {
+  sample_id: string
+  participant_id: string
+  total: number | null
+  updated_at?: string
+}
+
+export interface SessionCompany {
+  id: string
+  company_id: string | null
+  name: string
+  role: CompanyRole
+  display_order: number
+}
+
+export interface CalibrationSample {
+  id: string
+  position: number
+  name: string
+  origin: string | null
+  region: string | null
+  exporter: string | null
+  reference: string | null
+  variety: string | null
+  process: string | null
+  crop_year: string | null
+  screen: string | null
+  quality: string | null
+  notes: string | null
+  grading: import('./grading').Grading | null
+}
+
+export interface CalibrationSession {
+  id: string
+  code: string
+  title: string
+  session_date: string
+  location: string | null
+  laboratory_id: string | null
+  status: SessionStatus
+  blind: boolean
+  cups_per_sample: number
+  form: CalibrationForm
+  show_grading: boolean
+  default_locale: Locale
+  notes: string | null
+  created_at: string
+  opened_at: string | null
+  revealed_at: string | null
+  closed_at: string | null
+}
+
+export interface Participant {
+  id: string
+  display_name: string
+  company_name: string | null
+  session_company_id: string | null
+  is_host: boolean
+  locale: Locale
+  preference_order: string[]
+  preference_note: string | null
+  joined_at: string
+  last_seen_at: string
+  has_account: boolean
+}
+
+/** Max flavour-wheel picks per lot. The lab's own cap is 5; a calibration table asks for a little more. */
+export const DESCRIPTOR_CAP = 8
+export const NOTES_MAX = 2000
+export const NAME_MAX = 80

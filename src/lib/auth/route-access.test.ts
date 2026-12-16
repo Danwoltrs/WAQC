@@ -78,3 +78,18 @@ describe('safeNextPath', () => {
     expect(safeNextPath(null)).toBe('/')
   })
 })
+
+describe('calibration guest pages', () => {
+  it('are open to every caller; the staff side is not', () => {
+    for (const kind of [null, 'none', 'external', 'staff'] as const) {
+      for (const p of ['/calibrate/k7m2p9xq4r', '/calibrate/me', '/calibrate/verify', '/api/calibrate/k7m2p9xq4r/join', '/api/calibrate/account']) {
+        expect(decideRouteAccess(p, kind)).toEqual({ action: 'allow' })
+      }
+    }
+    expect(isPublicDocument('/calibration')).toBe(false)
+    expect(isPublicDocument('/api/calibration/sessions')).toBe(false)
+    expect(decideRouteAccess('/calibration', 'external')).toEqual({ action: 'redirect', to: '/portal' })
+    expect(decideRouteAccess('/api/calibration/sessions', 'none')).toEqual({ action: 'deny', status: 403 })
+    expect(decideRouteAccess('/calibration', null)).toEqual({ action: 'redirect', to: '/' })
+  })
+})

@@ -22,7 +22,7 @@
 import { memo, type Ref } from 'react'
 import { NODES, VIEW, WHEEL, CX, CY, arcPathD, type WheelNode } from '@/lib/cva/flavor-wheel-data'
 import { PALETTE } from './palette'
-import { LABELS } from './labels'
+import { LABELS, type LabelGeo } from './labels'
 
 export const WEDGE_GAP = 0.0028
 
@@ -33,6 +33,8 @@ export interface WheelSceneProps {
   pickedKeys: ReadonlySet<string>
   onActivate: (node: WheelNode) => void
   svgRef: Ref<SVGSVGElement>
+  /** Translated label set (buildLabels); the English names by default. Must be stable. */
+  labels?: readonly LabelGeo[]
 }
 
 interface Rec { node: WheelNode; key: string; aria: string; d: string; idx: number; dotX: number; dotY: number }
@@ -50,8 +52,8 @@ export const wedgePathD = (key: string): string => D_BY_KEY.get(key) ?? ''
 
 const BY_FAMILY: Array<{ name: string; recs: Rec[] }> = WHEEL.map((f) => ({ name: f.n, recs: RECS.filter((r) => r.node.family === f.n) }))
 
-function Label({ r }: { r: Rec }) {
-  const g = LABELS[r.idx]
+function Label({ r, labels }: { r: Rec; labels: readonly LabelGeo[] }) {
+  const g = labels[r.idx]
   const ring = r.node.ring === 1 ? 1 : r.node.ring === 3 ? 3 : 2
   return (
     <g className="wheel-lw" data-key={r.key} data-ring={ring}>
@@ -71,7 +73,7 @@ function Label({ r }: { r: Rec }) {
   )
 }
 
-export const WheelScene = memo(function WheelScene({ pickedKeys, onActivate, svgRef }: WheelSceneProps) {
+export const WheelScene = memo(function WheelScene({ pickedKeys, onActivate, svgRef, labels = LABELS }: WheelSceneProps) {
   return (
     <svg ref={svgRef} className="wheel-scene" viewBox={`0 0 ${VIEW} ${VIEW}`} aria-label="Flavour wheel">
       <g className="wheel-arcs" pointerEvents="none">
@@ -94,7 +96,7 @@ export const WheelScene = memo(function WheelScene({ pickedKeys, onActivate, svg
         ))}
       </g>
       <g className="wheel-labels" pointerEvents="none" aria-hidden>
-        {RECS.map((r) => <Label key={r.key} r={r} />)}
+        {RECS.map((r) => <Label key={r.key} r={r} labels={labels} />)}
       </g>
     </svg>
   )

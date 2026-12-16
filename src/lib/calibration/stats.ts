@@ -1,0 +1,275 @@
+import { defectKind, totalRange } from './forms'
+import type { CalibrationForm, ScoreRow } from './types'
+
+/**
+ * Everything the results screens draw, worked out from the raw scores.
+ * Pure: the same function feeds the staff presentation and the guests' phones.
+ */
+
+export interface ResultsInput {
+  form: CalibrationForm
+  cups: number
+  samples: { id: string; position: number }[]
+  participants: { id: string; company: string | null; is_host: boolean; preference_order: string[] }[]
+  scores: ScoreRow[]
+}
+
+export interface CupTally {
+  cup: number
+  /** Participants who marked a defect on this cup. */
+  flagged: number
+  defects: { defect: string; count: number; mean_intensity: number; taint: number; fault: number }[]
+}
+
+export interface SampleStats {
+  sample_id: string
+  /** Participants with a total for this lot. */
+  n: number
+  mean: number | null
+  median: number | null
+  sd: number | null
+  min: number | null
+  max: number | null
+  /** Mean of the Wolthers (host) cuppers: the reference. */
+  host_mean: number | null
+  totals: { participant_id: string; total: number }[]
+  attributes: { attribute: string; mean: number | null; sd: number | null; host: number | null; n: number }[]
+  cups: CupTally[]
+  /** Participants who scored this lot at all (any attribute, defect or descriptor). */
+  scored_by: number
+  /** Per defect over all cups: cups marked, participants who marked it, mean intensity. */
+  defects: { defect: string; cups: number; participants: number; mean_intensity: number }[]
+  descriptors: { key: string; path: string[]; count: number }[]
+  families: { family: string; count: number }[]
+  by_company: { company: string; n: number; mean: number | null }[]
+  preference: { points: number; mean_rank: number | null; first_votes: number }
+}
+
+export interface ParticipantStats {
+  participant_id: string
+  /** Lots with a total. */
+  scored: number
+  /** Mean |own total - mean of the others| over the lots: lower is closer to the table. */
+  mean_abs_dev: number | null
+  /** Mean (own total - mean of the others): above 0 scores higher than the table. */
+  bias: number | null
+  /** Mean |own total - Wolthers reference|, when there is a reference and this is not a host. */
+  host_abs_dev: number | null
+  cups_flagged: number
+}
+
+export interface Results {
+  total_range: { min: number; max: number }
+  samples: SampleStats[]
+  participants: ParticipantStats[]
+  /** Lots by preference, most preferred first. */
+  ranking: { sample_id: string; points: number; mean_rank: number | null; first_votes: number }[]
+  voters: number
+  /** Descriptors across every lot. */
+  descriptors: { key: string; path: string[]; count: number }[]
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100
+
+export function mean(xs: number[]): number | null {
+  if (xs.length === 0) return null
+  return r2(xs.reduce((s, x) => s + x, 0) / xs.length)
+}
+
+export function median(xs: number[]): number | null {
+  if (xs.length === 0) return null
+  const s = [...xs].sort((a, b) => a - b)
+  const m = Math.floor(s.length / 2)
+  return r2(s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2)
+}
+
+/** Sample standard deviation; null under two values. */
+export function sd(xs: number[]): number | null {
+  if (xs.length < 2) return null
+  const m = xs.reduce((s, x) => s + x, 0) / xs.length
+  const v = xs.reduce((s, x) => s + (x - m) ** 2, 0) / (xs.length - 1)
+  return r2(Math.sqrt(v))
+}
+
+function countBy<T>(items: T[], key: (t: T) => string): Map<string, number> {
+  const m = new Map<string, number>()
+  for (const it of items) m.set(key(it), (m.get(key(it)) ?? 0) + 1)
+  return m
+}
+
+const hasAnything = (s: ScoreRow) =>
+  Object.values(s.attributes).some((v) => typeof v === 'number') || s.cup_defects.length > 0 || s.descriptors.length > 0 || !!s.notes
+
+/**
+ * Borda points: a voter who ranks lots gives N points to the first, N-1 to the
+ * second, and so on (N = lots on the table); unranked lots get 0.
+ */
+export function preferencePoints(
+  sampleIds: string[],
+  orders: string[][],
+): Map<string, { points: number; ranks: number[]; first_votes: number }> {
+  const n = sampleIds.length
+  const valid = new Set(sampleIds)
+  const out = new Map(sampleIds.map((id) => [id, { points: 0, ranks: [] as number[], first_votes: 0 }]))
+  for (const order of orders) {
+    const seen = new Set<string>()
+    let rank = 0
+    for (const id of order) {
+      if (!valid.has(id) || seen.has(id)) continue
+      seen.add(id)
+      rank += 1
+      const e = out.get(id)!
+      e.points += n - rank + 1
+      e.ranks.push(rank)
+      if (rank === 1) e.first_votes += 1
+    }
+  }
+  return out
+}
+
+export function buildResults(input: ResultsInput): Results {
+  const { form, cups } = input
+  const active = new Set(input.participants.map((p) => p.id))
+  const hosts = new Set(input.participants.filter((p) => p.is_host).map((p) => p.id))
+  const companyOf = new Map(input.participants.map((p) => [p.id, p.company?.trim() || null] as const))
+  const scores = input.scores.filter((s) => active.has(s.participant_id))
+  const bySample = new Map<string, ScoreRow[]>()
+  for (const s of scores) {
+    const list = bySample.get(s.sample_id) ?? []
+    list.push(s)
+    bySample.set(s.sample_id, list)
+  }
+  const defectDef = new Map(form.defects.map((d) => [d.name, d] as const))
+
+  const voterOrders = input.participants.map((p) => p.preference_order).filter((o) => o.length > 0)
+  const prefs = preferencePoints(input.samples.map((s) => s.id), voterOrders)
+
+  const allDescriptors: ScoreRow['descriptors'] = []
+
+  const samples: SampleStats[] = [...input.samples]
+    .sort((a, b) => a.position - b.position)
+    .map((sample) => {
+      const rows = bySample.get(sample.id) ?? []
+      const withTotal = rows.filter((r) => typeof r.total === 'number') as (ScoreRow & { total: number })[]
+      const totals = withTotal.map((r) => r.total)
+      const hostTotals = withTotal.filter((r) => hosts.has(r.participant_id)).map((r) => r.total)
+
+      const attributes = form.attributes.map((a) => {
+        const vals = rows.map((r) => r.attributes[a.attribute]).filter((v): v is number => typeof v === 'number')
+        const hostVals = rows.filter((r) => hosts.has(r.participant_id)).map((r) => r.attributes[a.attribute]).filter((v): v is number => typeof v === 'number')
+        return { attribute: a.attribute, mean: mean(vals), sd: sd(vals), host: mean(hostVals), n: vals.length }
+      })
+
+      const cupTallies: CupTally[] = Array.from({ length: cups }, (_, i) => {
+        const cup = i + 1
+        const marks = rows.flatMap((r) => r.cup_defects.filter((d) => d.cup === cup))
+        const byDefect = new Map<string, number[]>()
+        for (const m of marks) byDefect.set(m.defect, [...(byDefect.get(m.defect) ?? []), m.intensity])
+        return {
+          cup,
+          flagged: marks.length,
+          defects: [...byDefect.entries()]
+            .map(([defect, intensities]) => ({
+              defect,
+              count: intensities.length,
+              mean_intensity: mean(intensities) ?? 0,
+              taint: intensities.filter((x) => defectKind(defectDef.get(defect), x) === 'taint').length,
+              fault: intensities.filter((x) => defectKind(defectDef.get(defect), x) === 'fault').length,
+            }))
+            .sort((a, b) => b.count - a.count || a.defect.localeCompare(b.defect)),
+        }
+      })
+
+      const defectAgg = new Map<string, { cups: number; participants: Set<string>; intensities: number[] }>()
+      for (const r of rows) {
+        for (const d of r.cup_defects) {
+          const e = defectAgg.get(d.defect) ?? { cups: 0, participants: new Set<string>(), intensities: [] }
+          e.cups += 1
+          e.participants.add(r.participant_id)
+          e.intensities.push(d.intensity)
+          defectAgg.set(d.defect, e)
+        }
+      }
+
+      const descriptors = rows.flatMap((r) => r.descriptors)
+      allDescriptors.push(...descriptors)
+
+      const companies = new Map<string, number[]>()
+      for (const r of withTotal) {
+        const c = companyOf.get(r.participant_id)
+        if (!c) continue
+        companies.set(c, [...(companies.get(c) ?? []), r.total])
+      }
+
+      const pref = prefs.get(sample.id)!
+      return {
+        sample_id: sample.id,
+        n: totals.length,
+        mean: mean(totals),
+        median: median(totals),
+        sd: sd(totals),
+        min: totals.length ? Math.min(...totals) : null,
+        max: totals.length ? Math.max(...totals) : null,
+        host_mean: mean(hostTotals),
+        totals: withTotal.map((r) => ({ participant_id: r.participant_id, total: r.total })),
+        attributes,
+        cups: cupTallies,
+        scored_by: rows.filter(hasAnything).length,
+        defects: [...defectAgg.entries()]
+          .map(([defect, e]) => ({ defect, cups: e.cups, participants: e.participants.size, mean_intensity: mean(e.intensities) ?? 0 }))
+          .sort((a, b) => b.cups - a.cups || a.defect.localeCompare(b.defect)),
+        descriptors: tallyDescriptors(descriptors),
+        families: [...countBy(descriptors, (p) => p[0]).entries()].map(([family, count]) => ({ family, count })).sort((a, b) => b.count - a.count),
+        by_company: [...companies.entries()].map(([company, xs]) => ({ company, n: xs.length, mean: mean(xs) })).sort((a, b) => a.company.localeCompare(b.company)),
+        preference: { points: pref.points, mean_rank: mean(pref.ranks), first_votes: pref.first_votes },
+      }
+    })
+
+  const participants: ParticipantStats[] = input.participants.map((p) => {
+    const devs: number[] = []
+    const hostDevs: number[] = []
+    let scored = 0
+    let flagged = 0
+    for (const s of samples) {
+      const own = s.totals.find((t) => t.participant_id === p.id)
+      flagged += (bySample.get(s.sample_id) ?? []).filter((r) => r.participant_id === p.id).reduce((n, r) => n + r.cup_defects.length, 0)
+      if (!own) continue
+      scored += 1
+      const others = s.totals.filter((t) => t.participant_id !== p.id).map((t) => t.total)
+      if (others.length > 0) devs.push(own.total - others.reduce((a, b) => a + b, 0) / others.length)
+      if (!p.is_host && s.host_mean !== null) hostDevs.push(Math.abs(own.total - s.host_mean))
+    }
+    return {
+      participant_id: p.id,
+      scored,
+      mean_abs_dev: mean(devs.map(Math.abs)),
+      bias: mean(devs),
+      host_abs_dev: mean(hostDevs),
+      cups_flagged: flagged,
+    }
+  })
+
+  const ranking = samples
+    .map((s) => ({ sample_id: s.sample_id, ...s.preference }))
+    .sort((a, b) => b.points - a.points || b.first_votes - a.first_votes || (a.mean_rank ?? 99) - (b.mean_rank ?? 99))
+
+  return {
+    total_range: totalRange(form),
+    samples,
+    participants,
+    ranking,
+    voters: voterOrders.length,
+    descriptors: tallyDescriptors(allDescriptors),
+  }
+}
+
+export function tallyDescriptors(paths: string[][]): { key: string; path: string[]; count: number }[] {
+  const m = new Map<string, { path: string[]; count: number }>()
+  for (const p of paths) {
+    const key = p.join('>')
+    const e = m.get(key) ?? { path: p, count: 0 }
+    e.count += 1
+    m.set(key, e)
+  }
+  return [...m.entries()].map(([key, e]) => ({ key, path: e.path, count: e.count })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
+}

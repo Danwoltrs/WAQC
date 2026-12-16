@@ -30,37 +30,48 @@ export function splitLabel(str: string, maxChars: number): string[] {
  */
 export type LabelGeo = { kind: 'radial'; x: number; y: number; deg: number; anchor: 'start' | 'end'; base: number; weight: number; fill: string; lines: string[] }
 
-function labelGeoFor(nd: WheelNode, idx: number): LabelGeo {
+function labelGeoFor(nd: WheelNode, name: string): LabelGeo {
   const mid = (nd.a0 + nd.a1) / 2
   const fill = PALETTE.get(nd.path.join('>'))!.label
   const conf =
-    nd.ring === 1 ? { r: R0 + 8, base: 7, weight: 800, max: 10, text: nd.name.toUpperCase() }
-    : nd.ring === 2 ? { r: R1 + 6, base: 5.6, weight: 700, max: 11, text: nd.name }
-    : nd.ring === 2.5 ? { r: R1 + 6, base: 5.6, weight: 700, max: 22, text: nd.name }
-    : { r: R2 + 4, base: 4.9, weight: 600, max: 22, text: nd.name }
+    nd.ring === 1 ? { r: R0 + 8, base: 7, weight: 800, max: 10, text: name.toUpperCase() }
+    : nd.ring === 2 ? { r: R1 + 6, base: 5.6, weight: 700, max: 11, text: name }
+    : nd.ring === 2.5 ? { r: R1 + 6, base: 5.6, weight: 700, max: 22, text: name }
+    : { r: R2 + 4, base: 4.9, weight: 600, max: 22, text: name }
   let deg = (mid * 180) / Math.PI
   let anchor: 'start' | 'end' = 'start'
   if (deg > 90 && deg < 270) { deg += 180; anchor = 'end' }
   return { kind: 'radial', x: CX + Math.cos(mid) * conf.r, y: CY + Math.sin(mid) * conf.r, deg, anchor, base: conf.base, weight: conf.weight, fill, lines: splitLabel(conf.text, conf.max) }
 }
 
-export const LABELS: readonly LabelGeo[] = NODES.map(labelGeoFor)
+export const LABELS: readonly LabelGeo[] = NODES.map((nd) => labelGeoFor(nd, nd.name))
+
+/**
+ * The same geometry with every name passed through `translate` (the guest
+ * calibration pages show the wheel in the cupper's language). Build it once
+ * per language and keep it: the wheel treats it as static scene data.
+ */
+export function buildLabels(translate: (name: string) => string): readonly LabelGeo[] {
+  return NODES.map((nd) => labelGeoFor(nd, translate(nd.name) || nd.name))
+}
 
 /* ---------- measurement, once ---------- */
 
 /** Width in px of each label line at 10 px, keyed by the line text. Filled by measureLabels. */
 export const LABEL_WIDTHS = new Map<string, number>()
 
-export const estimateWidth = (text: string): number => text.length * 5.5   // 0.55 em at 10 px
+/** 0.55 em per Latin character at 10 px; a full em for CJK and other wide characters. */
+export const estimateWidth = (text: string): number =>
+  [...text].reduce((w, ch) => w + (/[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/.test(ch) ? 10 : 5.5), 0)
 
 /** Measure every label line once with a 2D canvas; a jsdom/no-canvas environment leaves the map empty. */
-export function measureLabels(font = '600 10px Inter, system-ui, sans-serif'): Map<string, number> {
-  if (LABEL_WIDTHS.size) return LABEL_WIDTHS
+export function measureLabels(font = '600 10px Inter, system-ui, sans-serif', labels: readonly LabelGeo[] = LABELS): Map<string, number> {
+  if (labels.every((l) => l.lines.every((t) => LABEL_WIDTHS.has(t)))) return LABEL_WIDTHS
   try {
     const ctx = document.createElement('canvas').getContext('2d')
     if (!ctx) return LABEL_WIDTHS
     ctx.font = font
-    for (const l of LABELS) for (const t of l.lines) if (!LABEL_WIDTHS.has(t)) LABEL_WIDTHS.set(t, ctx.measureText(t).width)
+    for (const l of labels) for (const t of l.lines) if (!LABEL_WIDTHS.has(t)) LABEL_WIDTHS.set(t, ctx.measureText(t).width)
   } catch { /* measurement is an optimisation, never a failure */ }
   return LABEL_WIDTHS
 }
@@ -90,9 +101,9 @@ export function ringFontSizes(vp: Viewport, scale: number): { r1: number; r2: nu
 }
 
 /** Does the label fit its wedge at this camera? Its widest line must fit the ring's depth. */
-export function labelFits(node: WheelNode, vp: Viewport, scale: number): boolean {
+export function labelFits(node: WheelNode, vp: Viewport, scale: number, labels: readonly LabelGeo[] = LABELS): boolean {
   const k = pxPerUnit(vp) * scale
-  const geo = LABELS[NODES.indexOf(node)]
+  const geo = labels[NODES.indexOf(node)]
   const px = labelPx(geo.base, k, scale)
   const widest = Math.max(...geo.lines.map(widthAt10)) * (px / 10)
   return widest <= (node.r1 - node.r0) * k - 10
@@ -104,11 +115,11 @@ export function labelFits(node: WheelNode, vp: Viewport, scale: number): boolean
  * still costs layout and paint. Framing a family no longer hides the other
  * families' labels (Daniel 2026-09-03), so zooming only ever ADDS labels.
  */
-export function visibleLabelKeys(vp: Viewport, scale: number): Set<string> {
+export function visibleLabelKeys(vp: Viewport, scale: number, labels: readonly LabelGeo[] = LABELS): Set<string> {
   const out = new Set<string>()
   for (const n of NODES) {
     if (arcLengthPx(n, vp, scale) < MIN_ARC_PX) continue
-    if (!labelFits(n, vp, scale)) continue
+    if (!labelFits(n, vp, scale, labels)) continue
     out.add(n.path.join('>'))
   }
   return out

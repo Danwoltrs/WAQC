@@ -1,0 +1,590 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { BarChart3, Check, ChevronLeft, ChevronRight, ListOrdered, Coffee, UserRound } from 'lucide-react'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { computeTotal, isComplete } from '@/lib/calibration/forms'
+import { LOCALE_TAGS, type Locale } from '@/lib/calibration/i18n'
+import type { Results } from '@/lib/calibration/stats'
+import type { CalibrationForm, CompanyRole, Participant, ScoreInput, ScoreRow, SessionStatus } from '@/lib/calibration/types'
+import { cn } from '@/lib/utils'
+import { CalibrationI18nProvider, makeI18n, useI18n } from '../i18n-context'
+import { ResultsView } from '../results/results-view'
+import { AccountPanel } from './account-panel'
+import { ApiError, api, clearToken, getToken, initialLocale, savedLocale, saveLocale, setToken } from './client'
+import { RankingPanel, sampleTitle } from './ranking-panel'
+import { SamplePanel, type GuestSample } from './sample-panel'
+import { Brand, LanguageSelect, Notice } from './shell'
+
+export interface GuestSessionView {
+  code: string
+  title: string
+  session_date: string
+  location: string | null
+  status: SessionStatus
+  blind: boolean
+  cups_per_sample: number
+  default_locale: Locale
+  form: CalibrationForm
+  companies: { id: string; name: string; role: CompanyRole }[]
+}
+
+interface GuestData {
+  session: GuestSessionView
+  samples: GuestSample[]
+  me: Participant | null
+  my_scores: ScoreRow[]
+  account: { email: string } | null
+}
+
+interface GuestResults {
+  results: Results
+  samples: GuestSample[]
+  participants: { id: string; company: string | null; is_host: boolean; is_me: boolean }[]
+  me_id: string | null
+}
+
+type Tab = 'samples' | 'ranking' | 'results'
+type SaveState = 'saving' | 'saved' | 'error'
+
+const POLL_MS = 15_000
+const SAVE_DELAY_MS = 600
+const RETRY_MS = 4_000
+
+const emptyScore = (form: CalibrationForm): ScoreInput => ({
+  attributes: Object.fromEntries(form.attributes.map((a) => [a.attribute, null])),
+  cup_defects: [],
+  descriptors: [],
+  notes: null,
+})
+
+const toInput = (r: ScoreRow): ScoreInput => ({ attributes: r.attributes, cup_defects: r.cup_defects, descriptors: r.descriptors, notes: r.notes })
+
+const acceptsScores = (s: SessionStatus) => s === 'open' || s === 'revealed'
+const revealed = (s: SessionStatus) => s === 'revealed' || s === 'closed'
+
+export function GuestApp({ code, initialPosition }: { code: string; initialPosition: number | null }) {
+  const [locale, setLocale] = useState<Locale>('en')
+  const localeChosen = useRef(false)
+  const i = useMemo(() => makeI18n(locale), [locale])
+
+  const [data, setData] = useState<GuestData | null>(null)
+  const [notFound, setNotFound] = useState(false)
+  const [loadError, setLoadError] = useState(false)
+  const tokenRef = useRef<string | null>(null)
+
+  const [tab, setTab] = useState<Tab>('samples')
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [drafts, setDrafts] = useState<Record<string, ScoreInput>>({})
+  const [saveState, setSaveState] = useState<Record<string, SaveState>>({})
+  const pending = useRef<Record<string, ScoreInput>>({})
+  const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
+  const seq = useRef<Record<string, number>>({})
+
+  const [order, setOrder] = useState<string[]>([])
+  const [note, setNote] = useState('')
+  const rankingSeeded = useRef(false)
+  const rankTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const [results, setResults] = useState<GuestResults | null>(null)
+  const [accountOpen, setAccountOpen] = useState(false)
+  const [seenRevealed, setSeenRevealed] = useState(true)
+
+  // ---- language ----
+  useEffect(() => {
+    const s = savedLocale()
+    if (s) {
+      setLocale(s)
+      localeChosen.current = true
+    } else {
+      setLocale(initialLocale())
+    }
+  }, [])
+  useEffect(() => {
+    document.documentElement.lang = LOCALE_TAGS[locale]
+  }, [locale])
+
+  const changeLocale = (l: Locale) => {
+    setLocale(l)
+    saveLocale(l)
+    localeChosen.current = true
+    if (data?.me) api(`/api/calibrate/${code}/me`, { method: 'PATCH', token: tokenRef.current, body: JSON.stringify({ locale: l }) }).catch(() => null)
+  }
+
+  // ---- loading & polling ----
+  const load = useCallback(async () => {
+    try {
+      const d = await api<GuestData>(`/api/calibrate/${code}`, { token: tokenRef.current })
+      if (!d.me && tokenRef.current) {
+        // the seat was removed by the host
+        clearToken(code)
+        tokenRef.current = null
+      }
+      if (!localeChosen.current) {
+        localeChosen.current = true
+        setLocale(d.me?.locale ?? initialLocale(d.session.default_locale))
+      }
+      setData((prev) => {
+        if (prev && !revealed(prev.session.status) && revealed(d.session.status)) setSeenRevealed(false)
+        return d
+      })
+      setDrafts((cur) => {
+        let next = cur
+        for (const s of d.samples) {
+          if (cur[s.id]) continue
+          const row = d.my_scores.find((r) => r.sample_id === s.id)
+          if (row) next = { ...next, [s.id]: toInput(row) }
+        }
+        return next
+      })
+      if (d.me && !rankingSeeded.current) {
+        rankingSeeded.current = true
+        setOrder(d.me.preference_order)
+        setNote(d.me.preference_note ?? '')
+      }
+      setLoadError(false)
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) setNotFound(true)
+      else setLoadError((had) => had || !data)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code])
+
+  useEffect(() => {
+    tokenRef.current = getToken(code)
+    load()
+    const id = setInterval(() => {
+      if (document.visibilityState === 'visible') load()
+    }, POLL_MS)
+    const onVis = () => {
+      if (document.visibilityState === 'visible') load()
+      else flushAll(true)
+    }
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      clearInterval(id)
+      document.removeEventListener('visibilitychange', onVis)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code, load])
+
+  // ---- active sample ----
+  const samples = useMemo(() => data?.samples ?? [], [data])
+  useEffect(() => {
+    if (!samples.length) return
+    if (activeId && samples.some((s) => s.id === activeId)) return
+    const fromQr = initialPosition ? samples.find((s) => s.position === initialPosition) : undefined
+    setActiveId((fromQr ?? samples[0]).id)
+  }, [samples, activeId, initialPosition])
+
+  const active = samples.find((s) => s.id === activeId) ?? null
+  useEffect(() => {
+    if (!active) return
+    const url = new URL(window.location.href)
+    if (url.searchParams.get('s') !== String(active.position)) {
+      url.searchParams.set('s', String(active.position))
+      window.history.replaceState(null, '', url.toString())
+    }
+    document.getElementById(`cal-tab-${active.id}`)?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' })
+  }, [active])
+
+  // ---- saving scores ----
+  const flush = useCallback(
+    async (sampleId: string, keepalive = false) => {
+      const body = pending.current[sampleId]
+      if (!body) return
+      clearTimeout(timers.current[sampleId])
+      delete timers.current[sampleId]
+      const n = (seq.current[sampleId] ?? 0) + 1
+      seq.current[sampleId] = n
+      setSaveState((s) => ({ ...s, [sampleId]: 'saving' }))
+      try {
+        await api(`/api/calibrate/${code}/scores/${sampleId}`, { method: 'PUT', token: tokenRef.current, body: JSON.stringify(body), keepalive })
+        if (seq.current[sampleId] === n && pending.current[sampleId] === body) {
+          delete pending.current[sampleId]
+          setSaveState((s) => ({ ...s, [sampleId]: 'saved' }))
+        }
+      } catch (e) {
+        if (seq.current[sampleId] !== n) return
+        if (e instanceof ApiError && (e.status === 401 || e.status === 409 || e.status === 404)) {
+          delete pending.current[sampleId]
+          setSaveState((s) => ({ ...s, [sampleId]: 'error' }))
+          load()
+          return
+        }
+        setSaveState((s) => ({ ...s, [sampleId]: 'error' }))
+        timers.current[sampleId] = setTimeout(() => flush(sampleId), RETRY_MS)
+      }
+    },
+    [code, load],
+  )
+
+  const flushAll = (keepalive = false) => {
+    for (const id of Object.keys(pending.current)) flush(id, keepalive)
+  }
+
+  const changeScore = (sampleId: string, next: ScoreInput) => {
+    setDrafts((d) => ({ ...d, [sampleId]: next }))
+    pending.current[sampleId] = next
+    setSaveState((s) => ({ ...s, [sampleId]: 'saving' }))
+    clearTimeout(timers.current[sampleId])
+    timers.current[sampleId] = setTimeout(() => flush(sampleId), SAVE_DELAY_MS)
+  }
+
+  useEffect(() => {
+    const before = (e: BeforeUnloadEvent) => {
+      if (Object.keys(pending.current).length) {
+        flushAll(true)
+        e.preventDefault()
+      }
+    }
+    window.addEventListener('beforeunload', before)
+    return () => window.removeEventListener('beforeunload', before)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // ---- ranking ----
+  const saveRanking = (nextOrder: string[], nextNote: string) => {
+    if (rankTimer.current) clearTimeout(rankTimer.current)
+    rankTimer.current = setTimeout(() => {
+      api(`/api/calibrate/${code}/me`, {
+        method: 'PATCH',
+        token: tokenRef.current,
+        body: JSON.stringify({ preference_order: nextOrder, preference_note: nextNote }),
+      }).catch(() => null)
+    }, SAVE_DELAY_MS)
+  }
+
+  // ---- results ----
+  const status = data?.session.status
+  const showResults = !!status && revealed(status)
+  const loadResults = useCallback(async () => {
+    try {
+      setResults(await api<GuestResults>(`/api/calibrate/${code}/results`, { token: tokenRef.current }))
+    } catch {
+      /* keeps the last good results */
+    }
+  }, [code])
+  useEffect(() => {
+    if (tab === 'results' && showResults) {
+      loadResults()
+      setSeenRevealed(true)
+      const id = setInterval(() => document.visibilityState === 'visible' && loadResults(), POLL_MS)
+      return () => clearInterval(id)
+    }
+  }, [tab, showResults, loadResults])
+
+  // ---- join ----
+  const join = async (body: { display_name: string; session_company_id?: string; company_name?: string }) => {
+    const res = await api<{ token: string; me: Participant }>(`/api/calibrate/${code}/join`, {
+      method: 'POST',
+      body: JSON.stringify({ ...body, locale }),
+    })
+    setToken(code, res.token)
+    tokenRef.current = res.token
+    await load()
+  }
+
+  // ---- render ----
+  const form = data?.session.form
+  const me = data?.me ?? null
+  const readOnly = !me || !status || !acceptsScores(status)
+  const done = form ? samples.filter((s) => drafts[s.id] && isComplete(form, drafts[s.id].attributes)).length : 0
+
+  let body: React.ReactNode
+  if (notFound) body = <Notice body={i.t('session_not_found')} />
+  else if (!data) {
+    body = loadError ? (
+      <Notice body={i.t('error_generic')} action={<button type="button" onClick={() => load()} className="h-11 rounded-full bg-foreground px-5 text-[14px] font-medium text-background">{i.t('try_again')}</button>} />
+    ) : (
+      <p className="mt-16 text-center text-[14px] text-muted-foreground">{i.t('loading')}</p>
+    )
+  } else if (status === 'draft') body = <Notice title={data.session.title} body={i.t('session_draft')} />
+  else if (!me && status && acceptsScores(status)) body = <JoinForm session={data.session} onJoin={join} />
+  else if (!me) {
+    // closed, never joined on this phone: the results are still public
+    body = (
+      <div className="space-y-3">
+        <Notice body={i.t('session_closed')} />
+        <ResultsTab results={results} form={data.session.form} cups={data.session.cups_per_sample} myScores={[]} onLoad={loadResults} />
+      </div>
+    )
+  } else if (tab === 'ranking') {
+    body = (
+      <div className="space-y-4">
+        <RankingPanel
+          samples={samples}
+          order={order}
+          note={note}
+          readOnly={readOnly}
+          onChange={(o) => {
+            setOrder(o)
+            saveRanking(o, note)
+          }}
+          onNote={(n) => {
+            setNote(n)
+            saveRanking(order, n)
+          }}
+        />
+        <section className="rounded-[20px] border-[0.5px] border-border bg-card p-4">
+          <AccountPanel account={data.account} code={code} onSignedOut={() => load()} />
+        </section>
+      </div>
+    )
+  } else if (tab === 'results' && showResults) {
+    const myScores: ScoreRow[] = samples
+      .filter((s) => drafts[s.id])
+      .map((s) => ({ ...drafts[s.id], sample_id: s.id, participant_id: me.id, total: computeTotal(data.session.form, drafts[s.id].attributes) }))
+    body = (
+      <div className="space-y-3">
+        <ResultsTab results={results} form={data.session.form} cups={data.session.cups_per_sample} myScores={myScores} onLoad={loadResults} />
+        {!data.account && (
+          <section className="rounded-[20px] border-[0.5px] border-border bg-card p-4">
+            <AccountPanel account={null} code={code} />
+          </section>
+        )}
+      </div>
+    )
+  } else if (active && form) {
+    const idx = samples.indexOf(active)
+    const prev = samples[idx - 1]
+    const next = samples[idx + 1]
+    const st = saveState[active.id]
+    body = (
+      <div className="space-y-3">
+        <div className="flex items-end justify-between gap-3 px-1">
+          <div className="min-w-0">
+            <p className="text-[12px] font-medium uppercase tracking-wide text-muted-foreground">
+              {i.t('sample_n', { n: active.position })}
+              {active.hidden && ` · ${i.t('blind_sample')}`}
+            </p>
+            <h2 className="truncate text-[22px] font-semibold leading-tight">{sampleTitle(active, i.t)}</h2>
+          </div>
+          <span className={cn('shrink-0 text-[12px]', st === 'error' ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground')} aria-live="polite">
+            {readOnly ? i.t('read_only') : st === 'saving' ? i.t('saving') : st === 'error' ? i.t('save_failed') : st === 'saved' ? i.t('saved') : ''}
+          </span>
+        </div>
+        <SamplePanel
+          key={active.id}
+          sample={active}
+          form={form}
+          cups={data.session.cups_per_sample}
+          value={drafts[active.id] ?? emptyScore(form)}
+          onChange={(v) => changeScore(active.id, v)}
+          readOnly={readOnly}
+        />
+        <div className="flex gap-2 pt-1">
+          {prev ? (
+            <button type="button" onClick={() => { setActiveId(prev.id); window.scrollTo({ top: 0 }) }} className="flex h-12 min-w-0 flex-1 items-center gap-1.5 rounded-full border-[0.5px] border-border bg-card px-4 text-[14px] font-medium">
+              <ChevronLeft className="h-4 w-4 shrink-0" />
+              <span className="truncate">{sampleTitle(prev, i.t)}</span>
+            </button>
+          ) : <span className="flex-1" />}
+          {next ? (
+            <button type="button" onClick={() => { setActiveId(next.id); window.scrollTo({ top: 0 }) }} className="flex h-12 min-w-0 flex-1 items-center justify-end gap-1.5 rounded-full bg-foreground px-4 text-[14px] font-medium text-background">
+              <span className="truncate">{sampleTitle(next, i.t)}</span>
+              <ChevronRight className="h-4 w-4 shrink-0" />
+            </button>
+          ) : (
+            <button type="button" onClick={() => { setTab('ranking'); window.scrollTo({ top: 0 }) }} className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-full bg-foreground px-4 text-[14px] font-medium text-background">
+              <ListOrdered className="h-4 w-4" />
+              {i.t('ranking_title')}
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  } else {
+    body = <Notice body={i.t('no_scores')} />
+  }
+
+  const inSession = !!data && !!me && status !== 'draft'
+
+  return (
+    <CalibrationI18nProvider locale={locale}>
+      <div className="min-h-dvh bg-background text-foreground">
+        <header className="sticky top-0 z-20 border-b-[0.5px] border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+          <div className="mx-auto flex max-w-[760px] items-center gap-2 px-4 pt-[max(10px,env(safe-area-inset-top))] pb-2">
+            <div className="min-w-0 flex-1">
+              <Brand />
+              {data && (
+                <p className="mt-1 flex min-w-0 items-baseline gap-1.5 text-[13px]">
+                  <span className="truncate font-medium">{data.session.title}</span>
+                  {inSession && form && (
+                    <span className="shrink-0 tabular-nums text-muted-foreground">
+                      <span aria-hidden>{done}/{samples.length}</span>
+                      <span className="sr-only">{i.t('progress', { done, total: samples.length })}</span>
+                    </span>
+                  )}
+                </p>
+              )}
+            </div>
+            <LanguageSelect value={locale} onChange={changeLocale} />
+            {inSession && (
+              <button type="button" onClick={() => setAccountOpen(true)} aria-label={i.t('account_title')} className="relative grid h-9 w-9 shrink-0 place-items-center rounded-full border-[0.5px] border-border bg-card">
+                <UserRound className="h-4 w-4" />
+                {data?.account && <span className="absolute right-0 top-0 h-2.5 w-2.5 rounded-full bg-[var(--cal-ref)] ring-2 ring-background" />}
+              </button>
+            )}
+          </div>
+          {inSession && tab === 'samples' && samples.length > 0 && form && (
+            <nav className="sample-tabs-scroll mx-auto max-w-[760px] overflow-x-auto px-4 pb-2" aria-label={i.t('tab_samples')}>
+              <div className="flex gap-1.5">
+                {samples.map((s) => {
+                  const complete = !!drafts[s.id] && isComplete(form, drafts[s.id].attributes)
+                  const on = s.id === activeId
+                  return (
+                    <button
+                      key={s.id}
+                      id={`cal-tab-${s.id}`}
+                      type="button"
+                      onClick={() => setActiveId(s.id)}
+                      aria-current={on ? 'true' : undefined}
+                      className={cn(
+                        'flex h-9 max-w-[180px] shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium',
+                        on ? 'bg-foreground text-background' : 'bg-muted text-foreground',
+                      )}
+                    >
+                      <span className="tabular-nums">{s.position}</span>
+                      {!s.hidden && s.name && <span className="truncate font-normal opacity-80">{s.name}</span>}
+                      {complete && <Check className={cn('h-3.5 w-3.5 shrink-0', on ? 'text-background' : 'text-[var(--cal-ref)]')} aria-label={i.t('saved')} />}
+                    </button>
+                  )
+                })}
+              </div>
+            </nav>
+          )}
+        </header>
+
+        {status === 'closed' && me && (
+          <div className="mx-auto max-w-[760px] px-4 pt-3">
+            <p className="rounded-[12px] bg-muted px-3 py-2 text-[13px] text-muted-foreground">{i.t('session_closed')}</p>
+          </div>
+        )}
+
+        <main className={cn('mx-auto max-w-[760px] px-4 pt-4', inSession ? 'pb-[calc(88px+env(safe-area-inset-bottom))]' : 'pb-10')}>{body}</main>
+
+        {inSession && (
+          <nav className="fixed inset-x-0 bottom-0 z-20 border-t-[0.5px] border-border bg-background pb-[env(safe-area-inset-bottom)]">
+            <div className="mx-auto grid max-w-[760px]" style={{ gridTemplateColumns: `repeat(${showResults ? 3 : 2}, minmax(0, 1fr))` }}>
+              <TabButton on={tab === 'samples'} onClick={() => setTab('samples')} icon={<Coffee className="h-5 w-5" />} label={i.t('tab_samples')} />
+              <TabButton on={tab === 'ranking'} onClick={() => setTab('ranking')} icon={<ListOrdered className="h-5 w-5" />} label={i.t('tab_ranking')} />
+              {showResults && <TabButton on={tab === 'results'} onClick={() => setTab('results')} icon={<BarChart3 className="h-5 w-5" />} label={i.t('tab_results')} dot={!seenRevealed} />}
+            </div>
+          </nav>
+        )}
+
+        <Dialog open={accountOpen} onOpenChange={setAccountOpen}>
+          <DialogContent className="bottom-0 top-auto w-full max-w-none translate-y-0 rounded-b-none rounded-t-[20px] p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:bottom-auto sm:top-[50%] sm:w-[95vw] sm:max-w-md sm:translate-y-[-50%] sm:rounded-[20px]">
+            <DialogTitle className="text-[16px] font-semibold">{me?.display_name ?? i.t('account_title')}</DialogTitle>
+            <DialogDescription className="text-[13px] text-muted-foreground">{me?.company_name ?? ''}</DialogDescription>
+            <AccountPanel account={data?.account ?? null} code={code} onSignedOut={() => { setAccountOpen(false); load() }} />
+          </DialogContent>
+        </Dialog>
+      </div>
+    </CalibrationI18nProvider>
+  )
+}
+
+function TabButton({ on, onClick, icon, label, dot }: { on: boolean; onClick: () => void; icon: React.ReactNode; label: string; dot?: boolean }) {
+  return (
+    <button type="button" onClick={onClick} aria-current={on ? 'page' : undefined} className={cn('relative flex h-[60px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium', on ? 'text-foreground' : 'text-muted-foreground')}>
+      {icon}
+      <span>{label}</span>
+      {dot && <span className="absolute right-[calc(50%-18px)] top-2.5 h-2 w-2 rounded-full bg-[var(--cal-you)]" />}
+    </button>
+  )
+}
+
+function ResultsTab({ results, form, cups, myScores, onLoad }: { results: GuestResults | null; form: CalibrationForm; cups: number; myScores: ScoreRow[]; onLoad: () => void }) {
+  const i = useI18n()
+  useEffect(() => {
+    if (!results) onLoad()
+  }, [results, onLoad])
+  if (!results) return <p className="mt-10 text-center text-[14px] text-muted-foreground">{i.t('loading')}</p>
+  return (
+    <ResultsView
+      mode="guest"
+      results={results.results}
+      form={form}
+      cups={cups}
+      samples={results.samples.map((s) => ({ id: s.id, position: s.position, name: s.name, hidden: s.hidden }))}
+      people={results.participants.map((p) => ({ id: p.id, name: null, company: p.company, is_host: p.is_host, is_me: p.is_me }))}
+      myScores={myScores}
+    />
+  )
+}
+
+/** Join: a name, the company, and in. */
+function JoinForm({ session, onJoin }: { session: GuestSessionView; onJoin: (b: { display_name: string; session_company_id?: string; company_name?: string }) => Promise<void> }) {
+  const i = useI18n()
+  const [name, setName] = useState('')
+  const [companyId, setCompanyId] = useState('')
+  const [companyName, setCompanyName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const hasCompanies = session.companies.length > 0
+  const other = !hasCompanies || companyId === 'other'
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!name.trim()) {
+      setError(i.t('name_required'))
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      await onJoin({
+        display_name: name.trim(),
+        session_company_id: !other && companyId ? companyId : undefined,
+        company_name: other ? companyName.trim() || undefined : undefined,
+      })
+    } catch (err) {
+      setError(err instanceof ApiError && err.code === 'name_required' ? i.t('name_required') : err instanceof ApiError && err.code === 'not_open' ? i.t('session_draft') : i.t('error_generic'))
+      setBusy(false)
+    }
+  }
+
+  const field = 'h-12 w-full rounded-[12px] border-[0.5px] border-border bg-background px-3.5 text-[16px] outline-none focus:ring-2 focus:ring-[var(--cal-you)]/40'
+
+  return (
+    <form onSubmit={submit} className="mx-auto mt-4 max-w-md space-y-4 rounded-[20px] border-[0.5px] border-border bg-card p-5" noValidate>
+      <div>
+        <p className="text-[12px] font-medium uppercase tracking-wide text-muted-foreground">{i.t('calibration')}</p>
+        <h1 className="text-[22px] font-semibold leading-tight">{session.title}</h1>
+        <p className="mt-0.5 text-[13px] text-muted-foreground">
+          {new Date(`${session.session_date}T12:00:00`).toLocaleDateString(LOCALE_TAGS[i.locale], { day: 'numeric', month: 'long', year: 'numeric' })}
+          {session.location && ` · ${session.location}`}
+        </p>
+      </div>
+      <p className="text-[14px]">{i.t('join_intro')}</p>
+      <label className="block space-y-1.5">
+        <span className="text-[13px] font-medium">{i.t('your_name')}</span>
+        <input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className={field} />
+      </label>
+      {hasCompanies && (
+        <label className="block space-y-1.5">
+          <span className="text-[13px] font-medium">{i.t('company')}</span>
+          <select value={companyId} onChange={(e) => setCompanyId(e.target.value)} className={cn(field, 'appearance-none')}>
+            <option value="">{i.t('select_company')}</option>
+            {session.companies.map((c) => (
+              <option key={c.id} value={c.id}>{c.name} ({i.role(c.role)})</option>
+            ))}
+            <option value="other">{i.t('other_company')}</option>
+          </select>
+        </label>
+      )}
+      {other && (
+        <label className="block space-y-1.5">
+          <span className="text-[13px] font-medium">{hasCompanies ? i.t('company_name') : i.t('company')}</span>
+          <input autoComplete="organization" value={companyName} onChange={(e) => setCompanyName(e.target.value)} maxLength={120} className={field} />
+        </label>
+      )}
+      {error && <p className="text-[13px] text-red-600 dark:text-red-400" role="alert">{error}</p>}
+      <button type="submit" disabled={busy} className="h-12 w-full rounded-full bg-foreground text-[15px] font-medium text-background disabled:opacity-60">
+        {busy ? i.t('joining') : i.t('join')}
+      </button>
+    </form>
+  )
+}

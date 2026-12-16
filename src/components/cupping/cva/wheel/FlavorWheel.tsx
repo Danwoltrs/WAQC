@@ -66,7 +66,7 @@ import {
 } from './camera'
 import { regionAtScene, nodeAtScene } from './hit-test'
 import { planDwell, dwellKeepsCounting, dwellRearmed, type DwellPlan } from './dwell'
-import { measureLabels, visibleLabelKeys, ringFontSizes } from './labels'
+import { LABELS, measureLabels, visibleLabelKeys, ringFontSizes, type LabelGeo } from './labels'
 import { PALETTE } from './palette'
 import { GestureMachine, type GestureAction } from './gestures'
 import { WheelScene, wedgeDomId, wedgePathD } from './WheelScene'
@@ -115,6 +115,8 @@ export interface FlavorWheelProps {
   onFrameChange?: (frame: { family: string | null; zoomed: boolean }) => void
   /** Bumped by the host's own back button: each bump zooms out once. */
   zoomOutRequests?: number
+  /** Translated label set (buildLabels in ./labels); English by default. Keep it stable per language. */
+  labels?: readonly LabelGeo[]
 }
 
 function useMedia(query: string): boolean {
@@ -135,7 +137,10 @@ const raf = (cb: FrameRequestCallback): number =>
   typeof requestAnimationFrame === 'function' ? requestAnimationFrame(cb) : (setTimeout(() => cb(performance.now()), 16) as unknown as number)
 const caf = (id: number) => { if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id); else clearTimeout(id) }
 
-export const FlavorWheel = memo(function FlavorWheel({ picks, onToggle, active = true, onSwipeClose, insetBottom = 0, refusals = 0, chrome = 'overlay', onFrameChange, zoomOutRequests = 0 }: FlavorWheelProps) {
+export const FlavorWheel = memo(function FlavorWheel({ picks, onToggle, active = true, onSwipeClose, insetBottom = 0, refusals = 0, chrome = 'overlay', onFrameChange, zoomOutRequests = 0, labels = LABELS }: FlavorWheelProps) {
+  // Read through a ref by the settle pass, so a language never re-creates the frame callbacks.
+  const labelsRef = useRef(labels)
+  labelsRef.current = labels
   const rootRef = useRef<HTMLDivElement>(null)
   const cameraRef = useRef<HTMLDivElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
@@ -244,7 +249,7 @@ export const FlavorWheel = memo(function FlavorWheel({ picks, onToggle, active =
       svg.style.setProperty('--wheel-fs-2', `${fs.r2}px`)
       svg.style.setProperty('--wheel-fs-3', `${fs.r3}px`)
     }
-    const visible = visibleLabelKeys(v, c.scale)
+    const visible = visibleLabelKeys(v, c.scale, labelsRef.current)
     for (const [key, e] of els.current) e.label.style.display = visible.has(key) ? '' : 'none'
   }, [])
 
@@ -576,7 +581,7 @@ export const FlavorWheel = memo(function FlavorWheel({ picks, onToggle, active =
       svg.querySelectorAll<SVGGElement>('.wheel-lw[data-key]').forEach((l) => { const e = map.get(l.dataset.key!); if (e) e.label = l })
       els.current = map
     }
-    const done = () => { measureLabels(); measure() }
+    const done = () => { measureLabels(undefined, labelsRef.current); measure() }
     if (typeof document !== 'undefined' && (document as any).fonts?.ready) (document as any).fonts.ready.then(done, done)
     else done()
     const root = rootRef.current
@@ -585,6 +590,14 @@ export const FlavorWheel = memo(function FlavorWheel({ picks, onToggle, active =
     ro.observe(root)
     return () => ro.disconnect()
   }, [measure])
+
+  // A new language: measure its label lines and re-run the label pass where the camera is.
+  const firstLabels = useRef(labels)
+  useEffect(() => {
+    if (labels === firstLabels.current) return
+    measureLabels(undefined, labels)
+    applyLabels(cam.current.current)
+  }, [labels, applyLabels])
 
   // A focus change is the moment a fly starts, so re-run the label pass against the fly
   // TARGET: the labels that the new scale reveals appear as the camera sets off rather than
@@ -857,6 +870,7 @@ export const FlavorWheel = memo(function FlavorWheel({ picks, onToggle, active =
           svgRef={svgRef}
           pickedKeys={pickedKeys}
           onActivate={activate}
+          labels={labels}
         />
         <svg className="wheel-hover" viewBox={`0 0 ${VIEW} ${VIEW}`} aria-hidden>
           <path ref={focusPathRef} className="wheel-focus-path" d="" data-key="" />

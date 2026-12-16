@@ -1,0 +1,228 @@
+import { describe, expect, it } from 'vitest'
+import { NODES } from '@/lib/cva/flavor-wheel-data'
+import {
+  builtinForm,
+  builtinForms,
+  computeTotal,
+  defectKind,
+  formFromQualityTemplate,
+  intensityChoices,
+  parseForm,
+  sanitizeScore,
+  totalRange,
+} from './forms'
+import { buildResults, mean, median, preferencePoints, sd } from './stats'
+import { emptyGrading, isGraded, sanitizeGrading, screenAtOrAbove } from './grading'
+import { bearerToken, hashToken, newSessionCode, newToken, normalizeCode } from './tokens'
+import { FORM_TERMS, WHEEL_TERMS } from './i18n/terms'
+import { UI } from './i18n/ui'
+import { defectTerm, detectLocale, formTerm, t, wheelTerm } from './i18n'
+import type { CalibrationForm, ScoreRow } from './types'
+
+const sca = builtinForm('sca-standard')!
+
+describe('forms', () => {
+  it('offers every built-in form with a defect list', () => {
+    const forms = builtinForms()
+    expect(forms.length).toBeGreaterThan(3)
+    for (const f of forms) {
+      expect(f.attributes.length).toBeGreaterThan(0)
+      expect(f.defects.length).toBeGreaterThan(0)
+    }
+    expect(builtinForm('brazil-traditional')!.defects.some((d) => d.name === 'Phenol (rio)')).toBe(true)
+    expect(sca.defects.some((d) => d.name === 'Phenolic')).toBe(true)
+  })
+
+  it('reads a quality template the way the cupping page does, custom first', () => {
+    const form = formFromQualityTemplate({
+      id: 'q1',
+      name: 'Dunkin spec',
+      parameters: { cupping_attributes: [{ attribute: 'Body', scale: { type: 'numeric', min: 1, max: 5, increment: 1 } }] },
+      custom_parameters: {
+        cupping_attributes: [
+          { attribute: 'Flavor', scale: { type: 'numeric', min: 1, max: 10, increment: 0.5 } },
+          { attribute: 'Broken', scale: { type: 'nonsense' } },
+        ],
+        taint_fault_configuration: { defects: [{ name: 'Fermented', max_intensity: 5, increment: 0.5, taint_range: null, active: true }, { name: 'Off', active: false }] },
+      },
+    })!
+    expect(form.attributes.map((a) => a.attribute)).toEqual(['Flavor'])
+    expect(form.defects.map((d) => d.name)).toEqual(['Fermented'])
+    expect(form.source).toBe('quality_template')
+  })
+
+  it('returns null for a template without attributes, and parses a stored form back', () => {
+    expect(formFromQualityTemplate({ id: 'x', name: 'x', parameters: {} })).toBeNull()
+    expect(parseForm(JSON.parse(JSON.stringify(sca)))).toEqual(sca)
+    expect(parseForm({})).toBeNull()
+  })
+
+  it('totals only the attributes that count and knows the range', () => {
+    const form: CalibrationForm = {
+      ...sca,
+      attributes: [
+        { attribute: 'A', scale: { type: 'numeric', min: 6, max: 10, increment: 0.25 } },
+        { attribute: 'B', scale: { type: 'wording', options: [{ label: 'Soft', value: 8, display_order: 0 }, { label: 'Rio', value: 2, display_order: 1 }] } },
+        { attribute: 'Clean', scale: { type: 'boolean' } },
+      ],
+    }
+    expect(totalRange(form)).toEqual({ min: 8, max: 18 })
+    expect(computeTotal(form, {})).toBeNull()
+    expect(computeTotal(form, { A: 7.5, B: 8, Clean: 10 })).toBe(15.5)
+  })
+
+  it('cleans a score: scale, cups, defects, wheel paths, notes', () => {
+    const ok = sanitizeScore(sca, 5, {
+      attributes: { Flavor: 8.25, Acidity: null, Unknown: 3 },
+      cup_defects: [{ cup: 3, defect: 'Phenolic', intensity: 2 }, { cup: 3, defect: 'Earthy', intensity: 1 }, { cup: 1, defect: 'Earthy', intensity: 4 }],
+      descriptors: [['Fruity', 'Berry', 'Blueberry'], ['Not', 'A', 'Path'], ['Sweet']],
+      notes: '  bright  ',
+    })
+    expect(ok.ok).toBe(true)
+    if (!ok.ok) return
+    expect(ok.value.attributes).toEqual({ Flavor: 8.25 })
+    expect(ok.value.cup_defects).toEqual([{ cup: 1, defect: 'Earthy', intensity: 4 }, { cup: 3, defect: 'Phenolic', intensity: 2 }])
+    expect(ok.value.descriptors).toEqual([['Fruity', 'Berry', 'Blueberry'], ['Sweet']])
+    expect(ok.value.notes).toBe('bright')
+
+    expect(sanitizeScore(sca, 5, { attributes: { Flavor: 8.3 } }).ok).toBe(false)
+    expect(sanitizeScore(sca, 5, { cup_defects: [{ cup: 6, defect: 'Earthy', intensity: 1 }] }).ok).toBe(false)
+    expect(sanitizeScore(sca, 5, { cup_defects: [{ cup: 1, defect: 'Nope', intensity: 1 }] }).ok).toBe(false)
+    expect(sanitizeScore(sca, 5, { cup_defects: [{ cup: 1, defect: 'Earthy', intensity: 9 }] }).ok).toBe(false)
+    expect(sanitizeScore(sca, 5, null).ok).toBe(false)
+  })
+
+  it('classifies taint and fault by the defect range', () => {
+    const earthy = sca.defects.find((d) => d.name === 'Earthy')!
+    const stinker = sca.defects.find((d) => d.name === 'Stinker')!
+    expect(defectKind(earthy, 2)).toBe('taint')
+    expect(defectKind(earthy, 3)).toBe('fault')
+    expect(defectKind(stinker, 1)).toBe('fault')
+    expect(intensityChoices(earthy)).toEqual([1, 2, 3, 4, 5])
+  })
+})
+
+describe('stats', () => {
+  it('computes the basics', () => {
+    expect(mean([])).toBeNull()
+    expect(mean([1, 2, 4])).toBe(2.33)
+    expect(median([5, 1, 3, 2])).toBe(2.5)
+    expect(sd([2])).toBeNull()
+    expect(sd([2, 4, 4, 4, 5, 5, 7, 9])).toBe(2.14)
+  })
+
+  it('gives Borda points and ignores unknown or repeated lots', () => {
+    const p = preferencePoints(['a', 'b', 'c'], [['a', 'b'], ['b', 'a', 'c'], ['x', 'c', 'c']])
+    expect(p.get('a')).toEqual({ points: 5, ranks: [1, 2], first_votes: 1 })
+    expect(p.get('b')).toEqual({ points: 5, ranks: [2, 1], first_votes: 1 })
+    expect(p.get('c')).toEqual({ points: 4, ranks: [3, 1], first_votes: 1 })
+  })
+
+  it('builds per-lot and per-cupper results', () => {
+    const form = builtinForm('simple-5-point')!
+    const row = (sample_id: string, participant_id: string, total: number | null, extra: Partial<ScoreRow> = {}): ScoreRow => ({
+      sample_id, participant_id, total, attributes: total === null ? {} : { Aroma: 1 }, cup_defects: [], descriptors: [], notes: null, ...extra,
+    })
+    const res = buildResults({
+      form,
+      cups: 3,
+      samples: [{ id: 's2', position: 2 }, { id: 's1', position: 1 }],
+      participants: [
+        { id: 'host', company: 'Wolthers', is_host: true, preference_order: ['s1', 's2'] },
+        { id: 'g1', company: 'Dunkin', is_host: false, preference_order: ['s2'] },
+        { id: 'g2', company: 'Dunkin', is_host: false, preference_order: [] },
+      ],
+      scores: [
+        row('s1', 'host', 20),
+        row('s1', 'g1', 22, { cup_defects: [{ cup: 2, defect: 'Earthy', intensity: 2 }], descriptors: [['Sweet', 'Brown Sugar', 'Honey']] }),
+        row('s1', 'g2', 18, { cup_defects: [{ cup: 2, defect: 'Earthy', intensity: 4 }], descriptors: [['Sweet', 'Brown Sugar', 'Honey'], ['Floral']] }),
+        row('s2', 'g1', 15),
+        row('s2', 'removed', 99),
+      ],
+    })
+    expect(res.samples.map((s) => s.sample_id)).toEqual(['s1', 's2'])
+    const s1 = res.samples[0]
+    expect(s1).toMatchObject({ n: 3, mean: 20, median: 20, min: 18, max: 22, host_mean: 20, scored_by: 3 })
+    expect(s1.cups[1]).toEqual({ cup: 2, flagged: 2, defects: [{ defect: 'Earthy', count: 2, mean_intensity: 3, taint: 1, fault: 1 }] })
+    expect(s1.defects).toEqual([{ defect: 'Earthy', cups: 2, participants: 2, mean_intensity: 3 }])
+    expect(s1.descriptors[0]).toEqual({ key: 'Sweet>Brown Sugar>Honey', path: ['Sweet', 'Brown Sugar', 'Honey'], count: 2 })
+    expect(s1.families).toEqual([{ family: 'Sweet', count: 2 }, { family: 'Floral', count: 1 }])
+    expect(s1.by_company).toEqual([{ company: 'Dunkin', n: 2, mean: 20 }, { company: 'Wolthers', n: 1, mean: 20 }])
+    expect(res.samples[1].n).toBe(1) // the removed participant's 99 is ignored
+
+    const g1 = res.participants.find((p) => p.participant_id === 'g1')!
+    expect(g1).toMatchObject({ scored: 2, mean_abs_dev: 3, bias: 3, host_abs_dev: 2, cups_flagged: 1 })
+    expect(res.participants.find((p) => p.participant_id === 'host')!.host_abs_dev).toBeNull()
+
+    expect(res.voters).toBe(2)
+    expect(res.ranking[0]).toMatchObject({ sample_id: 's2', points: 3, first_votes: 1 })
+    expect(res.ranking[1]).toMatchObject({ sample_id: 's1', points: 2 })
+  })
+})
+
+describe('grading', () => {
+  it('keeps what is valid and works out the defect equivalents', () => {
+    const g = sanitizeGrading(
+      { moisture: '11.2', water_activity: 3, density: 680, screens: { '18': 40, '17': 35, '99': 5 }, defects: { 'Full Black': 2, 'Broken': 10, Bogus: 4 }, notes: ' ok ' },
+      'Ana',
+      new Date('2026-12-16T10:00:00Z'),
+    )
+    expect(g.moisture).toBe(11.2)
+    expect(g.water_activity).toBeNull()
+    expect(g.screens).toEqual({ '18': 40, '17': 35 })
+    expect(g.defects).toEqual({ 'Full Black': 2, Broken: 10 })
+    expect(g.primary).toBe(2)
+    expect(g.secondary).toBe(2)
+    expect(g.total).toBe(4)
+    expect(g.notes).toBe('ok')
+    expect(g.graded_by).toBe('Ana')
+    expect(isGraded(g)).toBe(true)
+    expect(isGraded(emptyGrading())).toBe(false)
+    expect(screenAtOrAbove(g, '17')).toBe(75)
+  })
+})
+
+describe('tokens', () => {
+  it('mints unguessable codes and tokens', () => {
+    const codes = new Set(Array.from({ length: 200 }, newSessionCode))
+    expect(codes.size).toBe(200)
+    for (const c of codes) expect(c).toMatch(/^[a-hjkmnp-z2-9]{10}$/)
+    expect(normalizeCode(' AbCdEfGhJk ')).toBe('abcdefghjk')
+    expect(normalizeCode('bad code!')).toBeNull()
+    const tok = newToken()
+    expect(bearerToken(`Bearer ${tok}`)).toBe(tok)
+    expect(bearerToken('Basic abc')).toBeNull()
+    expect(hashToken(tok)).toMatch(/^[0-9a-f]{64}$/)
+  })
+})
+
+describe('i18n', () => {
+  it('translates every flavour-wheel name into all three languages', () => {
+    const missing = [...new Set(NODES.map((n) => n.name))].filter((name) => !WHEEL_TERMS[name])
+    expect(missing).toEqual([])
+    for (const tr of Object.values(WHEEL_TERMS)) for (const s of tr) expect(s.trim()).not.toBe('')
+  })
+
+  it('has every UI key in every language', () => {
+    const keys = Object.keys(UI.en).sort()
+    for (const loc of ['pt', 'zh', 'ja'] as const) expect(Object.keys(UI[loc]).sort()).toEqual(keys)
+  })
+
+  it('translates the built-in forms and defects, falling back to English', () => {
+    const words = new Set<string>()
+    for (const f of builtinForms()) {
+      for (const a of f.attributes) {
+        words.add(a.attribute.toLowerCase())
+        if (a.scale.type === 'wording') for (const o of a.scale.options) words.add(o.label.toLowerCase())
+      }
+      for (const d of f.defects) expect(defectTerm('ja', d.name)).not.toBe(d.name)
+    }
+    expect([...words].filter((w) => !FORM_TERMS[w])).toEqual([])
+    expect(formTerm('zh', 'Acidity')).toBe('酸质')
+    expect(wheelTerm('ja', 'Blueberry')).toBe('ブルーベリー')
+    expect(wheelTerm('pt', 'Unknown Term')).toBe('Unknown Term')
+    expect(t('pt', 'sample_n', { n: 3 })).toBe('Amostra 3')
+    expect(detectLocale(['fr-FR', 'ja-JP'])).toBe('ja')
+    expect(detectLocale(['de'])).toBe('en')
+  })
+})

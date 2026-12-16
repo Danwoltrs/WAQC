@@ -1,0 +1,146 @@
+'use client'
+
+import { useState } from 'react'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { defectKind, intensityChoices } from '@/lib/calibration/forms'
+import type { CalibrationDefect, CupDefect } from '@/lib/calibration/types'
+import { cn } from '@/lib/utils'
+import { useI18n } from '../i18n-context'
+
+export interface CupGridProps {
+  cups: number
+  defects: CalibrationDefect[]
+  value: CupDefect[]
+  onChange: (v: CupDefect[]) => void
+  disabled?: boolean
+}
+
+const FAULT = '#ef4444'
+const TAINT = '#d97706'
+
+/**
+ * Every cup of the lot as a tappable bowl. A clean cup is an empty ring; a
+ * marked cup is filled (amber for a taint, red for a fault) and always
+ * carries its intensity and the defect's initials, so the state never rests
+ * on colour alone.
+ */
+export function CupGrid({ cups, defects, value, onChange, disabled }: CupGridProps) {
+  const i = useI18n()
+  const [open, setOpen] = useState<number | null>(null)
+  const byCup = new Map(value.map((d) => [d.cup, d] as const))
+  const defOf = new Map(defects.map((d) => [d.name, d] as const))
+
+  const set = (cup: number, next: CupDefect | null) => {
+    const rest = value.filter((d) => d.cup !== cup)
+    onChange(next ? [...rest, next].sort((a, b) => a.cup - b.cup) : rest)
+  }
+
+  const initials = (name: string) => {
+    const words = i.defect(name).split(/[\s/()（）]+/).filter(Boolean)
+    const first = words[0] ?? ''
+    // CJK names read best by their first two characters; Latin by initials.
+    return /[　-鿿]/.test(first) ? [...first].slice(0, 2).join('') : words.slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')
+  }
+
+  const current = open !== null ? byCup.get(open) ?? null : null
+  const currentDef = current ? defOf.get(current.defect) : undefined
+
+  return (
+    <div>
+      <div className="grid grid-cols-5 gap-2.5">
+        {Array.from({ length: cups }, (_, k) => {
+          const cup = k + 1
+          const d = byCup.get(cup)
+          const kind = d ? defectKind(defOf.get(d.defect), d.intensity) : null
+          const color = kind === 'fault' ? FAULT : kind === 'taint' ? TAINT : undefined
+          return (
+            <button
+              key={cup}
+              type="button"
+              disabled={disabled}
+              onClick={() => setOpen(cup)}
+              aria-label={`${i.t('cup_n', { n: cup })}: ${d ? `${i.defect(d.defect)} ${d.intensity}` : i.t('clean')}`}
+              className={cn(
+                'relative flex aspect-square flex-col items-center justify-center rounded-full border-2 text-[11px] font-semibold leading-tight transition-transform active:scale-95 disabled:opacity-60',
+                d ? 'border-transparent text-white' : 'border-border bg-background text-muted-foreground',
+              )}
+              style={d ? { background: color } : undefined}
+            >
+              {d ? (
+                <>
+                  <span className="text-[12px]">{initials(d.defect)}</span>
+                  <span className="text-[15px] tabular-nums">{d.intensity}</span>
+                </>
+              ) : (
+                <span className="text-[15px] tabular-nums">{cup}</span>
+              )}
+              {d && <span className="absolute -top-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-background text-[10px] text-foreground shadow ring-1 ring-border">{cup}</span>}
+            </button>
+          )
+        })}
+      </div>
+
+      <Dialog open={open !== null} onOpenChange={(o) => !o && setOpen(null)}>
+        <DialogContent className="bottom-0 top-auto w-full max-w-none max-h-[88dvh] translate-y-0 overflow-y-auto rounded-b-none rounded-t-[20px] p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:bottom-auto sm:top-[50%] sm:w-[95vw] sm:max-w-lg sm:translate-y-[-50%] sm:rounded-[20px]">
+          <DialogTitle className="text-[16px] font-semibold">{open !== null ? i.t('cup_n', { n: open }) : ''}</DialogTitle>
+          <DialogDescription className="sr-only">{i.t('cups_hint')}</DialogDescription>
+          {open !== null && (
+            <div className="space-y-5">
+              <div>
+                <p className="mb-2 text-[12px] font-medium uppercase tracking-wide text-muted-foreground">{i.t('defect')}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {defects.map((def) => {
+                    const active = current?.defect === def.name
+                    return (
+                      <button
+                        key={def.name}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => set(open, { cup: open, defect: def.name, intensity: current?.defect === def.name ? current.intensity : Math.min(current?.intensity ?? 1, def.max_intensity) })}
+                        className={cn('min-h-[40px] rounded-full border-[0.5px] border-border px-3 text-[13px]', active ? 'border-transparent bg-foreground text-background' : 'bg-background')}
+                      >
+                        {i.defect(def.name)}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+              {current && currentDef && (
+                <div>
+                  <p className="mb-2 text-[12px] font-medium uppercase tracking-wide text-muted-foreground">{i.t('intensity')}</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {intensityChoices(currentDef).map((n) => {
+                      const kind = defectKind(currentDef, n)
+                      const active = current.intensity === n
+                      return (
+                        <button
+                          key={n}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => set(open, { ...current, intensity: n })}
+                          className={cn('flex h-12 min-w-12 flex-col items-center justify-center rounded-[12px] border-[0.5px] border-border px-2', active ? 'border-transparent text-white' : 'bg-background')}
+                          style={active ? { background: kind === 'fault' ? FAULT : TAINT } : undefined}
+                        >
+                          <span className="text-[16px] font-semibold tabular-nums">{n}</span>
+                          <span className={cn('text-[9px] uppercase', active ? 'text-white/90' : 'text-muted-foreground')}>{kind === 'fault' ? i.t('fault') : i.t('taint')}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+              <div className="flex gap-2 pt-1">
+                <button type="button" onClick={() => { set(open, null); setOpen(null) }} disabled={!current} className="h-11 flex-1 rounded-full border-[0.5px] border-border text-[14px] disabled:opacity-40">
+                  {i.t('clear_cup')}
+                </button>
+                <button type="button" onClick={() => setOpen(null)} className="h-11 flex-1 rounded-full bg-[#556b2f] text-[14px] font-medium text-white">
+                  {i.t('done')}
+                </button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

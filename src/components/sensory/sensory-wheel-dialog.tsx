@@ -5,6 +5,7 @@ import { ArrowLeft, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { FlavorWheel, zoomOutLabel } from '@/components/cupping/cva/wheel/FlavorWheel'
+import type { LabelGeo } from '@/components/cupping/cva/wheel/labels'
 import { leafTerm, sanitizePicks } from '@/lib/sensory'
 
 export interface SensoryWheelDialogProps {
@@ -16,11 +17,40 @@ export interface SensoryWheelDialogProps {
   cap: number
   onSave: (picks: string[][]) => void
   readOnly?: boolean
+  /** Translated wheel labels (buildLabels); English by default. */
+  labels?: readonly LabelGeo[]
+  /** How a picked path reads in the chips; the English leaf by default. */
+  chipLabel?: (path: string[]) => string
+  /** The dialog's own words, for a guest page in another language. */
+  strings?: Partial<SensoryWheelStrings>
+}
+
+export interface SensoryWheelStrings {
+  count: (n: number, cap: number) => string
+  cancel: string
+  close: string
+  save: string
+  remove: (term: string) => string
+  wholeWheel: string
+  zoomOut: (family: string | null) => string
+  description: string
+}
+
+const DEFAULT_STRINGS: SensoryWheelStrings = {
+  count: (n, cap) => `${n} of ${cap}`,
+  cancel: 'Cancel',
+  close: 'Close',
+  save: 'Save',
+  remove: (term) => `Remove ${term}`,
+  wholeWheel: 'Whole wheel',
+  zoomOut: zoomOutLabel,
+  description: 'Pick flavor descriptors from the wheel.',
 }
 
 const sameKey = (a: string[], b: string[]) => a.length === b.length && a.every((s, i) => s === b[i])
 
-export function SensoryWheelDialog({ open, onOpenChange, title, value, cap, onSave, readOnly = false }: SensoryWheelDialogProps) {
+export function SensoryWheelDialog({ open, onOpenChange, title, value, cap, onSave, readOnly = false, labels, chipLabel = leafTerm, strings }: SensoryWheelDialogProps) {
+  const str = { ...DEFAULT_STRINGS, ...strings }
   const [working, setWorking] = useState<string[][]>(() => sanitizePicks(value, cap))
   const [refusals, setRefusals] = useState(0)
   const [frame, setFrame] = useState<{ family: string | null; zoomed: boolean }>({ family: null, zoomed: false })
@@ -68,17 +98,17 @@ export function SensoryWheelDialog({ open, onOpenChange, title, value, cap, onSa
         <div className="flex flex-col gap-2 border-b-[0.5px] border-border px-4 py-3 pr-12">
           <div className="flex items-baseline gap-3">
             <DialogTitle className="text-[14px] font-semibold">{title}</DialogTitle>
-            <span className="text-[12px] text-muted-foreground">{`${working.length} of ${cap}`}</span>
+            <span className="text-[12px] text-muted-foreground">{str.count(working.length, cap)}</span>
           </div>
-          <DialogDescription className="sr-only">Pick flavor descriptors from the wheel.</DialogDescription>
+          <DialogDescription className="sr-only">{str.description}</DialogDescription>
           <div className="flex min-h-[24px] flex-wrap gap-1.5">
             {working.map((path) => (
               <span key={path.join('>')} className="inline-flex items-center gap-1 rounded-[4px] bg-muted px-2 py-0.5 text-[12px]">
-                {leafTerm(path)}
+                {chipLabel(path)}
                 {!readOnly && (
                   <button
                     type="button"
-                    aria-label={`Remove ${leafTerm(path)}`}
+                    aria-label={str.remove(chipLabel(path))}
                     className="rounded-[4px] opacity-60 hover:opacity-100"
                     onClick={() => remove(path)}
                   >
@@ -93,12 +123,12 @@ export function SensoryWheelDialog({ open, onOpenChange, title, value, cap, onSa
           {(frame.family || frame.zoomed) && (
             <button
               type="button"
-              aria-label={zoomOutLabel(frame.family)}
+              aria-label={str.zoomOut(frame.family)}
               className="absolute left-3 top-3 z-10 inline-flex items-center gap-1 rounded-[6px] border-[0.5px] border-border bg-background px-2 py-1 text-[12px]"
               onClick={() => setZoomOutRequests((n) => n + 1)}
             >
               <ArrowLeft className="h-3 w-3" aria-hidden />
-              {frame.family ?? 'Whole wheel'}
+              {frame.family ? chipLabel([frame.family]) : str.wholeWheel}
             </button>
           )}
           <FlavorWheel
@@ -109,15 +139,16 @@ export function SensoryWheelDialog({ open, onOpenChange, title, value, cap, onSa
             chrome="external"
             onFrameChange={setFrame}
             zoomOutRequests={zoomOutRequests}
+            labels={labels}
           />
         </div>
         <div className="flex justify-end gap-2 border-t-[0.5px] border-border px-4 py-3">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            {readOnly ? 'Close' : 'Cancel'}
+            {readOnly ? str.close : str.cancel}
           </Button>
           {!readOnly && (
             <Button type="button" onClick={save}>
-              Save
+              {str.save}
             </Button>
           )}
         </div>

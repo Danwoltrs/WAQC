@@ -28,6 +28,10 @@ const ALLOWED = [
   'src/components/samples/intake/**',
   // The template id comes from the printed cupping card's QR, not from the lot.
   'src/app/api/cupping/ocr/process-card/route.ts',
+  // Calibration sessions: a form picker; the session freezes its own copy of
+  // the form when it is set up, so later template edits never reach it.
+  'src/app/api/calibration/forms/route.ts',
+  'src/lib/calibration/session-input.ts',
   'src/lib/quality-spec/**',
   'src/lib/database.types.ts',
 ]

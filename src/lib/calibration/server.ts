@@ -1,0 +1,343 @@
+import { NextResponse, type NextRequest } from 'next/server'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { createClient } from '@/lib/supabase-server'
+import { serviceRoleClient } from '@/lib/supabase-service'
+import { fetchAccessKind } from '@/lib/auth/access-kind'
+import { parseForm } from './forms'
+import { buildResults, type Results } from './stats'
+import { bearerToken, hashToken, normalizeCode } from './tokens'
+import { isLocale, type CalibrationSample, type CalibrationSession, type Locale, type Participant, type ScoreRow, type SessionCompany } from './types'
+import type { Grading } from './grading'
+
+/**
+ * Server plumbing shared by the calibration routes: the staff gate, the guest
+ * token, row mapping, and what a guest is allowed to see of a lot.
+ */
+
+export type Db = SupabaseClient<any>
+
+export const ACCOUNT_COOKIE = 'wq_cal_account'
+
+export function db(): Db {
+  return serviceRoleClient()
+}
+
+export function json(data: unknown, status = 200): NextResponse {
+  return NextResponse.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
+}
+
+export function fail(error: string, status: number): NextResponse {
+  return json({ error }, status)
+}
+
+export interface StaffCaller {
+  userId: string
+  name: string | null
+  laboratoryId: string | null
+}
+
+/** Signed-in WAQC staff, by the same rule as the middleware; otherwise a 401/403 response. */
+export async function requireStaff(): Promise<StaffCaller | NextResponse> {
+  const supabase = await createClient()
+  const { data: { user }, error } = await supabase.auth.getUser()
+  if (error || !user) return fail('Unauthorized', 401)
+  let kind
+  try {
+    kind = await fetchAccessKind(supabase as any)
+  } catch {
+    return fail('Access check failed, please retry', 503)
+  }
+  if (kind !== 'staff') return fail('Forbidden', 403)
+  const { data: profile } = await (supabase as any)
+    .from('profiles')
+    .select('full_name, laboratory_id')
+    .eq('id', user.id)
+    .maybeSingle()
+  return { userId: user.id, name: profile?.full_name ?? user.email ?? null, laboratoryId: profile?.laboratory_id ?? null }
+}
+
+/** The signed-in staff member behind a guest request, if any (a Wolthers cupper scanning a card). */
+export async function staffBehindRequest(): Promise<StaffCaller | null> {
+  try {
+    const r = await requireStaff()
+    return r instanceof NextResponse ? null : r
+  } catch {
+    return null
+  }
+}
+
+/* ---------- row mapping ---------- */
+
+const SESSION_COLUMNS =
+  'id, code, title, session_date, location, laboratory_id, status, blind, cups_per_sample, form, show_grading, default_locale, notes, created_at, opened_at, revealed_at, closed_at, deleted_at'
+
+export const SAMPLE_COLUMNS =
+  'id, session_id, position, name, origin, region, exporter, reference, variety, process, crop_year, screen, quality, notes, grading'
+
+export const PARTICIPANT_COLUMNS =
+  'id, session_id, display_name, company_name, session_company_id, is_host, locale, preference_order, preference_note, joined_at, last_seen_at, account_id, removed_at'
+
+export const SCORE_COLUMNS = 'sample_id, participant_id, attributes, total, cup_defects, descriptors, notes, updated_at'
+
+export function toSession(row: any): CalibrationSession | null {
+  const form = parseForm(row?.form)
+  if (!row || !form) return null
+  return {
+    id: row.id,
+    code: row.code,
+    title: row.title,
+    session_date: row.session_date,
+    location: row.location ?? null,
+    laboratory_id: row.laboratory_id ?? null,
+    status: row.status,
+    blind: !!row.blind,
+    cups_per_sample: row.cups_per_sample,
+    form,
+    show_grading: !!row.show_grading,
+    default_locale: isLocale(row.default_locale) ? row.default_locale : 'en',
+    notes: row.notes ?? null,
+    created_at: row.created_at,
+    opened_at: row.opened_at ?? null,
+    revealed_at: row.revealed_at ?? null,
+    closed_at: row.closed_at ?? null,
+  }
+}
+
+export function toSample(row: any): CalibrationSample {
+  return {
+    id: row.id,
+    position: row.position,
+    name: row.name,
+    origin: row.origin ?? null,
+    region: row.region ?? null,
+    exporter: row.exporter ?? null,
+    reference: row.reference ?? null,
+    variety: row.variety ?? null,
+    process: row.process ?? null,
+    crop_year: row.crop_year ?? null,
+    screen: row.screen ?? null,
+    quality: row.quality ?? null,
+    notes: row.notes ?? null,
+    grading: (row.grading as Grading | null) ?? null,
+  }
+}
+
+export function toParticipant(row: any): Participant {
+  return {
+    id: row.id,
+    display_name: row.display_name,
+    company_name: row.company_name ?? null,
+    session_company_id: row.session_company_id ?? null,
+    is_host: !!row.is_host,
+    locale: isLocale(row.locale) ? row.locale : 'en',
+    preference_order: Array.isArray(row.preference_order) ? row.preference_order : [],
+    preference_note: row.preference_note ?? null,
+    joined_at: row.joined_at,
+    last_seen_at: row.last_seen_at,
+    has_account: !!row.account_id,
+  }
+}
+
+export function toScore(row: any): ScoreRow {
+  return {
+    sample_id: row.sample_id,
+    participant_id: row.participant_id,
+    attributes: row.attributes && typeof row.attributes === 'object' ? row.attributes : {},
+    total: row.total === null || row.total === undefined ? null : Number(row.total),
+    cup_defects: Array.isArray(row.cup_defects) ? row.cup_defects : [],
+    descriptors: Array.isArray(row.descriptors) ? row.descriptors : [],
+    notes: row.notes ?? null,
+    updated_at: row.updated_at,
+  }
+}
+
+/* ---------- loading ---------- */
+
+export async function loadSessionById(d: Db, id: string): Promise<CalibrationSession | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null
+  const { data, error } = await d.from('calibration_sessions').select(SESSION_COLUMNS).eq('id', id).is('deleted_at', null).maybeSingle()
+  if (error) throw new Error(`calibration session read failed: ${error.message}`)
+  return toSession(data)
+}
+
+export async function loadSessionByCode(d: Db, rawCode: string): Promise<CalibrationSession | null> {
+  const code = normalizeCode(rawCode)
+  if (!code) return null
+  const { data, error } = await d.from('calibration_sessions').select(SESSION_COLUMNS).eq('code', code).is('deleted_at', null).maybeSingle()
+  if (error) throw new Error(`calibration session read failed: ${error.message}`)
+  return toSession(data)
+}
+
+export async function loadCompanies(d: Db, sessionId: string): Promise<SessionCompany[]> {
+  const { data, error } = await d
+    .from('calibration_session_companies')
+    .select('id, company_id, name, role, display_order')
+    .eq('session_id', sessionId)
+    .order('display_order')
+  if (error) throw new Error(`calibration companies read failed: ${error.message}`)
+  return (data ?? []) as SessionCompany[]
+}
+
+export async function loadSamples(d: Db, sessionId: string): Promise<CalibrationSample[]> {
+  const { data, error } = await d.from('calibration_samples').select(SAMPLE_COLUMNS).eq('session_id', sessionId).order('position')
+  if (error) throw new Error(`calibration samples read failed: ${error.message}`)
+  return (data ?? []).map(toSample)
+}
+
+export async function loadParticipants(d: Db, sessionId: string): Promise<Participant[]> {
+  const { data, error } = await d
+    .from('calibration_participants')
+    .select(PARTICIPANT_COLUMNS)
+    .eq('session_id', sessionId)
+    .is('removed_at', null)
+    .order('joined_at')
+  if (error) throw new Error(`calibration participants read failed: ${error.message}`)
+  return (data ?? []).map(toParticipant)
+}
+
+export async function loadScores(d: Db, sessionId: string, participantId?: string): Promise<ScoreRow[]> {
+  let q = d.from('calibration_scores').select(SCORE_COLUMNS).eq('session_id', sessionId)
+  if (participantId) q = q.eq('participant_id', participantId)
+  const { data, error } = await q
+  if (error) throw new Error(`calibration scores read failed: ${error.message}`)
+  return (data ?? []).map(toScore)
+}
+
+export async function computeResults(d: Db, session: CalibrationSession): Promise<{ results: Results; samples: CalibrationSample[]; participants: Participant[] }> {
+  const [samples, participants, scores] = await Promise.all([loadSamples(d, session.id), loadParticipants(d, session.id), loadScores(d, session.id)])
+  const results = buildResults({
+    form: session.form,
+    cups: session.cups_per_sample,
+    samples: samples.map((s) => ({ id: s.id, position: s.position })),
+    participants: participants.map((p) => ({ id: p.id, company: p.company_name, is_host: p.is_host, preference_order: p.preference_order })),
+    scores,
+  })
+  return { results, samples, participants }
+}
+
+/* ---------- guests ---------- */
+
+export interface Account {
+  id: string
+  email: string
+  token_id: string
+}
+
+/** The signed-in guest account behind the request's cookie, if the cookie is live. */
+export async function accountFromRequest(d: Db, request: NextRequest): Promise<Account | null> {
+  const token = request.cookies.get(ACCOUNT_COOKIE)?.value
+  if (!token || token.length < 20 || token.length > 200) return null
+  const { data } = await d
+    .from('calibration_account_tokens')
+    .select('id, account_id, email, expires_at, used_at')
+    .eq('token_hash', hashToken(token))
+    .eq('kind', 'session')
+    .maybeSingle()
+  if (!data || !data.account_id || data.used_at || new Date(data.expires_at).getTime() < Date.now()) return null
+  return { id: data.account_id, email: data.email, token_id: data.id }
+}
+
+/**
+ * The guest behind a request, in this session: the participant whose token
+ * is in `Authorization: Bearer`, or else the signed-in account's own seat at
+ * this table (the guest reopening a past cupping from their history on
+ * another phone).
+ */
+export async function guestFromRequest(d: Db, request: NextRequest, sessionId: string): Promise<(Participant & { account_id: string | null }) | null> {
+  const token = bearerToken(request.headers.get('authorization'))
+  let row: any = null
+  if (token) {
+    const { data, error } = await d
+      .from('calibration_participants')
+      .select(PARTICIPANT_COLUMNS)
+      .eq('token_hash', hashToken(token))
+      .eq('session_id', sessionId)
+      .is('removed_at', null)
+      .maybeSingle()
+    if (!error) row = data
+  }
+  if (!row) {
+    const account = await accountFromRequest(d, request)
+    if (account) {
+      const { data } = await d
+        .from('calibration_participants')
+        .select(PARTICIPANT_COLUMNS)
+        .eq('account_id', account.id)
+        .eq('session_id', sessionId)
+        .is('removed_at', null)
+        .order('joined_at', { ascending: false })
+        .limit(1)
+      row = data?.[0] ?? null
+    }
+  }
+  if (!row) return null
+  // Last seen, at most once a minute: the live screen shows who is still at the table.
+  if (Date.now() - new Date(row.last_seen_at).getTime() > 60_000) {
+    void d.from('calibration_participants').update({ last_seen_at: new Date().toISOString() }).eq('id', row.id).then(undefined, () => {})
+  }
+  return { ...toParticipant(row), account_id: row.account_id ?? null }
+}
+
+export const isRevealed = (s: CalibrationSession) => s.status === 'revealed' || s.status === 'closed'
+export const acceptsScores = (s: CalibrationSession) => s.status === 'open' || s.status === 'revealed'
+
+/**
+ * A lot as a guest may see it. Blind until reveal: only the number. The green
+ * grading shows once revealed, or before that when the session shows it and
+ * is not blind (grading done with the guests looking).
+ */
+export function guestSample(s: CalibrationSample, session: CalibrationSession): CalibrationSample & { hidden: boolean } {
+  const revealed = isRevealed(session)
+  const hidden = session.blind && !revealed
+  const showGrading = revealed || (session.show_grading && !session.blind)
+  if (hidden) {
+    return {
+      id: s.id, position: s.position, name: '', origin: null, region: null, exporter: null, reference: null, variety: null,
+      process: null, crop_year: null, screen: null, quality: null, notes: null, grading: null, hidden: true,
+    }
+  }
+  return { ...s, grading: showGrading ? s.grading : null, hidden: false }
+}
+
+/** The public view of a session: no lab id, no internal notes. */
+export function guestSession(s: CalibrationSession, companies: SessionCompany[]) {
+  return {
+    code: s.code,
+    title: s.title,
+    session_date: s.session_date,
+    location: s.location,
+    status: s.status,
+    blind: s.blind,
+    cups_per_sample: s.cups_per_sample,
+    default_locale: s.default_locale,
+    form: s.form,
+    companies: companies.map((c) => ({ id: c.id, name: c.name, role: c.role })),
+  }
+}
+
+export function sanitizeLocale(v: unknown, fallback: Locale = 'en'): Locale {
+  return isLocale(v) ? v : fallback
+}
+
+export function cleanText(v: unknown, max: number): string | null {
+  if (typeof v !== 'string') return null
+  const t = v.replace(/\s+/g, ' ').trim()
+  return t ? t.slice(0, max) : null
+}
+
+/** The site origin for links that leave the app (emails). */
+export function siteOrigin(request: NextRequest): string {
+  return process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin
+}
+
+/** Wrap a handler: unexpected errors become a logged 500, never a stack trace. */
+export function handle<A extends unknown[]>(label: string, fn: (...args: A) => Promise<NextResponse>) {
+  return async (...args: A): Promise<NextResponse> => {
+    try {
+      return await fn(...args)
+    } catch (e) {
+      console.error(`[calibration] ${label} failed:`, e)
+      return fail('Something went wrong', 500)
+    }
+  }
+}

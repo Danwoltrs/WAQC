@@ -24,7 +24,7 @@ const DENY: RouteDecision = { action: 'deny', status: 403 }
 
 /** Not signed in: unchanged from before (API routes check for themselves). */
 export function isPublicRoute(pathname: string): boolean {
-  return PUBLIC_PAGES.has(pathname) || under(pathname, '/api') || under(pathname, '/certificate') || under(pathname, '/embed')
+  return PUBLIC_PAGES.has(pathname) || under(pathname, '/api') || under(pathname, '/certificate') || under(pathname, '/embed') || under(pathname, '/calibrate')
 }
 
 /** An API path ("/api" itself or below it, never "/apix"). */
@@ -38,8 +38,17 @@ export function safeNextPath(value: string | null | undefined): string {
   return value
 }
 
+/**
+ * Open to everyone, signed in or not, whatever their kind. /calibrate/* is the
+ * calibration cupping guests reach by scanning a sample card (no login); its
+ * API authenticates the guest's own token. Staff manage sessions under
+ * /calibration, which stays staff-only.
+ */
 export function isPublicDocument(p: string): boolean {
-  return under(p, '/certificate') || under(p, '/api/certificate') || under(p, '/embed') || under(p, '/api/embed')
+  return (
+    under(p, '/certificate') || under(p, '/api/certificate') || under(p, '/embed') || under(p, '/api/embed') ||
+    under(p, '/calibrate') || under(p, '/api/calibrate')
+  )
 }
 
 export function decideRouteAccess(pathname: string, kind: AccessKind | null): RouteDecision {

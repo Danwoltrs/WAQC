@@ -34,7 +34,8 @@ import {
   PanelLeftClose,
   PanelLeft,
   ChevronsLeftRight,
-  AlertTriangle
+  AlertTriangle,
+  Target
 } from 'lucide-react'
 import { SidebarFooter } from './sidebar-footer'
 import { SampleTin } from '@/components/icons/sample-tin'
@@ -146,6 +147,12 @@ const getNavigation = (openIntakeDialog: () => void): NavItem[] => [
     title: 'Specialty (CVA)',
     href: '/cupping/cva',
     icon: CuppingBowl,
+    permission: 'conduct_assessments',
+  },
+  {
+    title: 'Calibration',
+    href: '/calibration',
+    icon: Target,
     permission: 'conduct_assessments',
   },
   {
