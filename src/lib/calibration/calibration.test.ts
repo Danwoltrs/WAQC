@@ -240,3 +240,25 @@ describe('cupRows', () => {
       for (let n = 1; n <= 12; n++) expect(cupRows(n, layout).flat()).toEqual(Array.from({ length: n }, (_, k) => k + 1))
   })
 })
+
+describe('calibration report', () => {
+  it('orders notes guests first by company, the Wolthers reference last, and splits them over slides', async () => {
+    const { noteOrder, chunkNotes } = await import('./report')
+    const notes = [
+      { name: 'Ana', company: 'Wolthers & Associates', is_host: true },
+      { name: 'Sarah', company: "Dunkin'", is_host: false },
+      { name: 'Joost', company: 'Ahold Delhaize', is_host: false },
+      { name: 'Mike', company: "Dunkin'", is_host: false },
+    ]
+    expect([...notes].sort(noteOrder).map((n) => n.name)).toEqual(['Joost', 'Mike', 'Sarah', 'Ana'])
+    expect(chunkNotes([])).toEqual([[]])
+    const short = Array.from({ length: 7 }, (_, k) => ({ text: `note ${k}` }))
+    expect(chunkNotes(short).map((c) => c.length)).toEqual([7])
+    const long = Array.from({ length: 12 }, (_, k) => ({ text: 'x'.repeat(150) + k }))
+    const parts = chunkNotes(long)
+    expect(parts.flat()).toHaveLength(12)
+    expect(parts[0].length).toBe(4)
+    expect(parts.length).toBeGreaterThan(1)
+    expect(chunkNotes([{ text: 'y'.repeat(5000) }])).toHaveLength(1)
+  })
+})

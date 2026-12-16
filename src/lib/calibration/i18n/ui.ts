@@ -151,6 +151,11 @@ const en = {
   link_expired: 'This sign-in link has expired or was already used. Request a new one.',
   samples_count: '{n} samples',
   your_average: 'Your average',
+  report_cuppers: '{n} cuppers',
+  named_by_hint: 'The number is how many cuppers named it.',
+  no_notes: 'No notes written.',
+  ranking_comments: 'Comments on the ranking',
+  no_rankings: 'No rankings yet.',
 } as const
 
 export type UiKey = keyof typeof en
@@ -304,6 +309,11 @@ const pt: Dict = {
   link_expired: 'Este link expirou ou já foi usado. Peça um novo.',
   samples_count: '{n} amostras',
   your_average: 'Sua média',
+  report_cuppers: '{n} provadores',
+  named_by_hint: 'O número indica quantos provadores citaram.',
+  no_notes: 'Nenhuma observação escrita.',
+  ranking_comments: 'Comentários sobre a preferência',
+  no_rankings: 'Nenhuma classificação ainda.',
 }
 
 const zh: Dict = {
@@ -454,6 +464,11 @@ const zh: Dict = {
   link_expired: '该登录链接已过期或已使用，请重新申请。',
   samples_count: '{n} 个样品',
   your_average: '您的平均分',
+  report_cuppers: '{n} 位杯测师',
+  named_by_hint: '数字表示提到该项的杯测师人数。',
+  no_notes: '没有备注。',
+  ranking_comments: '关于排序的评论',
+  no_rankings: '尚无排序。',
 }
 
 const ja: Dict = {
@@ -604,6 +619,11 @@ const ja: Dict = {
   link_expired: 'このログインリンクは期限切れか、すでに使用されています。新しいリンクをリクエストしてください。',
   samples_count: '{n} サンプル',
   your_average: 'あなたの平均',
+  report_cuppers: '{n} 人のカッパー',
+  named_by_hint: '数字はそれを挙げたカッパーの人数です。',
+  no_notes: 'メモはありません。',
+  ranking_comments: '順位についてのコメント',
+  no_rankings: 'まだランキングはありません。',
 }
 
 export const UI: Record<'en' | 'pt' | 'zh' | 'ja', Dict> = { en, pt, zh, ja }

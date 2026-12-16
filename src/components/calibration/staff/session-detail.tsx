@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import QRCode from 'qrcode'
 import {
-  ArrowDown, ArrowUp, ChevronLeft, Copy, ExternalLink, Maximize2, MoreHorizontal, Pencil, Plus, Printer, Scale, Settings2, Trash2, UserMinus, Star,
+  ArrowDown, ArrowUp, ChevronLeft, Copy, ExternalLink, Maximize2, MoreHorizontal, Pencil, Plus, Printer, Scale, Settings2, Trash2, UserMinus, Star, Presentation,
 } from 'lucide-react'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -190,6 +190,15 @@ export function SessionDetailView({ id }: { id: string }) {
             <Button variant="outline" onClick={() => setCardsOpen(true)} disabled={!samples.length}>
               <Printer className="mr-2 h-4 w-4" />
               Print cards
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => window.open(`/calibration/${id}/report`, `calibration-report-${id}`, 'popup,width=1280,height=720')}
+              disabled={!samples.length}
+              title="Opens in its own window: drag it to the TV and press F for full screen"
+            >
+              <Presentation className="mr-2 h-4 w-4" />
+              TV report
             </Button>
             {statusActions}
             <DropdownMenu>
