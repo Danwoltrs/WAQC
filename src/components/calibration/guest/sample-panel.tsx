@@ -169,6 +169,7 @@ export function SamplePanel({ sample, form, cups, value, onChange, readOnly }: S
           readOnly={readOnly}
           labels={i.wheelLabels}
           chipLabel={i.leaf}
+          showStick={false}
           strings={{
             count: (n, cap) => i.t('picks_of', { n, cap }),
             cancel: i.t('cancel'),

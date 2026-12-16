@@ -9,15 +9,27 @@ export const MIN_LABEL_PX = 11
 export const MAX_LABEL_PX = 15
 export const MIN_ARC_PX = 14
 
+const CJK = /[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/
+/** Kana that may not open a line (long vowel, small kana, middle dot). */
+const NO_LINE_START = /[ーッャュョァィゥェォっゃゅょぁぃぅぇぉ・、。]/
+/** Character count with CJK counted double: a CJK glyph is about two Latin letters wide. */
+const cells = (s: string): number => [...s].reduce((n, ch) => n + (CJK.test(ch) ? 2 : 1), 0)
+
 export function splitLabel(str: string, maxChars: number): string[] {
-  if (str.length <= maxChars) return [str]
+  if (cells(str) <= maxChars) return [str]
   const slash = str.indexOf('/')
   if (slash > 0 && slash < str.length - 1) return [str.slice(0, slash + 1), str.slice(slash + 1)]
   let sp = -1
   for (let i = 0; i < str.length; i++)
     if (str[i] === ' ' && (sp === -1 || Math.abs(i - str.length / 2) < Math.abs(sp - str.length / 2))) sp = i
   if (sp > 0) return [str.slice(0, sp), str.slice(sp + 1)]
-  return [str]
+  // CJK has no spaces to break at: split at the middle, never before a mark
+  // that cannot open a line. Latin words are left whole.
+  const chars = [...str]
+  if (!chars.some((ch) => CJK.test(ch)) || chars.length < 4) return [str]
+  let at = Math.ceil(chars.length / 2)
+  while (at < chars.length - 1 && NO_LINE_START.test(chars[at])) at++
+  return [chars.slice(0, at).join(''), chars.slice(at).join('')]
 }
 
 /**
@@ -62,7 +74,7 @@ export const LABEL_WIDTHS = new Map<string, number>()
 
 /** 0.55 em per Latin character at 10 px; a full em for CJK and other wide characters. */
 export const estimateWidth = (text: string): number =>
-  [...text].reduce((w, ch) => w + (/[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/.test(ch) ? 10 : 5.5), 0)
+  [...text].reduce((w, ch) => w + (CJK.test(ch) ? 10 : 5.5), 0)
 
 /** Measure every label line once with a 2D canvas; a jsdom/no-canvas environment leaves the map empty. */
 export function measureLabels(font = '600 10px Inter, system-ui, sans-serif', labels: readonly LabelGeo[] = LABELS): Map<string, number> {

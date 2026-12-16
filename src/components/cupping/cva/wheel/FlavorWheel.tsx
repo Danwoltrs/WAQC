@@ -117,6 +117,8 @@ export interface FlavorWheelProps {
   zoomOutRequests?: number
   /** Translated label set (buildLabels in ./labels); English by default. Keep it stable per language. */
   labels?: readonly LabelGeo[]
+  /** false: no thumbstick on a phone, and no toggle for it (guest pages: plain taps only). */
+  showStick?: boolean
 }
 
 function useMedia(query: string): boolean {
@@ -137,7 +139,7 @@ const raf = (cb: FrameRequestCallback): number =>
   typeof requestAnimationFrame === 'function' ? requestAnimationFrame(cb) : (setTimeout(() => cb(performance.now()), 16) as unknown as number)
 const caf = (id: number) => { if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id); else clearTimeout(id) }
 
-export const FlavorWheel = memo(function FlavorWheel({ picks, onToggle, active = true, onSwipeClose, insetBottom = 0, refusals = 0, chrome = 'overlay', onFrameChange, zoomOutRequests = 0, labels = LABELS }: FlavorWheelProps) {
+export const FlavorWheel = memo(function FlavorWheel({ picks, onToggle, active = true, onSwipeClose, insetBottom = 0, refusals = 0, chrome = 'overlay', onFrameChange, zoomOutRequests = 0, labels = LABELS, showStick = true }: FlavorWheelProps) {
   // Read through a ref by the settle pass, so a language never re-creates the frame callbacks.
   const labelsRef = useRef(labels)
   labelsRef.current = labels
@@ -897,14 +899,14 @@ export const FlavorWheel = memo(function FlavorWheel({ picks, onToggle, active =
         )}
         <div ref={pressRingRef} className="wheel-press-ring" hidden aria-hidden />
         <div ref={cursorRef} className="wheel-cursor" hidden aria-hidden />
-        {compact && (
+        {compact && showStick && (
           // Under the counter, out of the descriptors tray's band (it used to sit
           // inside the collapsed tray's row and paint over the open one).
           <button type="button" className="wheel-back wheel-stick-toggle" style={{ top: 48, left: 'auto', right: 12 }} onClick={toggleStick} aria-pressed={stickOn}>
             {stickOn ? 'Hide stick' : 'Show stick'}
           </button>
         )}
-        {compact && stickOn && (
+        {compact && showStick && stickOn && (
           <Thumbstick onVector={onStickVector} onGrab={onStickGrab} onRelease={onStickRelease} knobColorRef={knobColorRef} />
         )}
         {debug && <DebugHud statsRef={stats} />}

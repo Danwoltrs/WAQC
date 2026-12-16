@@ -23,6 +23,8 @@ export interface SensoryWheelDialogProps {
   chipLabel?: (path: string[]) => string
   /** The dialog's own words, for a guest page in another language. */
   strings?: Partial<SensoryWheelStrings>
+  /** Offer the phone thumbstick (default). Guest pages turn it off. */
+  showStick?: boolean
 }
 
 export interface SensoryWheelStrings {
@@ -49,7 +51,7 @@ const DEFAULT_STRINGS: SensoryWheelStrings = {
 
 const sameKey = (a: string[], b: string[]) => a.length === b.length && a.every((s, i) => s === b[i])
 
-export function SensoryWheelDialog({ open, onOpenChange, title, value, cap, onSave, readOnly = false, labels, chipLabel = leafTerm, strings }: SensoryWheelDialogProps) {
+export function SensoryWheelDialog({ open, onOpenChange, title, value, cap, onSave, readOnly = false, labels, chipLabel = leafTerm, strings, showStick = true }: SensoryWheelDialogProps) {
   const str = { ...DEFAULT_STRINGS, ...strings }
   const [working, setWorking] = useState<string[][]>(() => sanitizePicks(value, cap))
   const [refusals, setRefusals] = useState(0)
@@ -140,6 +142,7 @@ export function SensoryWheelDialog({ open, onOpenChange, title, value, cap, onSa
             onFrameChange={setFrame}
             zoomOutRequests={zoomOutRequests}
             labels={labels}
+            showStick={showStick}
           />
         </div>
         <div className="flex justify-end gap-2 border-t-[0.5px] border-border px-4 py-3">

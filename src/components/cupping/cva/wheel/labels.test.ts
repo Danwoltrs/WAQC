@@ -35,6 +35,13 @@ describe('labels', () => {
     expect(splitLabel('Sweet Aromatics', 22)).toEqual(['Sweet Aromatics'])
   })
 
+  it('splitLabel counts CJK double and splits a spaceless CJK name in the middle', () => {
+    expect(splitLabel('グリーン/植物', 10)).toEqual(['グリーン/', '植物'])
+    expect(splitLabel('フルーティー', 10)).toEqual(['フルー', 'ティー'])
+    expect(splitLabel('ナッツ', 10)).toEqual(['ナッツ'])
+    expect(splitLabel('ESPECIARIAS', 10)).toEqual(['ESPECIARIAS'])
+  })
+
   it('arc length scales with the camera', () => {
     const leaf = NODES.find((n) => n.ring === 3)!
     expect(arcLengthPx(leaf, desktop, 2)).toBeCloseTo(arcLengthPx(leaf, desktop, 1) * 2, 6)
