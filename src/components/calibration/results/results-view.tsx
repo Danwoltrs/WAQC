@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Table2, BarChart3 } from 'lucide-react'
 import type { Results, SampleStats } from '@/lib/calibration/stats'
 import { defectKind, scaleValues } from '@/lib/calibration/forms'
@@ -39,9 +39,13 @@ export interface ResultsViewProps {
   mode: 'guest' | 'staff'
 }
 
+/** Guest pages lay cards flat, edge to edge; the staff page keeps them framed. */
+const FlatCards = createContext(false)
+
 function Card({ title, hint, children, aside }: { title: string; hint?: string; children: React.ReactNode; aside?: React.ReactNode }) {
+  const flat = useContext(FlatCards)
   return (
-    <section className="rounded-[20px] border-[0.5px] border-border bg-card p-4 sm:p-6">
+    <section className={flat ? 'py-2' : 'rounded-[20px] border-[0.5px] border-border bg-card p-4 sm:p-6'}>
       <div className="mb-3 flex items-start justify-between gap-3">
         <div>
           <h3 className="text-[14px] font-semibold">{title}</h3>
@@ -558,65 +562,67 @@ export function ResultsView({ results, form, cups, layout, samples, people, mySc
   }
 
   return (
-    <div className="cal-viz space-y-3 sm:space-y-4">
-      <CalibrationSummary results={results} people={people} mode={mode} />
-      <ScoreStrip results={results} samples={samples} people={people} mode={mode} />
-      {mode === 'staff' && <StaffMatrix results={results} samples={samples} people={people} />}
+    <FlatCards.Provider value={mode === 'guest'}>
+      <div className="cal-viz space-y-3 sm:space-y-4">
+        <CalibrationSummary results={results} people={people} mode={mode} />
+        <ScoreStrip results={results} samples={samples} people={people} mode={mode} />
+        {mode === 'staff' && <StaffMatrix results={results} samples={samples} people={people} />}
 
-      <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-        <div className="flex gap-1.5 pb-1">
-          <button type="button" onClick={() => setFocus('all')} aria-pressed={focus === 'all'} className={cn('h-9 shrink-0 rounded-full px-3.5 text-[13px] font-medium', focus === 'all' ? 'bg-foreground text-background' : 'bg-muted')}>
-            {i.t('all_samples')}
-          </button>
-          {results.samples.map((s) => {
-            const smp = samples.find((x) => x.id === s.sample_id)
-            return (
-              <button key={s.sample_id} type="button" onClick={() => setFocus(s.sample_id)} aria-pressed={focus === s.sample_id} className={cn('h-9 max-w-[200px] shrink-0 truncate rounded-full px-3.5 text-[13px] font-medium', focus === s.sample_id ? 'bg-foreground text-background' : 'bg-muted')}>
-                {smp ? `${smp.position}${smp.hidden || !smp.name ? '' : ` · ${smp.name}`}` : ''}
-              </button>
-            )
-          })}
+        <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+          <div className="flex gap-1.5 pb-1">
+            <button type="button" onClick={() => setFocus('all')} aria-pressed={focus === 'all'} className={cn('h-9 shrink-0 rounded-full px-3.5 text-[13px] font-medium', focus === 'all' ? 'bg-foreground text-background' : 'bg-muted')}>
+              {i.t('all_samples')}
+            </button>
+            {results.samples.map((s) => {
+              const smp = samples.find((x) => x.id === s.sample_id)
+              return (
+                <button key={s.sample_id} type="button" onClick={() => setFocus(s.sample_id)} aria-pressed={focus === s.sample_id} className={cn('h-9 max-w-[200px] shrink-0 truncate rounded-full px-3.5 text-[13px] font-medium', focus === s.sample_id ? 'bg-foreground text-background' : 'bg-muted')}>
+                  {smp ? `${smp.position}${smp.hidden || !smp.name ? '' : ` · ${smp.name}`}` : ''}
+                </button>
+              )
+            })}
+          </div>
         </div>
-      </div>
 
-      <Card title={i.t('flavors_found')} hint={`${focused ? label(focused.sample_id) : i.t('all_samples')} · ${i.t('flavors_hint')}`}>
-        <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          <FlavorSunburst picks={picks} mine={myPicks} size={mode === 'staff' ? 460 : 320} />
-          <DescriptorList items={descriptorItems} />
-        </div>
-      </Card>
-
-      {focused ? (
-        <div className="grid gap-3 sm:gap-4 lg:grid-cols-2">
-          <Card title={i.t('attribute_profile')} hint={label(focused.sample_id)}>
-            <AttributeProfile stats={focused} form={form} myScore={myScoreFor(focused.sample_id)} />
-            <div className="mt-3"><Legend hasRef={focused.host_mean !== null} hasMe={!!myScoreFor(focused.sample_id)} /></div>
-          </Card>
-          <Card title={i.t('defects_found')} hint={`${label(focused.sample_id)} · ${i.t('cuppers')}: ${focused.scored_by}`}>
-            <CupHeat stats={focused} form={form} layout={layout} n={focused.scored_by} myScore={myScoreFor(focused.sample_id)} />
-          </Card>
-        </div>
-      ) : (
-        <Card title={i.t('defects_found')}>
-          {results.samples.every((s) => s.defects.length === 0) ? (
-            <p className="text-[13px] text-muted-foreground">{i.t('no_defects')}</p>
-          ) : (
-            <ul className="space-y-2 text-[13px]">
-              {results.samples.filter((s) => s.defects.length).map((s) => (
-                <li key={s.sample_id} className="flex flex-wrap items-baseline justify-between gap-x-3">
-                  <button type="button" onClick={() => setFocus(s.sample_id)} className="font-medium underline-offset-2 hover:underline">{label(s.sample_id)}</button>
-                  <span className="text-muted-foreground">
-                    {s.defects.map((d) => `${i.defect(d.defect)} (${d.cups})`).join(', ')} · {i.t('cups_flagged')}: {s.cups.filter((c) => c.flagged > 0).length}/{cups}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+        <Card title={i.t('flavors_found')} hint={`${focused ? label(focused.sample_id) : i.t('all_samples')} · ${i.t('flavors_hint')}`}>
+          <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <FlavorSunburst picks={picks} mine={myPicks} size={mode === 'staff' ? 460 : 320} />
+            <DescriptorList items={descriptorItems} />
+          </div>
         </Card>
-      )}
 
-      <Preferences results={results} samples={samples} people={people} />
-      <CompanyTable results={results} samples={samples} />
-    </div>
+        {focused ? (
+          <div className="grid gap-3 sm:gap-4 lg:grid-cols-2">
+            <Card title={i.t('attribute_profile')} hint={label(focused.sample_id)}>
+              <AttributeProfile stats={focused} form={form} myScore={myScoreFor(focused.sample_id)} />
+              <div className="mt-3"><Legend hasRef={focused.host_mean !== null} hasMe={!!myScoreFor(focused.sample_id)} /></div>
+            </Card>
+            <Card title={i.t('defects_found')} hint={`${label(focused.sample_id)} · ${i.t('cuppers')}: ${focused.scored_by}`}>
+              <CupHeat stats={focused} form={form} layout={layout} n={focused.scored_by} myScore={myScoreFor(focused.sample_id)} />
+            </Card>
+          </div>
+        ) : (
+          <Card title={i.t('defects_found')}>
+            {results.samples.every((s) => s.defects.length === 0) ? (
+              <p className="text-[13px] text-muted-foreground">{i.t('no_defects')}</p>
+            ) : (
+              <ul className="space-y-2 text-[13px]">
+                {results.samples.filter((s) => s.defects.length).map((s) => (
+                  <li key={s.sample_id} className="flex flex-wrap items-baseline justify-between gap-x-3">
+                    <button type="button" onClick={() => setFocus(s.sample_id)} className="font-medium underline-offset-2 hover:underline">{label(s.sample_id)}</button>
+                    <span className="text-muted-foreground">
+                      {s.defects.map((d) => `${i.defect(d.defect)} (${d.cups})`).join(', ')} · {i.t('cups_flagged')}: {s.cups.filter((c) => c.flagged > 0).length}/{cups}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        )}
+
+        <Preferences results={results} samples={samples} people={people} />
+        <CompanyTable results={results} samples={samples} />
+      </div>
+    </FlatCards.Provider>
   )
 }

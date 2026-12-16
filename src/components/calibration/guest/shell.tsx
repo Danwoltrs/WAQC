@@ -45,7 +45,7 @@ export function LanguageSelect({ value, onChange }: { value: Locale; onChange: (
 
 export function Brand() {
   return (
-    <span className="flex items-center gap-2">
+    <span className="flex shrink-0 items-center gap-2">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src="/logos/wolthers-logo-green.svg" alt="Wolthers & Associates" className="h-5 w-auto dark:hidden" />
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -57,7 +57,7 @@ export function Brand() {
 /** A centred message card: not found, not open yet, errors. */
 export function Notice({ title, body, action }: { title?: string; body: string; action?: React.ReactNode }) {
   return (
-    <div className="mx-auto mt-10 max-w-md rounded-[20px] border-[0.5px] border-border bg-card p-6 text-center">
+    <div className="mx-auto mt-10 max-w-md px-2 text-center">
       {title && <h1 className="mb-2 text-[18px] font-semibold">{title}</h1>}
       <p className="text-[14px] text-muted-foreground">{body}</p>
       {action && <div className="mt-4">{action}</div>}

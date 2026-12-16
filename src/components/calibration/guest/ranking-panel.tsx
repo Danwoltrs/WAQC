@@ -43,15 +43,15 @@ export function RankingPanel({ samples, order, note, onChange, onNote, readOnly 
         <p className="text-[13px] text-muted-foreground">{i.t('ranking_hint')}</p>
       </div>
 
-      <section className="rounded-[20px] border-[0.5px] border-border bg-card p-3">
-        <div className="mb-2 flex items-center justify-between px-1">
+      <section>
+        <div className="mb-2 flex items-center justify-between">
           <h3 className="text-[13px] font-semibold uppercase tracking-wide text-muted-foreground">{i.t('ranked')}</h3>
           {ranked.length > 0 && !readOnly && (
             <button type="button" onClick={() => onChange([])} className="text-[13px] text-muted-foreground underline-offset-2 hover:underline">{i.t('clear_ranking')}</button>
           )}
         </div>
         {ranked.length === 0 ? (
-          <p className="px-1 py-3 text-[13px] text-muted-foreground">{i.t('not_ranked')}</p>
+          <p className="py-3 text-[13px] text-muted-foreground">{i.t('not_ranked')}</p>
         ) : (
           <ol className="space-y-1.5">
             {ranked.map((s, idx) => (

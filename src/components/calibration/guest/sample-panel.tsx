@@ -26,7 +26,7 @@ export interface SamplePanelProps {
 
 function Section({ title, children, aside }: { title: string; children: React.ReactNode; aside?: React.ReactNode }) {
   return (
-    <section className="rounded-[20px] border-[0.5px] border-border bg-card p-4">
+    <section className="py-2">
       <div className="mb-3 flex items-baseline justify-between gap-2">
         <h3 className="text-[13px] font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
         {aside}

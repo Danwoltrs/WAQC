@@ -293,6 +293,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
   const done = form ? samples.filter((s) => drafts[s.id] && isComplete(form, drafts[s.id].attributes)).length : 0
 
   let body: React.ReactNode
+  const joining = !notFound && !!data && !me && !!status && acceptsScores(status)
   if (notFound) body = <Notice body={i.t('session_not_found')} />
   else if (!data) {
     body = loadError ? (
@@ -301,7 +302,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
       <p className="mt-16 text-center text-[14px] text-muted-foreground">{i.t('loading')}</p>
     )
   } else if (status === 'draft') body = <Notice title={data.session.title} body={i.t('session_draft')} />
-  else if (!me && status && acceptsScores(status)) body = <JoinForm session={data.session} onJoin={join} />
+  else if (joining) body = <JoinForm session={data.session} onJoin={join} />
   else if (!me) {
     // closed, never joined on this phone: the results are still public
     body = (
@@ -327,7 +328,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
             saveRanking(order, n)
           }}
         />
-        <section className="rounded-[20px] border-[0.5px] border-border bg-card p-4">
+        <section className="py-2">
           <AccountPanel account={data.account} code={code} onSignedOut={() => load()} />
         </section>
       </div>
@@ -340,7 +341,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
       <div className="space-y-3">
         <ResultsTab results={results} form={data.session.form} cups={data.session.cups_per_sample} layout={data.session.cup_layout} myScores={myScores} onLoad={loadResults} />
         {!data.account && (
-          <section className="rounded-[20px] border-[0.5px] border-border bg-card p-4">
+          <section className="py-2">
             <AccountPanel account={null} code={code} />
           </section>
         )}
@@ -353,7 +354,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
     const st = saveState[active.id]
     body = (
       <div className="space-y-3">
-        <div className="flex items-end justify-between gap-3 px-1">
+        <div className="flex items-end justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[12px] font-medium uppercase tracking-wide text-muted-foreground">
               {i.t('sample_n', { n: active.position })}
@@ -407,13 +408,13 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
       <div className="min-h-dvh bg-background text-foreground">
         <header className="sticky top-0 z-20 border-b-[0.5px] border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
           <div className="mx-auto flex max-w-[760px] items-center gap-2 px-4 pt-[max(10px,env(safe-area-inset-top))] pb-2">
+            <Brand />
             <div className="min-w-0 flex-1">
-              <Brand />
-              {data && (
-                <p className="mt-1 flex min-w-0 items-baseline gap-1.5 text-[13px]">
-                  <span className="truncate font-medium">{data.session.title}</span>
+              {data && !joining && (
+                <p className="flex min-w-0 items-baseline gap-1.5">
+                  <span className="line-clamp-2 text-[15px] font-bold leading-tight text-[#333333] dark:text-foreground">{data.session.title}</span>
                   {inSession && form && (
-                    <span className="shrink-0 tabular-nums text-muted-foreground">
+                    <span className="shrink-0 text-[13px] tabular-nums text-muted-foreground">
                       <span aria-hidden>{done}/{samples.length}</span>
                       <span className="sr-only">{i.t('progress', { done, total: samples.length })}</span>
                     </span>
@@ -552,7 +553,7 @@ function JoinForm({ session, onJoin }: { session: GuestSessionView; onJoin: (b: 
   const field = 'h-12 w-full rounded-[12px] border-[0.5px] border-border bg-background px-3.5 text-[16px] outline-none focus:ring-2 focus:ring-[var(--cal-you)]/40'
 
   return (
-    <form onSubmit={submit} className="mx-auto mt-4 max-w-md space-y-4 rounded-[20px] border-[0.5px] border-border bg-card p-5" noValidate>
+    <form onSubmit={submit} className="mx-auto mt-4 max-w-md space-y-4" noValidate>
       <div>
         <p className="text-[12px] font-medium uppercase tracking-wide text-muted-foreground">{i.t('calibration')}</p>
         <h1 className="text-[22px] font-semibold leading-tight">{session.title}</h1>
