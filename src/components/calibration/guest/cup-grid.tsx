@@ -3,15 +3,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { BottomSheet, BottomSheetContent, BottomSheetDescription, BottomSheetTitle } from '@/components/ui/bottom-sheet'
 import { defectKind, intensityChoices } from '@/lib/calibration/forms'
-import type { CalibrationDefect, CupDefect, CupLayout } from '@/lib/calibration/types'
+import type { CalibrationDefect, CupDefect } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
-import { CupRows } from '../cup-rows'
 import { useI18n } from '../i18n-context'
 
 export interface CupGridProps {
   cups: number
-  /** How the cups stand on the table; the grid mirrors it. */
-  layout: CupLayout
   defects: CalibrationDefect[]
   value: CupDefect[]
   onChange: (v: CupDefect[]) => void
@@ -21,16 +18,17 @@ export interface CupGridProps {
 const FAULT = '#ef4444'
 const TAINT = '#d97706'
 
-/**
- * Every cup of the lot as a tappable bowl, laid out as on the table. A clean cup is an empty ring; a
- * marked cup is filled (amber for a taint, red for a fault) and always
- * carries its intensity and the defect's initials, so the state never rests
- * on colour alone.
- */
 /** How long the chosen intensity stays in view before the panel slides away. */
 const CLOSE_AFTER_MS = 350
 
-export function CupGrid({ cups, layout, defects, value, onChange, disabled }: CupGridProps) {
+/**
+ * Every cup of the lot as a tab in one row, up to twelve across a phone. A
+ * clean cup shows its number; a marked cup is filled (amber for a taint, red
+ * for a fault) and carries its number, the defect's initials and the
+ * intensity, so the state never rests on colour alone. Tapping a tab opens
+ * the defect panel.
+ */
+export function CupGrid({ cups, defects, value, onChange, disabled }: CupGridProps) {
   const i = useI18n()
   const [open, setOpen] = useState<number | null>(null)
   // The defect type tapped in the panel, held until an intensity is picked
@@ -95,36 +93,40 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled }: Cu
 
   return (
     <div>
-      <CupRows cups={cups} layout={layout}>
-        {(cup) => {
+      <div role="group" aria-label={i.t('cups')} className="flex w-full overflow-hidden rounded-xl border-[0.5px] border-border bg-background">
+        {Array.from({ length: cups }, (_, k) => k + 1).map((cup) => {
           const d = byCup.get(cup)
           const kind = d ? defectKind(defOf.get(d.defect), d.intensity) : null
           const color = kind === 'fault' ? FAULT : kind === 'taint' ? TAINT : undefined
           return (
             <button
+              key={cup}
               type="button"
               disabled={disabled}
               onClick={() => openCup(cup)}
               aria-label={`${i.t('cup_n', { n: cup })}: ${d ? `${i.defect(d.defect)} ${d.intensity}` : i.t('clean')}`}
+              aria-current={open === cup || undefined}
               className={cn(
-                'relative flex h-full w-full flex-col items-center justify-center rounded-full border-2 text-[11px] font-semibold leading-tight transition-transform active:scale-95 disabled:opacity-60',
-                d ? 'border-transparent text-white' : 'border-border bg-background text-muted-foreground',
+                'flex h-[52px] min-w-0 flex-1 flex-col items-center justify-center leading-none transition-colors disabled:opacity-60',
+                cup > 1 && 'border-l-[0.5px] border-border',
+                d ? 'text-white' : 'text-muted-foreground active:bg-muted',
+                open === cup && 'shadow-[inset_0_0_0_2px_hsl(var(--foreground))]',
               )}
               style={d ? { background: color } : undefined}
             >
               {d ? (
                 <>
-                  <span className="text-[12px]">{initials(d.defect)}</span>
-                  <span className="text-[15px] tabular-nums">{d.intensity}</span>
+                  <span className="text-[9px] tabular-nums opacity-85">{cup}</span>
+                  <span className="mt-[3px] text-[10px] font-semibold">{initials(d.defect)}</span>
+                  <span className="mt-[2px] text-[14px] font-semibold tabular-nums">{d.intensity}</span>
                 </>
               ) : (
-                <span className="text-[15px] tabular-nums">{cup}</span>
+                <span className="text-[15px] font-semibold tabular-nums">{cup}</span>
               )}
-              {d && <span className="absolute -top-1.5 -right-1.5 grid h-[18px] w-[18px] place-items-center rounded-full bg-background text-[9px] text-foreground shadow ring-1 ring-border">{cup}</span>}
             </button>
           )
-        }}
-      </CupRows>
+        })}
+      </div>
 
       <BottomSheet open={open !== null} onOpenChange={(o) => !o && done()}>
         <BottomSheetContent className="max-h-[88dvh] overflow-y-auto px-5">

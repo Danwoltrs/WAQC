@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { ChevronUp, Minus, Plus } from 'lucide-react'
 import type { AttributeScaleType } from '@/types/attribute-scales'
 import type { AttributeWithScale } from '@/types/cupping-templates'
@@ -62,14 +62,25 @@ function ScoreBox({ scale, value, onChange, label, disabled }: { scale: Attribut
       }}
       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
       className={cn(
-        'h-11 w-[4.75rem] shrink-0 rounded-xl border-[0.5px] border-border bg-background px-2 text-center text-[20px] font-semibold tabular-nums',
+        'h-10 w-[4.5rem] shrink-0 rounded-xl border-[0.5px] border-border bg-background px-2 text-center text-[18px] font-semibold tabular-nums',
         'placeholder:text-muted-foreground focus:border-[#556b2f] focus:outline-none focus:ring-2 focus:ring-[#556b2f]/25 disabled:opacity-60',
       )}
     />
   )
 }
 
-const STEP_BTN = 'grid h-11 w-11 shrink-0 place-items-center rounded-full border-[0.5px] border-border bg-background disabled:opacity-40'
+/** "Fragrance/Aroma" may wrap after the slash on a narrow phone. */
+function breakAtSlash(text: string) {
+  const parts = text.split('/')
+  return parts.map((part, k) => (
+    <Fragment key={k}>
+      {part}
+      {k < parts.length - 1 && <>/<wbr /></>}
+    </Fragment>
+  ))
+}
+
+const STEP_BTN = 'grid h-10 w-10 shrink-0 place-items-center rounded-full border-[0.5px] border-border bg-background disabled:opacity-40'
 
 /**
  * One attribute of the form, sized for a thumb. Every scored attribute takes
@@ -87,13 +98,13 @@ export function AttributeInput({ attribute, value, onChange, disabled, onOpen }:
       type="button"
       onClick={onOpen}
       aria-label={i.t('score_attribute', { name: label })}
-      className="-my-2 inline-flex min-h-[40px] items-center gap-1 py-2 text-left text-[14px] font-semibold"
+      className="-my-2 inline-flex min-h-[40px] min-w-0 items-center gap-1 py-2 text-left text-[14px] font-semibold leading-tight"
     >
-      {label}
+      <span className="min-w-0">{breakAtSlash(label)}</span>
       <ChevronUp aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
     </button>
   ) : (
-    <span className="text-[14px] font-semibold">{label}</span>
+    <span className="min-w-0 text-[14px] font-semibold">{breakAtSlash(label)}</span>
   )
 
   if (scale.type === 'wording') {
@@ -106,14 +117,14 @@ export function AttributeInput({ attribute, value, onChange, disabled, onOpen }:
       onChange(values[Math.min(values.length - 1, Math.max(0, idx + dir))])
     }
     return (
-      <fieldset className="space-y-2" disabled={disabled}>
+      <fieldset className="space-y-1.5" disabled={disabled}>
         <legend className="sr-only">{label}</legend>
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div>{name}</div>
-            <div className="truncate text-[12px] text-muted-foreground">{value === null ? i.t('not_scored') : word ? i.form(word) : ''}</div>
+            <div className="truncate text-[12px] leading-tight text-muted-foreground">{value === null ? i.t('not_scored') : word ? i.form(word) : ''}</div>
           </div>
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1">
             <button type="button" disabled={disabled || idx === 0} onClick={() => step(-1)} aria-label={`${label} −`} className={STEP_BTN}>
               <Minus className="h-4 w-4" />
             </button>
@@ -123,7 +134,7 @@ export function AttributeInput({ attribute, value, onChange, disabled, onOpen }:
             </button>
           </div>
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-1">
           {options.map((o) => (
             <button
               key={`${o.label}-${o.value}`}
@@ -131,7 +142,7 @@ export function AttributeInput({ attribute, value, onChange, disabled, onOpen }:
               aria-pressed={value === o.value}
               onClick={() => onChange(value === o.value ? null : o.value)}
               className={cn(
-                'min-h-[40px] rounded-full border-[0.5px] border-border px-3 text-[13px] transition-colors',
+                'min-h-[34px] rounded-full border-[0.5px] border-border px-2.5 text-[12.5px] transition-colors',
                 value === o.value ? 'border-transparent bg-[#556b2f] text-white' : 'bg-background hover:bg-muted',
               )}
             >
@@ -176,15 +187,21 @@ export function AttributeInput({ attribute, value, onChange, disabled, onOpen }:
     onChange(next)
   }
   return (
-    <div className="space-y-1.5">
+    <div>
       <div className="flex items-center justify-between gap-2">
         {name}
-        <ScoreBox scale={scale} value={value} onChange={onChange} label={label} disabled={disabled} />
+        <div className="flex shrink-0 items-center gap-1">
+          <button type="button" disabled={disabled || idx === 0} onClick={() => step(-1)} aria-label={`${label} −`} className={STEP_BTN}>
+            <Minus className="h-4 w-4" />
+          </button>
+          <ScoreBox scale={scale} value={value} onChange={onChange} label={label} disabled={disabled} />
+          <button type="button" disabled={disabled || idx === values.length - 1} onClick={() => step(1)} aria-label={`${label} +`} className={STEP_BTN}>
+            <Plus className="h-4 w-4" />
+          </button>
+        </div>
       </div>
       <div className="flex items-center gap-2">
-        <button type="button" disabled={disabled || idx === 0} onClick={() => step(-1)} aria-label={`${label} −`} className={STEP_BTN}>
-          <Minus className="h-4 w-4" />
-        </button>
+        <span aria-hidden className="w-4 shrink-0 text-[11px] text-muted-foreground tabular-nums">{i.num(values[0])}</span>
         <input
           type="range"
           aria-label={label}
@@ -195,15 +212,9 @@ export function AttributeInput({ attribute, value, onChange, disabled, onOpen }:
           value={idx < 0 ? Math.floor(values.length / 2) : idx}
           onChange={(e) => onChange(values[Number(e.target.value)])}
           onPointerDown={() => { if (idx < 0) onChange(mid) }}
-          className={cn('calibration-range h-11 w-full cursor-pointer', idx < 0 && 'is-empty')}
+          className={cn('calibration-range h-8 min-w-0 flex-1 cursor-pointer', idx < 0 && 'is-empty')}
         />
-        <button type="button" disabled={disabled || idx === values.length - 1} onClick={() => step(1)} aria-label={`${label} +`} className={STEP_BTN}>
-          <Plus className="h-4 w-4" />
-        </button>
-      </div>
-      <div className="flex justify-between px-[52px] text-[11px] text-muted-foreground tabular-nums">
-        <span>{i.num(values[0])}</span>
-        <span>{i.num(values[values.length - 1])}</span>
+        <span aria-hidden className="w-4 shrink-0 text-right text-[11px] text-muted-foreground tabular-nums">{i.num(values[values.length - 1])}</span>
       </div>
     </div>
   )
