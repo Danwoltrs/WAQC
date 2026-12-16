@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ROLES, ROLE_SHORT, OTHER_SHIPPERS, inventCompany, inventPerson, inventEmail, inventAddress, scramble } from '../dictionary/pool.mjs'
-import { buildDictionary } from '../dictionary/build-dictionary.mjs'
+import { buildDictionary, nineSerials } from '../dictionary/build-dictionary.mjs'
 import { createSwapper } from '../guard/swap.mjs'
 
 const seed = 'test-seed'
@@ -292,4 +292,64 @@ test('find-lots: cuppers are counted per lot and session, commodity and CVA apar
   assert.equal(by.get('s1|a').commodity.size, 2)
   assert.equal(by.get('s1|a').cva.size, 1)
   assert.equal(by.size, 1)
+})
+
+test('a certificate number the patterns do not cover gets its own entry', () => {
+  const { dict, realNames } = buildDictionary(input({ lotRows: [{ id: uuid(7), certificate_number: '1234/25' }, { id: uuid(8), contract_number: 'ABCDEF-2041' }] }))
+  assert.match(dict.names['1234/25'], /^\d{4}\/\d{2}$/)
+  assert.notEqual(dict.names['1234/25'], '1234/25')
+  assert.ok(dict.names['ABCDEF-2041'])
+  assert.ok(realNames.includes('1234/25'))
+})
+
+test('numbers the patterns cover are left to them, whatever their shape', () => {
+  const { dict } = buildDictionary(input({ lotRows: [{ id: uuid(7), certificate_number: '004417/26', contract_number: '40112/26QC', other_number: 'ABCD-002208/26', seller_reference: '000031-BR/26' }] }))
+  for (const v of ['004417/26', '40112/26QC', 'ABCD-002208/26', '000031-BR/26']) assert.equal(dict.names[v], undefined, v)
+})
+
+// Found on the first live build, from the printed column review.
+test('a state registration and a Fairtrade id are replaced like a tax id', () => {
+  const { dict } = buildDictionary(input({ companies: [{ id: 'c9', name: 'Some Coop Ltda', document_ie: '123.456.789.110', flo_id: 'FLO 28841' }] }))
+  assert.match(dict.names['123.456.789.110'], /^\d{3}\.\d{3}\.\d{3}\.\d{3}$/)
+  assert.notEqual(dict.names['123.456.789.110'], '123.456.789.110')
+  assert.ok(dict.names['FLO 28841'])
+})
+
+test('a setting stored in a column named after email is not an identity', () => {
+  const { dict, usedColumns } = buildDictionary(input({ contacts: [{ id: 'p7', name: 'Maria Verdadeira', email: 'maria@realbuyer.com', portal_email_policy: 'weekly_digest' }] }))
+  assert.equal(dict.names.weekly_digest, undefined)
+  assert.ok(!usedColumns.includes('contacts.portal_email_policy'))
+  assert.ok(dict.names['maria@realbuyer.com'])
+})
+
+test('a container size is not a reference', () => {
+  const { dict } = buildDictionary(input({ lotRows: [{ id: uuid(7), container_size: '40HC', container_nr: 'MSKU1234567' }] }))
+  assert.equal(dict.names['40HC'], undefined)
+  assert.ok(dict.names.MSKU1234567)
+})
+
+test('a short number pair is a screen size or a ratio, not a reference', () => {
+  const { dict } = buildDictionary(input({ lotRows: [{ id: uuid(7), seller_contract_nr: '14/16', buyer_contract_nr: '17/18', exporter_contract_nr: '027/26', shipper_contract_nr: 'RS-41' }] }))
+  assert.equal(dict.names['14/16'], undefined)
+  assert.equal(dict.names['17/18'], undefined)
+  assert.ok(dict.names['027/26'])
+  assert.ok(dict.names['RS-41'] === undefined) // four characters: identifies nothing
+})
+
+test('the free-range count reads every text of every row', () => {
+  assert.deepEqual(nineSerials([{ a: 'SAG-912345/26', b: 'x 91234/26QC y', c: 912345, tracking_number: 'SAN-91234/26' }, { d: '904417/26 and R-BR-900001/26', e: 'SAG-011895/26 41871/26' }]), { certificates: 3, contracts: 1 })
+  assert.deepEqual(nineSerials([{ a: 'SAG-011895/26', b: '41871/26', c: '12/2026' }]), { certificates: 0, contracts: 0 })
+})
+
+test("what stands on Wolthers' own record is never replaced, even when another company shares it", () => {
+  const { dict, realNames } = buildDictionary(input({ companies: [
+    { id: 'c4', name: 'Wolthers & Associates', fantasy_name: 'Wolthers', street: 'Rua XV de Novembro', zip_code: '11010-150', phone: '+55 13 3213-9000' },
+    { id: 'c8', name: 'Neighbour Corretora Ltda', street: 'Rua XV de Novembro,', zip_code: '11010-150', phone: '+55 13 3213-9000', address: 'Rua XV de Novembro, 200' },
+  ] }))
+  for (const own of ['Rua XV de Novembro,', 'Rua XV de Novembro', '11010-150', '+55 13 3213-9000']) {
+    assert.equal(dict.names[own], undefined, own)
+    assert.ok(!realNames.includes(own), own)
+  }
+  assert.ok(dict.names['Neighbour Corretora Ltda'])
+  assert.ok(dict.names['Rua XV de Novembro, 200'])
 })

@@ -55,6 +55,9 @@ export function classify(req, cfg) {
   }
   const read = READ_METHODS.has(method)
 
+  // Content carried inside the address itself: nothing is asked of anybody.
+  if (url.protocol === 'data:' || url.protocol === 'blob:') return { action: 'pass', reason: 'inline content' }
+
   if (url.host === hostOf(cfg.appOrigin)) return { action: 'pass', reason: 'the local app' }
 
   if (url.host === hostOf(cfg.supabaseOrigin)) {

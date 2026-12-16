@@ -245,3 +245,21 @@ test('recheck fails a still whose text was not kept, or whose picture is gone', 
   assert.deepEqual(recheckStills(opts), ['03-grading: the picture is missing'])
   rmSync(dir, { recursive: true, force: true })
 })
+
+test('real certificate numbers of every shape in the register fail', () => {
+  const f = scanText('004417/26 ABCD-002208/26 000031-BR/26 PILAO-000045/26 r-br-031102/26', { realNames })
+  assert.deepEqual(kinds(f), ['certificate', 'certificate', 'certificate', 'certificate', 'certificate'])
+})
+
+test('a real certificate number written the way an address or file name writes it fails', () => {
+  assert.deepEqual(kinds(scanText('open /certificate/x/004417_26 or SAG-011895_26.pdf', { realNames })), ['certificate', 'certificate'])
+})
+
+test('a real contract number with a suffix fails', () => {
+  const f = scanText('Contract 40112/26QC', { realNames })
+  assert.deepEqual(kinds(f), ['contract'])
+})
+
+test('invented numbers of every shape pass', () => {
+  assert.deepEqual(scanText('904417/26 ABCD-902208/26 900031-BR/26 90112/26QC R-BR-931102/26 /certificate/x/904417_26', { realNames }), [])
+})

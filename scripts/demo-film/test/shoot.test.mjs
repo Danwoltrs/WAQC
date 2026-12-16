@@ -41,6 +41,7 @@ const pages = {
   '/real-name-in-a-field': () => html('<p>Shipper</p><input value="Serra Alta"><select><option selected>Kestrel Bay</option></select>'),
   '/live-updates': () => html(`<p>Alder</p><script>new WebSocket('${supabaseOrigin.replace('http', 'ws')}/realtime/v1/websocket')</script>`),
   '/late': () => html(`<p id="out">Alder</p>`),
+  '/long': () => html('<p>Alder</p><div style="height:3000px"></div><p>Finch</p>'),
 }
 
 const app = http.createServer((req, res) => {
@@ -105,6 +106,13 @@ test('the still is taken at twice the viewport, in the size asked for', async ()
   const png = readFileSync(join(env.promote.stillsDir, 't-phone.png'))
   assert.equal(png.readUInt32BE(16), 780)
   assert.equal(png.readUInt32BE(20), 1688)
+})
+
+test('fullPage takes the whole length of a page that scrolls', async () => {
+  await shootScreen(capture.page, capture.guard, { name: 't-long', url: `${appOrigin}/long`, viewport: { width: 390, height: 844 }, fullPage: true }, env)
+  const png = readFileSync(join(env.promote.stillsDir, 't-long.png'))
+  assert.equal(png.readUInt32BE(16), 780)
+  assert.ok(png.readUInt32BE(20) > 6000)
 })
 
 test('what the page reads from the database arrives with the invented name', async () => {

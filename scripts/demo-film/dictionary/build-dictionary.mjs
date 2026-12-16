@@ -14,17 +14,15 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createSwapper } from '../guard/swap.mjs'
+import { createSwapper, certificatePattern, contractPattern } from '../guard/swap.mjs'
 import { ROLES, ROLE_SHORT, SECOND_IMPORTER, OTHER_SHIPPERS, inventCompany, inventPerson, inventEmail, inventAddress, scramble } from './pool.mjs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const CERTIFICATE = /^(?:R-)?[A-Z]{2,3}-\d{4,6}\/\d{2}$/
-const CONTRACT = /^\d{5}\/\d{2}$/
 const DATE = /^\d{4}-\d{2}-\d{2}/
 
 const EMAIL_COL = /email|e_mail/i
 const PHONE_COL = /phone|mobile|whatsapp|fax/i
-const TAX_COL = /tax|cnpj|vat|registration/i
+const TAX_COL = /tax|cnpj|vat|registration|document_|flo_id/i
 const POSTAL_COL = /zip|postal/i
 const ADDRESS_COL = /address|street/i
 const NAME_COL = /name/i
@@ -32,6 +30,7 @@ const SHORT_NAME_COL = /fantasy|short|trade|display/i
 const FIRST_NAME_COL = /first/i
 const LAST_NAME_COL = /last|surname|family/i
 const LOT_COL = /ref|number|nr|mark|ico|container|seal|lot|vessel|booking/i
+const NOT_A_REFERENCE_COL = /size|type|count|weight/i
 
 // Words that are places or the trade itself, not identities. A company or
 // person recorded under one of these alone is not renamed: swapping the word
@@ -46,8 +45,14 @@ const usable = (v, min = 4) => typeof v === 'string' && v.trim().length >= min &
 // A scrambled value becomes a whole-word key. A plain word, or a plain number
 // short enough to be a year, a count or a postal code, would rewrite ordinary
 // text everywhere, and identifies nobody.
-const scrambleable = (v) => /\d/.test(v) && !(/^\d+$/.test(v) && v.length < 7)
-const patterned = (v) => CERTIFICATE.test(v) || CONTRACT.test(v) || /^SAN-/i.test(v)
+// The same goes for a value with fewer than five letters and digits ("14/16"
+// is a screen size, "RS-41" identifies nothing).
+const scrambleable = (v) => /\d/.test(v) && !(/^\d+$/.test(v) && v.length < 7) && (v.match(/[\p{L}\p{N}]/gu) ?? []).length >= 5
+// A value the swap's own patterns rewrite needs no entry. Any other shape of
+// certificate or contract number gets one.
+// A column named after email can hold a setting ("portal_email_policy"): only an address is one.
+const isEmail = (k, v) => v.includes("@")
+const patterned = (v) => certificatePattern().test(v) || contractPattern().test(v) || /^SAN-/i.test(v)
 
 const WORD = /[\p{L}\p{N}]+/gu
 const WORD_CHAR = /[\p{L}\p{N}]/u
@@ -105,7 +110,12 @@ const MAX_TRIES = 400
  */
 export function buildDictionary({ seed, companies, contacts, profiles, lotRows, roles, intakeContract, lotNameColumns = [], notIdentities = [] }) {
   const notNames = new Set(notIdentities.map(fold))
-  const identity = (v, min) => usable(v, min) && !notNames.has(fold(v))
+  // Wolthers' own street, postal code, phone and tax id are shown as they are,
+  // also when another company in the register shares them.
+  const ownKey = (v) => fold(v).replace(/[\s,.;:]+$/, '')
+  const own = new Set(companies.filter((c) => Object.entries(c).some(([k, v]) => NAME_COL.test(k) && typeof v === 'string' && /\bwolthers\b/i.test(v)))
+    .flatMap((c) => Object.values(c).filter((v) => typeof v === 'string' && v.trim().length >= 4).map(ownKey)))
+  const identity = (v, min) => usable(v, min) && !notNames.has(fold(v)) && !own.has(ownKey(v))
   /** @returns {Array<[string, string, boolean, number, string]>} */
   const scrambled = (v, k) => (scrambleable(v.trim()) ? [[v, scramble(seed, v.trim()), false, 4, k]] : [])
   const isWolthers = (row) => Object.entries(row).some(([k, v]) => NAME_COL.test(k) && typeof v === 'string' && /\bwolthers\b/i.test(v))
@@ -142,7 +152,8 @@ export function buildDictionary({ seed, companies, contacts, profiles, lotRows, 
       company: true,
       source: 'companies',
       pairs: (n) => strings(c).flatMap(([k, v]) => {
-        if (EMAIL_COL.test(k) || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.trim())) return [[v, inventEmail('contact', long(n)), true, 4, k]]
+        if (isEmail(k, v)) return [[v, inventEmail('contact', long(n)), true, 4, k]]
+        if (EMAIL_COL.test(k)) return []
         if (PHONE_COL.test(k) || TAX_COL.test(k) || POSTAL_COL.test(k)) return scrambled(v, k)
         if (ADDRESS_COL.test(k)) return [[v, inventAddress(seed, `${c.id}:${k}:${n}`), true, 4, k]]
         if (NAME_COL.test(k)) return [[v, role && SHORT_NAME_COL.test(k) ? role.short : long(n), true, 2, k]]
@@ -162,7 +173,8 @@ export function buildDictionary({ seed, companies, contacts, profiles, lotRows, 
           const person = inventPerson(seed, n ? `${p.id}#${n}` : p.id)
           const company = wolthers ? 'Wolthers' : companyName.get(p.company_id)?.(0) ?? inventCompany(seed, `mail:${p.id}:${n}`)
           return strings(p).flatMap(([k, v]) => {
-            if (EMAIL_COL.test(k)) return [[v, inventEmail(person.name, company), true, 4, k]]
+            if (isEmail(k, v)) return [[v, inventEmail(person.name, company), true, 4, k]]
+            if (EMAIL_COL.test(k)) return []
             if (PHONE_COL.test(k)) return scrambled(v, k)
             if (NAME_COL.test(k)) return [[v, FIRST_NAME_COL.test(k) ? person.first : LAST_NAME_COL.test(k) ? person.last : person.name, true, 4, k]]
             return []
@@ -184,7 +196,7 @@ export function buildDictionary({ seed, companies, contacts, profiles, lotRows, 
         const value = v.trim()
         if (k === 'tracking_number' || patterned(value)) return []
         if (lotNameColumns.includes(k)) return [[value, inventCompany(seed, `lot:${fold(value)}#${n}`), true, 4, k]]
-        if (LOT_COL.test(k)) return scrambled(value, k)
+        if (LOT_COL.test(k) && !NOT_A_REFERENCE_COL.test(k)) return scrambled(value, k)
         return []
       }),
     })
@@ -281,9 +293,26 @@ async function selectAll(supabase, table, columns = '*', filter = (q) => q) {
   }
 }
 
+/**
+ * How many certificate serials and contract numbers in these rows start with 9.
+ * The swap and the scan both rest on the answer being none.
+ * @param {object[]} rows
+ */
+export function nineSerials(rows) {
+  let certificates = 0
+  let contracts = 0
+  for (const row of rows) {
+    for (const v of Object.values(row)) {
+      if (typeof v !== 'string') continue
+      certificates += [...v.matchAll(certificatePattern())].filter((m) => !/SAN-$/i.test(m[1]) && m[2].startsWith('9')).length
+      contracts += [...v.matchAll(contractPattern())].filter((m) => m[1].startsWith('9')).length
+    }
+  }
+  return { certificates, contracts }
+}
+
 // Text columns of the lot tables that hold a name rather than a reference.
 const LOT_NAME_COLUMNS = ['supplier', 'issued_to']
-const NINE_CONTRACT = /(?<![A-Za-z]-)(?<![\d/])\b9\d{4}\/\d{2}\b(?!\/)/
 
 async function main() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -315,12 +344,9 @@ async function main() {
 
   // The promise the swap and the scan both rest on: no real serial or contract
   // number starts with 9, anywhere.
-  const { count: nineCertificates, error } = await supabase
-    .from('certificates').select('id', { count: 'exact', head: true }).like('certificate_number', '%-9_____/%')
-  if (error) throw new Error(`certificates: ${error.message}`)
-  if (nineCertificates) throw new Error(`${nineCertificates} real certificate serials start with 9: the invented range is not free`)
-  const nineContracts = lotRows.reduce((n, r) => n + Object.values(r).filter((v) => typeof v === 'string' && NINE_CONTRACT.test(v)).length, 0)
-  if (nineContracts) throw new Error(`${nineContracts} real contract numbers start with 9: the invented range is not free`)
+  const nine = nineSerials([...samples, ...certificates, ...contracts]) // every column, whatever lotSkipColumns drops
+  if (nine.certificates) throw new Error(`${nine.certificates} real certificate serials start with 9: the invented range is not free`)
+  if (nine.contracts) throw new Error(`${nine.contracts} real contract numbers start with 9: the invented range is not free`)
   if (lots.intakeContract && String(lots.intakeContract).startsWith('9')) throw new Error('the intake contract number starts with 9')
 
   const previous = existsSync(join(PRIVATE, 'dictionary.json')) ? JSON.parse(readFileSync(join(PRIVATE, 'dictionary.json'), 'utf8')) : null

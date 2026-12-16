@@ -72,3 +72,9 @@ test('the functions the app needs for reading are listed, the ones that write ar
     assert.ok(!READ_RPCS.includes(writes), writes)
   }
 })
+
+test('a data: or blob: address carries its own content and reaches nobody', () => {
+  assert.equal(classify({ method: 'GET', url: 'data:application/octet-stream;base64,AGFzbQEAAAA=' }, cfg).action, 'pass')
+  assert.equal(classify({ method: 'GET', url: 'blob:http://localhost:3000/5b1f' }, cfg).action, 'pass')
+  assert.equal(classify({ method: 'GET', url: 'file:///etc/hosts' }, cfg).action, 'deny')
+})

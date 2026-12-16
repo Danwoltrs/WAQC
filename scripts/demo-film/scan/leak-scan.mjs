@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import * as mupdf from 'mupdf'
 import jsQRModule from 'jsqr'
 import { PNG } from 'pngjs'
+import { certificatePattern, contractPattern } from '../guard/swap.mjs'
 
 const jsQR = /** @type {any} */ (jsQRModule).default ?? jsQRModule
 const here = dirname(fileURLToPath(import.meta.url))
@@ -27,8 +28,6 @@ export const DEFAULT_RAW_DIR = join(here, '../.private/raw')
 const WORD = /[\p{L}\p{N}]+/gu
 const WORD_CHAR = /[\p{L}\p{N}]/u
 const SAN = /SAN-\d{4,6}\/\d{2}/gi
-const CERTIFICATE = /\b((?:R-)?[A-Z]{2,3}-)(\d{6})\/\d{2}\b/g
-const CONTRACT = /(?<![A-Za-z]-)(?<![\d/])\b(\d{5})\/\d{2}\b(?!\/)/g
 const EMAIL = /[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/g
 const EMOJI = /\p{Emoji_Presentation}/gu
 
@@ -80,10 +79,11 @@ export function scanText(text, { realNames, allow = [] }) {
   }
 
   for (const m of flat.matchAll(SAN)) findings.push({ kind: 'san', match: m[0] })
-  for (const m of flat.matchAll(CERTIFICATE)) {
-    if (m[1].toUpperCase() !== 'SAN-' && !m[2].startsWith('9')) findings.push({ kind: 'certificate', match: m[0] })
+  // Also the way an address or a file name writes it: 011895_26.
+  for (const m of flat.matchAll(certificatePattern('\\/_'))) {
+    if (!/SAN-$/i.test(m[1]) && !m[2].startsWith('9')) findings.push({ kind: 'certificate', match: m[0] })
   }
-  for (const m of flat.matchAll(CONTRACT)) {
+  for (const m of flat.matchAll(contractPattern())) {
     if (!m[1].startsWith('9')) findings.push({ kind: 'contract', match: m[0] })
   }
   for (const m of flat.matchAll(EMAIL)) {

@@ -5,6 +5,7 @@
 //      references) by exact, case-insensitive, whole-token match;
 //   2. certificate numbers, by pattern: the six-digit serial is replaced;
 //   3. contract numbers, by pattern: the five-digit number is replaced.
+// A number of any other shape is a dictionary name (the builder adds it).
 // Invented serials always start with 9, which no real one does, so the leak
 // scan can tell them apart and a second pass leaves them alone.
 //
@@ -18,8 +19,17 @@ import { createHmac } from 'node:crypto'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const WORD = /[\p{L}\p{N}]+/gu
 const WORD_CHAR = /[\p{L}\p{N}]/u
-const CERTIFICATE = /\b((?:R-)?[A-Z]{2,3}-)(\d{6})(\/\d{2})\b/g
-const CONTRACT = /(?<![A-Za-z]-)(?<![\d/])\b(\d{5})(\/\d{2})\b(?!\/)/g
+
+// The shapes the live register holds: an optional prefix of up to three parts
+// ("SAG-", "R-BR-", "ABCD-", "DK2-"), a six-digit serial, an optional origin
+// suffix ("-BR") and the year. Contracts are five digits and the year, often
+// followed by a suffix ("QC", "A.2"), which is kept. Each call gives a fresh
+// pattern, so no two callers share a position.
+// Groups: 1 prefix, 2 serial, 3 the rest.
+export const certificatePattern = (separator = '\\/') =>
+  new RegExp(`((?:[A-Z][A-Z0-9]{0,5}-){0,3})(?<!\\d)(\\d{6})((?:-[A-Z]{2,3})?[${separator}]\\d{2})(?![\\d/])`, 'gi')
+// Groups: 1 number, 2 the year.
+export const contractPattern = () => /(?<![A-Za-z]-)(?<![\d/])\b(\d{5})(\/\d{2})(?![\d/])/g
 
 /**
  * Lower case that never changes the length of the text, so an index into the
@@ -102,9 +112,9 @@ export function createSwapper(dict) {
   function swapText(text) {
     if (typeof text !== 'string' || text === '') return text
     return swapNames(text)
-      .replace(CERTIFICATE, (whole, prefix, serial, year) =>
-        prefix === 'SAN-' ? whole : prefix + inventSerial(seed, serial) + year)
-      .replace(CONTRACT, (_whole, serial, year) => inventSerial(seed, serial) + year)
+      .replace(certificatePattern(), (whole, prefix, serial, rest) =>
+        /SAN-$/i.test(prefix) ? whole : prefix + inventSerial(seed, serial) + rest)
+      .replace(contractPattern(), (_whole, serial, year) => inventSerial(seed, serial) + year)
   }
 
   /**
@@ -117,8 +127,8 @@ export function createSwapper(dict) {
     if (typeof value === 'string') {
       if (key === 'tracking_number') return value
       if (UUID.test(value)) return value
-      // Images cannot be read by the leak scan: logos and signatures go.
-      if ((key && /logo/i.test(key)) || value.startsWith('data:image/')) return /** @type {any} */ (null)
+      // Images cannot be read by the leak scan: logos, photographs and signatures go.
+      if ((key && /logo|photo|avatar/i.test(key)) || value.startsWith('data:image/')) return /** @type {any} */ (null)
       return /** @type {any} */ (swapText(value))
     }
     if (Array.isArray(value)) return /** @type {any} */ (value.map((v) => swapJson(v, key)))

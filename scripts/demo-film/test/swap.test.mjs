@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createSwapper, inventSerial } from '../guard/swap.mjs'
+import { createSwapper, inventSerial, certificatePattern, contractPattern } from '../guard/swap.mjs'
 
 const dict = {
   seed: 'test-seed',
@@ -89,4 +89,31 @@ test('unswapText restores only the reverse entries', () => {
     '?contract_number=eq.41871%2F26&x=41871/26',
   )
   assert.equal(s.unswapText('Serra do Vale 95555/26'), 'Serra do Vale 95555/26')
+})
+
+// The shapes below are the ones the live register holds (counted, not guessed).
+test('certificate numbers with no prefix, a long prefix or a suffix are invented', () => {
+  const out = s.swapText('004417/26, ABCD-002208/26, PILAO-000045/26, DK2-000123/26, 000031-BR/26, R-BR-031102/26, R-004420/26, CAFE-BR-000012/26')
+  assert.match(out, /^9\d{5}\/26, ABCD-9\d{5}\/26, PILAO-9\d{5}\/26, DK2-9\d{5}\/26, 9\d{5}-BR\/26, R-BR-9\d{5}\/26, R-9\d{5}\/26, CAFE-BR-9\d{5}\/26$/)
+})
+
+test('a contract number with a suffix is invented, the suffix kept', () => {
+  assert.match(s.swapText('40112/26QC and 41871/26A.2 and 41872/26 B'), /^9\d{4}\/26QC and 9\d{4}\/26A\.2 and 9\d{4}\/26 B$/)
+})
+
+test('dates, ICO marks and long numbers are not taken for certificates or contracts', () => {
+  for (const text of ['15/12/2026', '12/2026', '002/1234/0567', '2026-12-15', '1234567/26', '123456/2026', '12345/2026', 'page 3/12']) {
+    assert.equal(s.swapText(text), text)
+  }
+})
+
+test('certificatePattern and contractPattern give a fresh pattern each time', () => {
+  assert.notEqual(certificatePattern(), certificatePattern())
+  assert.deepEqual([...'004417/26 x'.matchAll(certificatePattern())].map((m) => m[2]), ['004417'])
+  assert.deepEqual([...'40112/26QC'.matchAll(contractPattern())].map((m) => m[1]), ['40112'])
+})
+
+test('photographs go the way logos do: the scan cannot read a face', () => {
+  const out = s.swapJson({ photo_path: 'contacts/abc.jpg', avatar_url: 'https://x.example/a.png', logo_url: 'l.png', name: 'Serra Alta' })
+  assert.deepEqual(out, { photo_path: null, avatar_url: null, logo_url: null, name: 'Serra do Vale' })
 })

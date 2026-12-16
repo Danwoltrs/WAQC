@@ -68,7 +68,7 @@ async function pageText(page) {
  * @param {import('playwright').Page} page
  * @param {{ blocked: () => Array<{ action: string, method: string, path: string, reason: string }>, reset: () => void }} guard
  * @param {{ name: string, url: string, prepare?: (page: import('playwright').Page) => Promise<unknown>, clip?: Rect,
- *           expectQr?: boolean, viewport?: { width: number, height: number } }} shot
+ *           expectQr?: boolean, viewport?: { width: number, height: number }, fullPage?: boolean }} shot
  * @param {ShootEnv} [env]
  */
 export async function shootScreen(page, guard, shot, env = {}) {
@@ -93,7 +93,7 @@ export async function shootScreen(page, guard, shot, env = {}) {
   }
 
   const text = await pageText(page)
-  const png = await page.screenshot({ type: 'png', clip: shot.clip, animations: 'disabled', caret: 'hide' })
+  const png = await page.screenshot({ type: 'png', clip: shot.clip, fullPage: Boolean(shot.fullPage), animations: 'disabled', caret: 'hide' })
   mkdirSync(rawDir, { recursive: true })
   writeFileSync(join(rawDir, `${shot.name}.png`), png)
   writeFileSync(join(rawDir, `${shot.name}.txt`), text)

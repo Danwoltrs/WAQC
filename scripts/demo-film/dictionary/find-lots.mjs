@@ -10,6 +10,8 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const DAYS = 60
+// The plan asks for three cuppers; --cuppers=2 widens the list when few lots have three.
+const MIN_CUPPERS = Number(process.argv.find((a) => a.startsWith('--cuppers='))?.split('=')[1] ?? 3)
 const CHUNK = 100
 
 /** The app's own slug rules (src/lib/company-slug.ts, src/lib/utils.ts). */
@@ -44,13 +46,13 @@ async function main() {
   const { createClient } = await import('@supabase/supabase-js')
   const supabase = createClient(url, key, { auth: { persistSession: false } })
 
-  const all = async (table, columns, filter = (q) => q) => {
+  const all = async (table, columns, filter = (q) => q, max = Infinity) => {
     const rows = []
     for (let from = 0; ; from += 1000) {
-      const { data, error } = await filter(supabase.from(table).select(columns)).range(from, from + 999)
+      const { data, error } = await filter(supabase.from(table).select(columns)).range(from, Math.min(from + 999, max - 1))
       if (error) throw new Error(`${table}: ${error.message}`)
       rows.push(...data)
-      if (data.length < 1000) return rows
+      if (data.length < 1000 || rows.length >= max) return rows
     }
   }
   const byIds = async (table, columns, column, ids) => {
@@ -74,32 +76,32 @@ async function main() {
   const sessions = new Map((await byIds('cupping_sessions', 'id, session_type, status, finalized_at', 'id', scores.map((s) => s.session_id))).map((s) => [s.id, s]))
 
   // Specialty: the newest finished Coffee Value Assessment sessions.
-  const cvaSessions = await all('cupping_sessions', 'id, session_type, status, finalized_at, sample_ids', (q) => q.eq('session_type', 'cva').eq('status', 'completed').not('finalized_at', 'is', null).order('finalized_at', { ascending: false }).limit(40))
+  const cvaSessions = await all('cupping_sessions', 'id, session_type, status, finalized_at, sample_ids', (q) => q.eq('session_type', 'cva').eq('status', 'completed').not('finalized_at', 'is', null).order('finalized_at', { ascending: false }), 40)
   const cvaSampleIds = cvaSessions.flatMap((s) => s.sample_ids ?? [])
   for (const s of await byIds('samples', SAMPLE, 'id', cvaSampleIds)) samples.set(s.id, s)
   const cvaScores = countCuppers(await byIds('cupping_scores', 'sample_id, session_id, cupper_id, protocol', 'sample_id', cvaSampleIds))
   const cvaCertificates = new Map((await byIds('certificates', 'sample_id, certificate_number, status, voided_at', 'sample_id', cvaSampleIds)).filter((c) => !c.voided_at).map((c) => [c.sample_id, c.certificate_number]))
 
   // Contracts for the intake scene: buyer, seller and shipper all known.
-  const contracts = await all('contracts', 'id, contract_number, contract_date, buyer_id, seller_id, shipper_id, volume_bags', (q) => q.eq('status', 'active').not('buyer_id', 'is', null).not('seller_id', 'is', null).not('shipper_id', 'is', null).order('contract_date', { ascending: false }).limit(25))
+  const contracts = await all('contracts', 'id, contract_number, contract_date, buyer_id, seller_id, shipper_id, volume_bags', (q) => q.eq('status', 'active').not('buyer_id', 'is', null).not('seller_id', 'is', null).not('shipper_id', 'is', null).order('contract_date', { ascending: false }), 25)
 
   const companyIds = [...samples.values()].flatMap((s) => [s.client_id, s.importer_id, s.exporter_id, s.seller_id]).concat(contracts.flatMap((c) => [c.buyer_id, c.seller_id, c.shipper_id]))
   const companies = new Map((await byIds('companies', 'id, name, fantasy_name', 'id', companyIds)).map((c) => [c.id, c.fantasy_name || c.name]))
   const name = (id) => (id ? companies.get(id) ?? '(unknown)' : '-')
   const usable = (s) => s && !s.deleted_at && s.sample_category !== 'other'
 
-  console.log(`\n(a) Mainstream PSS lots, last ${DAYS} days: approved, grading finalized, 3+ cuppers`)
+  console.log(`\n(a) Mainstream PSS lots, last ${DAYS} days: approved, grading finalized, ${MIN_CUPPERS}+ cuppers`)
   let shown = 0
   for (const c of live) {
     const s = samples.get(c.sample_id)
     if (!usable(s) || c.is_rejected || s.sample_type !== 'pss' || s.workflow_stage !== 'certified' || !graded.has(s.id)) continue
     const best = [...cuppers].filter(([k]) => k.startsWith(`${s.id}|`)).map(([k, v]) => ({ sessionId: k.split('|')[1], n: v.commodity.size })).filter((x) => sessions.get(x.sessionId)?.session_type !== 'cva').sort((a, b) => b.n - a.n)[0]
-    if (!best || best.n < 3 || !s.client_id || !s.exporter_id) continue
+    if (!best || best.n < MIN_CUPPERS || !s.client_id || !s.exporter_id) continue
     const paths = certificatePaths(c.certificate_number, name(s.client_id))
-    console.log(`  ${c.certificate_number} | ${name(s.client_id)} | cuppers ${best.n} | importer ${name(s.importer_id)} | shipper ${name(s.exporter_id)} | contract ${s.contract_id ? 'yes' : 'no'} | container ${s.container_nr ? 'yes' : 'no'} | supplier ${s.supplier ? 'yes' : 'no'}`)
+    console.log(`  ${c.certificate_number} | ${name(s.client_id)} | cuppers ${best.n} | importer ${name(s.importer_id)} | seller ${name(s.seller_id)} | shipper ${name(s.exporter_id)} | contract ${s.contract_id ? 'yes' : 'no'} | container ${s.container_nr ? 'yes' : 'no'} | supplier ${s.supplier ? 'yes' : 'no'}`)
     console.log(`      sampleId ${s.id}  sessionId ${best.sessionId}  certificatePath ${paths.pdf}  page ${paths.page}`)
-    console.log(`      roles: buyer ${s.client_id}  importer ${s.importer_id ?? '-'}  shipper ${s.exporter_id}`)
-    if (++shown >= 15) break
+    console.log(`      roles: buyer ${s.client_id}  importer ${s.importer_id ?? '-'}  seller ${s.seller_id ?? '-'}  shipper ${s.exporter_id}`)
+    if (++shown >= 40) break
   }
 
   console.log('\n(b) Specialty lots with a finished Coffee Value Assessment')
