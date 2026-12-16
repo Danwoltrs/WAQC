@@ -1,0 +1,30 @@
+import type { NextRequest } from 'next/server'
+import { forGuest } from '@/lib/calibration/report'
+import { reportPdfResponse } from '@/lib/calibration/report-pdf'
+import { db, fail, guestFromRequest, handle, isRevealed, loadReport, loadSessionByCode, sanitizeLocale } from '@/lib/calibration/server'
+
+export const dynamic = 'force-dynamic'
+// A cold server fetches the Chinese and Japanese fonts before the first render.
+export const maxDuration = 60
+
+type Ctx = { params: Promise<{ code: string }> }
+
+/**
+ * GET ?lang=en|pt|zh|ja: the report the room saw on the TV, as a PDF in the
+ * reader's language, once Wolthers reveals the results. Like the guest
+ * results it names companies, never cuppers; with the guest's token the
+ * reader's own notes are marked as theirs.
+ */
+export const GET = handle('guest report pdf', async (request: NextRequest, { params }: Ctx) => {
+  const { code } = await params
+  const d = db()
+  const session = await loadSessionByCode(d, code)
+  if (!session) return fail('not_found', 404)
+  if (!isRevealed(session)) return fail('not_revealed', 403)
+  const me = await guestFromRequest(d, request, session.id)
+  return reportPdfResponse(forGuest(await loadReport(d, session), me?.id ?? null), {
+    locale: sanitizeLocale(request.nextUrl.searchParams.get('lang'), sanitizeLocale(session.default_locale)),
+    showNames: false,
+    showLots: true,
+  })
+})

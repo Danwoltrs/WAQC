@@ -7,6 +7,7 @@ import { defectKind, scaleValues } from '@/lib/calibration/forms'
 import type { CalibrationForm, CupLayout, ScoreRow } from '@/lib/calibration/types'
 import { CupRows } from '../cup-rows'
 import { cn } from '@/lib/utils'
+import { SampleTabs } from '../sample-tabs'
 import { useI18n } from '../i18n-context'
 import { FlavorSunburst } from './flavor-sunburst'
 
@@ -568,21 +569,20 @@ export function ResultsView({ results, form, cups, layout, samples, people, mySc
         <ScoreStrip results={results} samples={samples} people={people} mode={mode} />
         {mode === 'staff' && <StaffMatrix results={results} samples={samples} people={people} />}
 
-        <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-          <div className="flex gap-1.5 pb-1">
-            <button type="button" onClick={() => setFocus('all')} aria-pressed={focus === 'all'} className={cn('h-9 shrink-0 rounded-full px-3.5 text-[13px] font-medium', focus === 'all' ? 'bg-foreground text-background' : 'bg-muted')}>
-              {i.t('all_samples')}
-            </button>
-            {results.samples.map((s) => {
+        <SampleTabs
+          label={i.t('all_samples')}
+          active={focus}
+          onSelect={setFocus}
+          className="-mx-4 sm:mx-0"
+          innerClassName="px-2 sm:px-0"
+          tabs={[
+            { id: 'all', name: i.t('all_samples') },
+            ...results.samples.map((s) => {
               const smp = samples.find((x) => x.id === s.sample_id)
-              return (
-                <button key={s.sample_id} type="button" onClick={() => setFocus(s.sample_id)} aria-pressed={focus === s.sample_id} className={cn('h-9 max-w-[200px] shrink-0 truncate rounded-full px-3.5 text-[13px] font-medium', focus === s.sample_id ? 'bg-foreground text-background' : 'bg-muted')}>
-                  {smp ? `${smp.position}${smp.hidden || !smp.name ? '' : ` · ${smp.name}`}` : ''}
-                </button>
-              )
-            })}
-          </div>
-        </div>
+              return { id: s.sample_id, number: smp?.position, name: smp && !smp.hidden ? smp.name : null }
+            }),
+          ]}
+        />
 
         <Card title={i.t('flavors_found')} hint={`${focused ? label(focused.sample_id) : i.t('all_samples')} · ${i.t('flavors_hint')}`}>
           <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">

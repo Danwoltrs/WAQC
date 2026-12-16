@@ -1,0 +1,64 @@
+'use client'
+
+import type { ReactNode } from 'react'
+import { Check } from 'lucide-react'
+import { cn } from '@/lib/utils'
+
+export interface SampleTab {
+  id: string
+  /** The lot number, or a word for a tab that is not one lot ("All"). */
+  number?: number
+  name?: string | null
+  /** Ticked once the cupper has scored the lot. */
+  done?: boolean
+  doneLabel?: string
+  children?: ReactNode
+}
+
+/**
+ * The lots as a row of tabs under a hairline, the active one underlined, as
+ * on the lab's own cupping screens. Scrolls sideways when the lots outgrow
+ * the phone; `idPrefix` gives each tab an id to scroll it into view.
+ */
+export function SampleTabs({ tabs, active, onSelect, label, idPrefix, className, innerClassName }: {
+  tabs: SampleTab[]
+  active: string
+  onSelect: (id: string) => void
+  label: string
+  idPrefix?: string
+  className?: string
+  innerClassName?: string
+}) {
+  return (
+    <nav aria-label={label} className={cn('sample-tabs-scroll overflow-x-auto border-b-[0.5px] border-border', className)}>
+      <div role="tablist" className={cn('flex', innerClassName)}>
+        {tabs.map((tab) => {
+          const on = tab.id === active
+          return (
+            <button
+              key={tab.id}
+              id={idPrefix ? `${idPrefix}${tab.id}` : undefined}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => onSelect(tab.id)}
+              className={cn(
+                'relative flex h-11 max-w-[200px] shrink-0 items-center gap-1.5 px-3 text-[13px] transition-colors',
+                on ? 'text-[#333333] dark:text-foreground' : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {tab.number !== undefined && <span className={cn('tabular-nums', on ? 'font-bold' : 'font-semibold')}>{tab.number}</span>}
+              {tab.name && <span className={cn('truncate', on && 'font-medium')}>{tab.name}</span>}
+              {tab.children}
+              {tab.done && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--cal-ref)]" aria-label={tab.doneLabel} />}
+              <span
+                aria-hidden
+                className={cn('absolute inset-x-2 bottom-0 h-[2px] rounded-t-full transition-colors', on ? 'bg-[#333333] dark:bg-foreground' : 'bg-transparent')}
+              />
+            </button>
+          )
+        })}
+      </div>
+    </nav>
+  )
+}

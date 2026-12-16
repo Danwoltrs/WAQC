@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase-server'
 import { serviceRoleClient } from '@/lib/supabase-service'
 import { fetchAccessKind } from '@/lib/auth/access-kind'
 import { parseForm } from './forms'
+import { buildReport, type CalibrationReport } from './report'
 import { buildResults, type Results } from './stats'
 import { bearerToken, hashToken, normalizeCode } from './tokens'
 import { isCupLayout, isLocale, type CalibrationSample, type CalibrationSession, type Locale, type Participant, type ScoreRow, type SessionCompany } from './types'
@@ -214,6 +215,21 @@ export async function computeResults(d: Db, session: CalibrationSession): Promis
     scores,
   })
   return { results, samples, participants }
+}
+
+/** The report (TV and PDF): every note with its cupper, flavors and defects by name, the ranking. */
+export async function loadReport(d: Db, session: CalibrationSession): Promise<CalibrationReport> {
+  const [companies, samples, participants, scores] = await Promise.all([
+    loadCompanies(d, session.id), loadSamples(d, session.id), loadParticipants(d, session.id), loadScores(d, session.id),
+  ])
+  const results = buildResults({
+    form: session.form,
+    cups: session.cups_per_sample,
+    samples: samples.map((s) => ({ id: s.id, position: s.position })),
+    participants: participants.map((p) => ({ id: p.id, company: p.company_name, is_host: p.is_host, preference_order: p.preference_order })),
+    scores,
+  })
+  return buildReport({ session, companies, samples, participants, scores, results })
 }
 
 /* ---------- guests ---------- */

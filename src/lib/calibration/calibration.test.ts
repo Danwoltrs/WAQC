@@ -261,4 +261,36 @@ describe('calibration report', () => {
     expect(parts.length).toBeGreaterThan(1)
     expect(chunkNotes([{ text: 'y'.repeat(5000) }])).toHaveLength(1)
   })
+
+  it('gives guests a copy without cupper names, marking their own notes', async () => {
+    const { forGuest } = await import('./report')
+    const n = (participant_id: string, name: string, company: string | null, is_host = false) => ({ participant_id, name, company, is_host, text: `${name} wrote` })
+    const report = {
+      session: {} as never,
+      companies: [],
+      cuppers: 3,
+      lots: [{ sample: {} as never, scored_by: 3, descriptors: [], defects: [], notes: [n('p1', 'Sarah', "Dunkin'"), n('p2', 'Joost', 'Ahold'), n('p3', 'Ana', 'Wolthers', true)] }],
+      ranking: [],
+      voters: 1,
+      ranking_notes: [n('p2', 'Joost', 'Ahold')],
+    }
+    const guest = forGuest(report, 'p2')
+    const notes = [...guest.lots[0].notes, ...guest.ranking_notes]
+    expect(notes.every((x) => x.name === '')).toBe(true)
+    expect(notes.filter((x) => x.is_me).map((x) => x.participant_id)).toEqual(['p2', 'p2'])
+    expect(guest.lots[0].notes.map((x) => x.company)).toEqual(["Dunkin'", 'Ahold', 'Wolthers'])
+    expect(report.lots[0].notes[0].name).toBe('Sarah')
+    expect(forGuest(report, null).lots[0].notes.some((x) => x.is_me)).toBe(false)
+  })
+
+  it('loads the Chinese and Japanese fonts only when the report needs them', async () => {
+    const { reportFontFamily } = await import('@/components/pdf/calibration-report-fonts')
+    expect(reportFontFamily('pt', 'Corpo cremoso, doçura de caramelo')).toEqual(['NotoSans'])
+    expect(reportFontFamily('en', 'Chocolate')).toEqual(['NotoSans'])
+    expect(reportFontFamily('zh', 'Chocolate')).toEqual(['NotoSans', 'NotoSansSC'])
+    expect(reportFontFamily('ja', 'Chocolate')).toEqual(['NotoSans', 'NotoSansJP', 'NotoSansSC'])
+    expect(reportFontFamily('en', '巧克力和坚果')).toEqual(['NotoSans', 'NotoSansSC'])
+    expect(reportFontFamily('pt', 'ナッツとミルクチョコレート')).toEqual(['NotoSans', 'NotoSansJP', 'NotoSansSC'])
+    expect(reportFontFamily('zh', 'ナッツ')).toEqual(['NotoSans', 'NotoSansSC'])
+  })
 })

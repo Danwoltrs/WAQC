@@ -1,12 +1,13 @@
 'use client'
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, Maximize2, Minimize2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, Loader2, Maximize2, Minimize2 } from 'lucide-react'
 import { PALETTE } from '@/components/cupping/cva/wheel/palette'
 import { LOCALE_TAGS, LOCALES, LOCALE_NAMES, isLocale, type Locale } from '@/lib/calibration/i18n'
 import { chunkNotes, type CalibrationReport, type ReportLot, type ReportNote } from '@/lib/calibration/report'
 import type { CalibrationSample } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
+import { downloadPdf } from '../download-report'
 import { CalibrationI18nProvider, useI18n } from '../i18n-context'
 import { staffApi } from '../staff/api'
 
@@ -45,6 +46,7 @@ export function TvReport({ id }: { id: string }) {
   const [slideKey, setSlideKey] = useState('title')
   const [idle, setIdle] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
+  const [downloading, setDownloading] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -168,6 +170,24 @@ export function TvReport({ id }: { id: string }) {
           </select>
           <Toggle on={showNames} onClick={() => setShowNames((v) => !v)}>Names</Toggle>
           {(blindHidden || showLots === false) && <Toggle on={!!showLots} onClick={() => setShowLots((v) => !v)}>Lot names</Toggle>}
+          <ControlButton
+            label={downloading ? 'Preparing the PDF…' : `Download PDF (${LOCALE_NAMES[locale]})`}
+            disabled={downloading}
+            onClick={async () => {
+              // The PDF follows the screen: its language, names and lot names.
+              setDownloading(true)
+              const q = new URLSearchParams({ lang: locale, names: showNames ? '1' : '0', lots: showLots === false ? '0' : '1' })
+              try {
+                await downloadPdf(`/api/calibration/sessions/${id}/report/pdf?${q}`, { fallbackName: `calibration-report-${locale}.pdf` })
+              } catch (e) {
+                window.alert(e instanceof Error ? e.message : 'Could not create the PDF')
+              } finally {
+                setDownloading(false)
+              }
+            }}
+          >
+            {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+          </ControlButton>
           <ControlButton label={fullscreen ? 'Exit full screen' : 'Full screen (F)'} onClick={toggleFullscreen}>
             {fullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </ControlButton>

@@ -9,6 +9,8 @@ import type { Results } from '@/lib/calibration/stats'
 import type { CalibrationForm, CompanyRole, CupLayout, Participant, ScoreInput, ScoreRow, SessionStatus } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
 import { CalibrationI18nProvider, makeI18n, useI18n } from '../i18n-context'
+import { DownloadReportButton } from '../download-report'
+import { SampleTabs } from '../sample-tabs'
 import { ResultsView } from '../results/results-view'
 import { AccountPanel } from './account-panel'
 import { ApiError, api, clearToken, getToken, initialLocale, savedLocale, saveLocale, setToken } from './client'
@@ -339,6 +341,14 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
       .map((s) => ({ ...drafts[s.id], sample_id: s.id, participant_id: me.id, total: computeTotal(data.session.form, drafts[s.id].attributes) }))
     body = (
       <div className="space-y-3">
+        <DownloadReportButton
+          url={`/api/calibrate/${code}/report?lang=${locale}`}
+          token={() => getToken(code)}
+          label={i.t('download_report')}
+          busyLabel={i.t('preparing_report')}
+          errorLabel={i.t('error_generic')}
+          fallbackName={`calibration-report-${locale}.pdf`}
+        />
         <ResultsTab results={results} form={data.session.form} cups={data.session.cups_per_sample} layout={data.session.cup_layout} myScores={myScores} onLoad={loadResults} />
         {!data.account && (
           <section className="py-2">
@@ -430,32 +440,22 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
               </button>
             )}
           </div>
-          {inSession && tab === 'samples' && samples.length > 0 && form && (
-            <nav className="sample-tabs-scroll mx-auto max-w-[760px] overflow-x-auto px-4 pb-2" aria-label={i.t('tab_samples')}>
-              <div className="flex gap-1.5">
-                {samples.map((s) => {
-                  const complete = !!drafts[s.id] && isComplete(form, drafts[s.id].attributes)
-                  const on = s.id === activeId
-                  return (
-                    <button
-                      key={s.id}
-                      id={`cal-tab-${s.id}`}
-                      type="button"
-                      onClick={() => setActiveId(s.id)}
-                      aria-current={on ? 'true' : undefined}
-                      className={cn(
-                        'flex h-9 max-w-[180px] shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium',
-                        on ? 'bg-foreground text-background' : 'bg-muted text-foreground',
-                      )}
-                    >
-                      <span className="tabular-nums">{s.position}</span>
-                      {!s.hidden && s.name && <span className="truncate font-normal opacity-80">{s.name}</span>}
-                      {complete && <Check className={cn('h-3.5 w-3.5 shrink-0', on ? 'text-background' : 'text-[var(--cal-ref)]')} aria-label={i.t('saved')} />}
-                    </button>
-                  )
-                })}
-              </div>
-            </nav>
+          {inSession && tab === 'samples' && samples.length > 0 && form && activeId && (
+            <SampleTabs
+              label={i.t('tab_samples')}
+              idPrefix="cal-tab-"
+              active={activeId}
+              onSelect={setActiveId}
+              className="border-b-0"
+              innerClassName="mx-auto max-w-[760px] px-1"
+              tabs={samples.map((s) => ({
+                id: s.id,
+                number: s.position,
+                name: s.hidden ? null : s.name,
+                done: !!drafts[s.id] && isComplete(form, drafts[s.id].attributes),
+                doneLabel: i.t('saved'),
+              }))}
+            />
           )}
         </header>
 

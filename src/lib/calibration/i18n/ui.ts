@@ -156,6 +156,9 @@ const en = {
   no_notes: 'No notes written.',
   ranking_comments: 'Comments on the ranking',
   no_rankings: 'No rankings yet.',
+  download_report: 'Download report (PDF)',
+  preparing_report: 'Preparing the report…',
+  report_title: 'Calibration report',
 } as const
 
 export type UiKey = keyof typeof en
@@ -314,6 +317,9 @@ const pt: Dict = {
   no_notes: 'Nenhuma observação escrita.',
   ranking_comments: 'Comentários sobre a preferência',
   no_rankings: 'Nenhuma classificação ainda.',
+  download_report: 'Baixar relatório (PDF)',
+  preparing_report: 'Preparando o relatório…',
+  report_title: 'Relatório de calibração',
 }
 
 const zh: Dict = {
@@ -469,6 +475,9 @@ const zh: Dict = {
   no_notes: '没有备注。',
   ranking_comments: '关于排序的评论',
   no_rankings: '尚无排序。',
+  download_report: '下载报告（PDF）',
+  preparing_report: '正在生成报告…',
+  report_title: '校准报告',
 }
 
 const ja: Dict = {
@@ -624,6 +633,9 @@ const ja: Dict = {
   no_notes: 'メモはありません。',
   ranking_comments: '順位についてのコメント',
   no_rankings: 'まだランキングはありません。',
+  download_report: 'レポートをダウンロード（PDF）',
+  preparing_report: 'レポートを作成中…',
+  report_title: 'キャリブレーションレポート',
 }
 
 export const UI: Record<'en' | 'pt' | 'zh' | 'ja', Dict> = { en, pt, zh, ja }

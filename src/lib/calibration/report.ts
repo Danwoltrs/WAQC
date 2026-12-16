@@ -2,8 +2,8 @@ import type { Results } from './stats'
 import type { CalibrationSample, CalibrationSession, Participant, ScoreRow, SessionCompany } from './types'
 
 /**
- * The calibration report the Wolthers team puts on the TV: what the table
- * found, in words. Per lot the aromas and flavors and the defects by name
+ * The calibration report the Wolthers team puts on the TV, and every cupper
+ * downloads as a PDF in their own language: what the table found, in words. Per lot the aromas and flavors and the defects by name
  * (with how many cuppers named each), and every cupper's own notes; then the
  * preferred lots with the comments left on the ranking. No intensities and no
  * per-cupper scores: the charts on the results tab carry the numbers.
@@ -14,6 +14,8 @@ export interface ReportNote {
   name: string
   company: string | null
   is_host: boolean
+  /** Set on the guest copy only: the note is the reader's own. */
+  is_me?: boolean
   text: string
 }
 
@@ -91,6 +93,21 @@ export function buildReport(input: {
       .map((p) => note(p.id, p.preference_note))
       .filter((n): n is ReportNote => n !== null)
       .sort(noteOrder),
+  }
+}
+
+/**
+ * The copy a guest downloads. Guests never see each other's names (the guest
+ * results name only companies), so every name is dropped here, before
+ * anything renders: notes keep the company, the reader's own are marked, the
+ * Wolthers notes stay the reference.
+ */
+export function forGuest(report: CalibrationReport, meId: string | null): CalibrationReport {
+  const strip = (n: ReportNote): ReportNote => ({ ...n, name: '', is_me: meId !== null && n.participant_id === meId })
+  return {
+    ...report,
+    lots: report.lots.map((l) => ({ ...l, notes: l.notes.map(strip) })),
+    ranking_notes: report.ranking_notes.map(strip),
   }
 }
 
