@@ -248,6 +248,12 @@ describe('i18n', () => {
     expect(formTerm('zh', 'Acidity')).toBe('酸质')
     expect(wheelTerm('ja', 'Blueberry')).toBe('ブルーベリー')
     expect(wheelTerm('pt', 'Unknown Term')).toBe('Unknown Term')
+    // Portuguese keeps the English coffee terms
+    expect(formTerm('pt', 'Strictly Soft')).toBe('Strictly Soft')
+    expect(formTerm('pt', 'Acidity')).toBe('Acidity')
+    expect(defectTerm('pt', 'Phenolic')).toBe('Phenolic')
+    expect(wheelTerm('pt', 'Blueberry')).toBe('Blueberry')
+    expect(t('pt', 'taint')).toBe('Taint')
     expect(t('pt', 'sample_n', { n: 3 })).toBe('Amostra 3')
     expect(detectLocale(['fr-FR', 'ja-JP'])).toBe('ja')
     expect(detectLocale(['de'])).toBe('en')

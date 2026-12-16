@@ -32,14 +32,23 @@ function lookup(table: Record<string, readonly [string, string, string]>, locale
   return entry ? entry[IDX[locale]] : word
 }
 
+/**
+ * Languages whose cuppers keep the English coffee terms (attributes, scale
+ * words, defects, the wheel) while the rest of the page is in their own
+ * language: Brazilian cuppers say "Strictly Soft", "Flavor", "Phenolic".
+ */
+export const ENGLISH_TERMS: ReadonlySet<Locale> = new Set<Locale>(['pt'])
+
+const termLocale = (locale: Locale): Locale => (ENGLISH_TERMS.has(locale) ? 'en' : locale)
+
 /** A form attribute or scale word ("Acidity", "Soft"). */
 export function formTerm(locale: Locale, word: string): string {
-  return lookup(FORM_TERMS, locale, word, true)
+  return lookup(FORM_TERMS, termLocale(locale), word, true)
 }
 
 /** A cup defect ("Phenolic"). */
 export function defectTerm(locale: Locale, word: string): string {
-  return lookup(DEFECT_TERMS, locale, word, true)
+  return lookup(DEFECT_TERMS, termLocale(locale), word, true)
 }
 
 export function roleTerm(locale: Locale, role: string): string {
@@ -49,7 +58,7 @@ export function roleTerm(locale: Locale, role: string): string {
 
 /** A flavour-wheel name ("Blackberry", "Sour/Fermented"). */
 export function wheelTerm(locale: Locale, name: string): string {
-  return lookup(WHEEL_TERMS, locale, name, false)
+  return lookup(WHEEL_TERMS, termLocale(locale), name, false)
 }
 
 /** The leaf of a wheel path, translated. */

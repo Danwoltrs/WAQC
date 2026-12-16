@@ -2,7 +2,8 @@
  * Coffee vocabulary for the guest pages: form attributes, scale words, cup
  * defects, company roles and every flavour-wheel term. Keyed by the English
  * word as the forms and the wheel store it; a word with no entry shows in
- * English. [pt, zh, ja].
+ * English. [pt, zh, ja]. Portuguese pages show the English terms (see
+ * ENGLISH_TERMS); the pt column is kept for a reader who wants them.
  */
 type Tr = readonly [pt: string, zh: string, ja: string]
 

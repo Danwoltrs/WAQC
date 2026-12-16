@@ -1,12 +1,12 @@
 'use client'
 
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from 'react'
-import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react'
 import { scoreValues, snapScore, type AttributeScaleType } from '@/types/attribute-scales'
 import { DECIMAL_TYPING, parseDecimal } from '@/lib/decimal-input'
 import { useKeyboardInset } from '@/hooks/use-keyboard-inset'
 import { cn } from '@/lib/utils'
+import { BottomSheet, BottomSheetContent, BottomSheetDescription, BottomSheetTitle } from '@/components/ui/bottom-sheet'
 
 export interface ScoreSheetItem {
   key: string
@@ -219,23 +219,16 @@ export function ScoreSheet({ items, index, onIndexChange, onChange, format, text
   }
 
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={(o) => { if (!o) go(null) }}>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/25 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0" />
-        <DialogPrimitive.Content
-          onOpenAutoFocus={(e) => {
-            e.preventDefault()
-            inputRef.current?.focus({ preventScroll: true })
-          }}
-          onKeyDown={onArrowKeys}
-          style={{ bottom: inset }}
-          className={cn(
-            'fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-lg rounded-t-[20px] border-t-[0.5px] border-border bg-background px-4 pt-2.5 shadow-[0_-8px_30px_rgba(0,0,0,0.12)] focus:outline-none',
-            inset > 0 ? 'pb-3' : 'pb-[max(16px,env(safe-area-inset-bottom))]',
-            'duration-300 data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom',
-          )}
-        >
-          <div aria-hidden className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-muted-foreground/30" />
+    <BottomSheet open={open} onOpenChange={(o) => { if (!o) go(null) }}>
+      <BottomSheetContent
+        onOpenAutoFocus={(e) => {
+          e.preventDefault()
+          inputRef.current?.focus({ preventScroll: true })
+        }}
+        onKeyDown={onArrowKeys}
+        style={{ bottom: inset }}
+        className={inset > 0 ? 'pb-3' : undefined}
+      >
           {item && shown !== null && (
             <>
               <div className="flex items-center gap-2">
@@ -243,11 +236,11 @@ export function ScoreSheet({ items, index, onIndexChange, onChange, format, text
                   <ChevronLeft className="h-5 w-5" />
                 </button>
                 <div className="min-w-0 flex-1 text-center">
-                  <DialogPrimitive.Title className="truncate text-[17px] font-semibold">{item.label}</DialogPrimitive.Title>
-                  <DialogPrimitive.Description className="truncate text-[12px] text-muted-foreground tabular-nums">
+                  <BottomSheetTitle className="truncate text-[17px] font-semibold">{item.label}</BottomSheetTitle>
+                  <BottomSheetDescription className="truncate text-[12px] text-muted-foreground tabular-nums">
                     {shown + 1} / {items.length}
                     {item.hint ? ` · ${item.hint}` : ''}
-                  </DialogPrimitive.Description>
+                  </BottomSheetDescription>
                 </div>
                 <button type="button" {...keepFocus} onClick={() => go(shown + 1)} disabled={last} aria-label={text.next} className={cn(ROUND, 'h-12 w-12 bg-muted')}>
                   <ChevronRight className="h-5 w-5" />
@@ -259,8 +252,7 @@ export function ScoreSheet({ items, index, onIndexChange, onChange, format, text
               </button>
             </>
           )}
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+      </BottomSheetContent>
+    </BottomSheet>
   )
 }

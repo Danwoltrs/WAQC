@@ -1,7 +1,7 @@
 'use client'
 
-import { useState } from 'react'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { useRef, useState } from 'react'
+import { BottomSheet, BottomSheetContent, BottomSheetDescription, BottomSheetTitle } from '@/components/ui/bottom-sheet'
 import { defectKind, intensityChoices } from '@/lib/calibration/forms'
 import type { CalibrationDefect, CupDefect, CupLayout } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
@@ -45,7 +45,11 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled }: Cu
     return /[　-鿿]/.test(first) ? [...first].slice(0, 2).join('') : words.slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')
   }
 
-  const current = open !== null ? byCup.get(open) ?? null : null
+  // While the panel slides away it keeps showing the cup it had
+  const shownRef = useRef<number | null>(null)
+  if (open !== null) shownRef.current = open
+  const shown = open ?? shownRef.current
+  const current = shown !== null ? byCup.get(shown) ?? null : null
   const currentDef = current ? defOf.get(current.defect) : undefined
 
   return (
@@ -81,11 +85,11 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled }: Cu
         }}
       </CupRows>
 
-      <Dialog open={open !== null} onOpenChange={(o) => !o && setOpen(null)}>
-        <DialogContent className="bottom-0 top-auto w-full max-w-none max-h-[88dvh] translate-y-0 overflow-y-auto rounded-b-none rounded-t-[20px] p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:bottom-auto sm:top-[50%] sm:w-[95vw] sm:max-w-lg sm:translate-y-[-50%] sm:rounded-[20px]">
-          <DialogTitle className="text-[16px] font-semibold">{open !== null ? i.t('cup_n', { n: open }) : ''}</DialogTitle>
-          <DialogDescription className="sr-only">{i.t('cups_hint')}</DialogDescription>
-          {open !== null && (
+      <BottomSheet open={open !== null} onOpenChange={(o) => !o && setOpen(null)}>
+        <BottomSheetContent className="max-h-[88dvh] overflow-y-auto px-5">
+          <BottomSheetTitle className="mb-4 text-[16px] font-semibold">{shown !== null ? i.t('cup_n', { n: shown }) : ''}</BottomSheetTitle>
+          <BottomSheetDescription className="sr-only">{i.t('cups_hint')}</BottomSheetDescription>
+          {shown !== null && (
             <div className="space-y-5">
               <div>
                 <p className="mb-2 text-[12px] font-medium uppercase tracking-wide text-muted-foreground">{i.t('defect')}</p>
@@ -97,7 +101,7 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled }: Cu
                         key={def.name}
                         type="button"
                         aria-pressed={active}
-                        onClick={() => set(open, { cup: open, defect: def.name, intensity: current?.defect === def.name ? current.intensity : Math.min(current?.intensity ?? 1, def.max_intensity) })}
+                        onClick={() => set(shown, { cup: shown, defect: def.name, intensity: current?.defect === def.name ? current.intensity : Math.min(current?.intensity ?? 1, def.max_intensity) })}
                         className={cn('min-h-[40px] rounded-full border-[0.5px] border-border px-3 text-[13px]', active ? 'border-transparent bg-foreground text-background' : 'bg-background')}
                       >
                         {i.defect(def.name)}
@@ -118,7 +122,7 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled }: Cu
                           key={n}
                           type="button"
                           aria-pressed={active}
-                          onClick={() => set(open, { ...current, intensity: n })}
+                          onClick={() => set(shown, { ...current, intensity: n })}
                           className={cn('flex h-12 min-w-12 flex-col items-center justify-center rounded-[12px] border-[0.5px] border-border px-2', active ? 'border-transparent text-white' : 'bg-background')}
                           style={active ? { background: kind === 'fault' ? FAULT : TAINT } : undefined}
                         >
@@ -131,7 +135,7 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled }: Cu
                 </div>
               )}
               <div className="flex gap-2 pt-1">
-                <button type="button" onClick={() => { set(open, null); setOpen(null) }} disabled={!current} className="h-11 flex-1 rounded-full border-[0.5px] border-border text-[14px] disabled:opacity-40">
+                <button type="button" onClick={() => { set(shown, null); setOpen(null) }} disabled={!current} className="h-11 flex-1 rounded-full border-[0.5px] border-border text-[14px] disabled:opacity-40">
                   {i.t('clear_cup')}
                 </button>
                 <button type="button" onClick={() => setOpen(null)} className="h-11 flex-1 rounded-full bg-[#556b2f] text-[14px] font-medium text-white">
@@ -140,8 +144,8 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled }: Cu
               </div>
             </div>
           )}
-        </DialogContent>
-      </Dialog>
+        </BottomSheetContent>
+      </BottomSheet>
     </div>
   )
 }
