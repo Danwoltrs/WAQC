@@ -361,6 +361,12 @@ describe('calibration report', () => {
     expect([7.25, 7.5, 7.75, 8.0, 8.25, 6.5].map((v) => deviationStep(v, 7.5))).toEqual([0, 0, 0, 1, 2, -2])
     expect(deviationStep(7.0, 7.5)).toBe(-1)
     expect(deviationStep(9, null)).toBe(0)
+    // Averages and the reference read to the nearest quarter point; halves of a quarter go up.
+    const { quarter } = await import('./stats')
+    expect([8.97, 8.94, 8.88, 8.875, 9.13, 9.12, 9.125, 7.25, 84.37].map(quarter)).toEqual([9, 9, 9, 9, 9.25, 9, 9.25, 7.25, 84.25])
+    expect(quarter(null)).toBe(null)
+    const rounded = attributeRows(form, [{ attribute: 'Acidity', mean: 8.97, host: 9.13, values: [{ by: 'h', v: 9 }] }], new Set(['h']), null)[0]
+    expect([rounded.mean, rounded.host]).toEqual([9, 9.25])
     // Axis and column names break after their slash, never mid-word.
     expect(labelLines('Fragrance/Aroma')).toEqual(['Fragrance/', 'Aroma'])
     expect(labelLines('Body')).toEqual(['Body'])

@@ -78,6 +78,16 @@ export function mean(xs: number[]): number | null {
   return r2(xs.reduce((s, x) => s + x, 0) / xs.length)
 }
 
+/**
+ * A grade as it is shown: to the nearest quarter point, the way a cupper
+ * scores. Averages and the reference are kept exact for the calibration
+ * measures and rounded only where a grade is read.
+ */
+export function quarter(v: number | null | undefined): number | null {
+  if (v === null || v === undefined || !Number.isFinite(v)) return null
+  return Math.round(v * 4) / 4
+}
+
 export function median(xs: number[]): number | null {
   if (xs.length === 0) return null
   const s = [...xs].sort((a, b) => a - b)

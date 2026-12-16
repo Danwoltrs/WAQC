@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import { SensoryWheelDialog } from '@/components/sensory/sensory-wheel-dialog'
 import { computeTotal, totalRange } from '@/lib/calibration/forms'
+import { quarter } from '@/lib/calibration/stats'
 import { isGraded, type Grading } from '@/lib/calibration/grading'
 import { DESCRIPTOR_CAP, type CalibrationForm, type CalibrationSample, type CupLayout, type ScoreInput } from '@/lib/calibration/types'
 import { useI18n } from '../i18n-context'
@@ -96,7 +97,7 @@ export function SamplePanel({ sample, form, cups, layout, value, onChange, readO
         aside={
           <span className="text-[13px] tabular-nums">
             <span className="text-muted-foreground">{i.t('total')} </span>
-            <span className="text-[18px] font-semibold">{total === null ? '–' : i.num(total)}</span>
+            <span className="text-[18px] font-semibold">{total === null ? '–' : i.num(quarter(total))}</span>
             <span className="text-muted-foreground"> / {i.num(range.max)}</span>
           </span>
         }

@@ -1,5 +1,6 @@
 import type { AttributeScaleType } from '@/types/attribute-scales'
 import { scaleValues } from './forms'
+import { quarter } from './stats'
 import type { CalibrationForm } from './types'
 
 /**
@@ -24,8 +25,9 @@ export interface AttributeRow {
   scale: AttributeScaleType
   lo: number
   hi: number
+  /** The table average, to the nearest quarter point. */
   mean: number | null
-  /** Mean of the Wolthers cuppers: the reference. */
+  /** Mean of the Wolthers cuppers, to the nearest quarter: the reference. */
   host: number | null
   /** The reader's own value, on a guest's copy. */
   me: number | null
@@ -60,8 +62,8 @@ export function attributeRows(
         scale: a.scale,
         lo: vals[0] ?? 0,
         hi: vals[vals.length - 1] ?? 1,
-        mean: st?.mean ?? null,
-        host: st?.host ?? null,
+        mean: quarter(st?.mean),
+        host: quarter(st?.host),
         me: values.find((x) => x.who === 'me')?.v ?? null,
         values,
       }

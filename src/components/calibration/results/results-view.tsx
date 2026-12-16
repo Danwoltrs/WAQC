@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Table2, BarChart3 } from 'lucide-react'
-import type { Results, SampleStats } from '@/lib/calibration/stats'
+import { quarter, type Results, type SampleStats } from '@/lib/calibration/stats'
 import { defectKind } from '@/lib/calibration/forms'
 import { attributeRows } from '@/lib/calibration/attributes'
 import { isGraded, type Grading } from '@/lib/calibration/grading'
@@ -168,12 +168,12 @@ function ScoreStrip({ results, samples, people }: Pick<ResultsViewProps, 'result
               {results.samples.map((s) => (
                 <tr key={s.sample_id} className="border-t-[0.5px] border-border">
                   <td className="max-w-[180px] truncate py-1.5 pr-2">{label(s)}</td>
-                  <td className="px-2 font-semibold">{i.num(s.mean)}</td>
+                  <td className="px-2 font-semibold">{i.num(quarter(s.mean))}</td>
                   <td className="px-2">{i.num(s.sd)}</td>
-                  <td className="px-2">{s.min === null ? '–' : `${i.num(s.min)}–${i.num(s.max)}`}</td>
+                  <td className="px-2">{s.min === null ? '–' : `${i.num(quarter(s.min))}–${i.num(quarter(s.max))}`}</td>
                   <td className="px-2">{s.n}</td>
-                  {hasRef && <td className="px-2">{i.num(s.host_mean)}</td>}
-                  {me && <td className="px-2">{i.num(s.totals.find((t) => t.participant_id === me.id)?.total)}</td>}
+                  {hasRef && <td className="px-2">{i.num(quarter(s.host_mean))}</td>}
+                  {me && <td className="px-2">{i.num(quarter(s.totals.find((t) => t.participant_id === me.id)?.total))}</td>}
                 </tr>
               ))}
             </tbody>
@@ -191,6 +191,9 @@ function ScoreStrip({ results, samples, people }: Pick<ResultsViewProps, 'result
             {results.samples.map((s, r) => {
               const cy = top + r * rowH + labelH + (rowH - labelH) / 2
               const mine = me ? s.totals.find((t) => t.participant_id === me.id) : undefined
+              // Grades read to the nearest quarter point, the table's and the reference's too.
+              const avg = quarter(s.mean)
+              const ref = quarter(s.host_mean)
               return (
                 <g key={s.sample_id}>
                   {stacked ? (
@@ -213,22 +216,22 @@ function ScoreStrip({ results, samples, people }: Pick<ResultsViewProps, 'result
                         fill="var(--cal-dot)"
                         stroke="hsl(var(--card))"
                         strokeWidth={1.5}
-                        onPointerEnter={() => setTip({ x: x(t.total), y: cy + jitter, text: `${who}: ${i.num(t.total)}` })}
-                        onClick={() => setTip({ x: x(t.total), y: cy + jitter, text: `${who}: ${i.num(t.total)}` })}
+                        onPointerEnter={() => setTip({ x: x(t.total), y: cy + jitter, text: `${who}: ${i.num(quarter(t.total))}` })}
+                        onClick={() => setTip({ x: x(t.total), y: cy + jitter, text: `${who}: ${i.num(quarter(t.total))}` })}
                       />
                     )
                   })}
-                  {s.mean !== null && <rect x={x(s.mean) - 1.5} y={cy - 13} width={3} height={26} rx={1.5} className="fill-foreground" onPointerEnter={() => setTip({ x: x(s.mean!), y: cy - 13, text: `${i.t('table_average')}: ${i.num(s.mean)}` })} />}
-                  {s.host_mean !== null && (
-                    <rect x={x(s.host_mean) - 5.5} y={cy - 5.5} width={11} height={11} transform={`rotate(45 ${x(s.host_mean)} ${cy})`} fill="var(--cal-ref)" stroke="hsl(var(--card))" strokeWidth={1.5}
-                      onPointerEnter={() => setTip({ x: x(s.host_mean!), y: cy, text: `${i.t('wolthers_reference')}: ${i.num(s.host_mean)}` })} />
+                  {avg !== null && <rect x={x(avg) - 1.5} y={cy - 13} width={3} height={26} rx={1.5} className="fill-foreground" onPointerEnter={() => setTip({ x: x(avg), y: cy - 13, text: `${i.t('table_average')}: ${i.num(avg)}` })} />}
+                  {ref !== null && (
+                    <rect x={x(ref) - 5.5} y={cy - 5.5} width={11} height={11} transform={`rotate(45 ${x(ref)} ${cy})`} fill="var(--cal-ref)" stroke="hsl(var(--card))" strokeWidth={1.5}
+                      onPointerEnter={() => setTip({ x: x(ref), y: cy, text: `${i.t('wolthers_reference')}: ${i.num(ref)}` })} />
                   )}
                   {mine && (
                     <circle cx={x(mine.total)} cy={cy} r={7.5} fill="none" stroke="var(--cal-you)" strokeWidth={3}
-                      onPointerEnter={() => setTip({ x: x(mine.total), y: cy, text: `${i.t('you')}: ${i.num(mine.total)}` })} />
+                      onPointerEnter={() => setTip({ x: x(mine.total), y: cy, text: `${i.t('you')}: ${i.num(quarter(mine.total))}` })} />
                   )}
                   <text x={W - right + 10} y={cy} dominantBaseline="middle" fontSize={12} className="fill-foreground tabular-nums">
-                    <tspan fontWeight={600}>{i.num(s.mean, 1)}</tspan>
+                    <tspan fontWeight={600}>{i.num(avg)}</tspan>
                     <tspan className="fill-muted-foreground" fontSize={11}>{s.sd !== null ? ` ±${i.num(s.sd, 1)}` : ''}</tspan>
                   </text>
                 </g>
@@ -443,11 +446,13 @@ function CompanyTable({ results, samples }: Pick<ResultsViewProps, 'results' | '
                 <td className="max-w-[160px] truncate py-1.5 pr-2 font-medium">{c}</td>
                 {results.samples.map((s) => {
                   const v = s.by_company.find((x) => x.company === c)
-                  const delta = v?.mean != null && s.mean != null ? v.mean - s.mean : null
+                  const own = quarter(v?.mean)
+                  const avg = quarter(s.mean)
+                  const delta = own !== null && avg !== null ? own - avg : null
                   return (
                     <td key={s.sample_id} className="px-2 text-right">
-                      {i.num(v?.mean ?? null, 1)}
-                      {delta !== null && Math.abs(delta) >= 0.05 && <span className="ml-1 text-[10px] text-muted-foreground">{delta > 0 ? '+' : '−'}{i.num(Math.abs(delta), 1)}</span>}
+                      {i.num(own)}
+                      {delta !== null && delta !== 0 && <span className="ml-1 text-[10px] text-muted-foreground">{delta > 0 ? '+' : '−'}{i.num(Math.abs(delta))}</span>}
                     </td>
                   )
                 })}
@@ -455,7 +460,7 @@ function CompanyTable({ results, samples }: Pick<ResultsViewProps, 'results' | '
             ))}
             <tr className="border-t border-border font-semibold">
               <td className="py-1.5 pr-2">{i.t('table_average')}</td>
-              {results.samples.map((s) => <td key={s.sample_id} className="px-2 text-right">{i.num(s.mean, 1)}</td>)}
+              {results.samples.map((s) => <td key={s.sample_id} className="px-2 text-right">{i.num(quarter(s.mean))}</td>)}
             </tr>
           </tbody>
         </table>
@@ -466,6 +471,7 @@ function CompanyTable({ results, samples }: Pick<ResultsViewProps, 'results' | '
 
 /** Staff: the classic calibration sheet, every cupper against every lot, shaded by distance from the lot's mean. */
 function StaffMatrix({ results, samples, people }: Pick<ResultsViewProps, 'results' | 'samples' | 'people'>) {
+  const i = useI18n()
   const rows = people.filter((p) => results.samples.some((s) => s.totals.some((t) => t.participant_id === p.id)))
   if (!rows.length) return null
   const shade = (delta: number) => {
@@ -494,10 +500,11 @@ function StaffMatrix({ results, samples, people }: Pick<ResultsViewProps, 'resul
                 </td>
                 {results.samples.map((s) => {
                   const t = s.totals.find((x) => x.participant_id === p.id)
-                  const delta = t && s.mean !== null ? t.total - s.mean : null
+                  const avg = quarter(s.mean)
+                  const delta = t && avg !== null ? t.total - avg : null
                   return (
                     <td key={s.sample_id} className="px-2 py-1 text-right" style={delta !== null ? { background: shade(delta) } : undefined}>
-                      {t ? t.total.toFixed(2).replace(/\.?0+$/, '') : '–'}
+                      {t ? i.num(quarter(t.total)) : '–'}
                     </td>
                   )
                 })}
@@ -505,7 +512,7 @@ function StaffMatrix({ results, samples, people }: Pick<ResultsViewProps, 'resul
             ))}
             <tr className="border-t border-border font-semibold">
               <td className="py-1.5 pr-2">Mean</td>
-              {results.samples.map((s) => <td key={s.sample_id} className="px-2 text-right">{s.mean === null ? '–' : s.mean.toFixed(2)}</td>)}
+              {results.samples.map((s) => <td key={s.sample_id} className="px-2 text-right">{i.num(quarter(s.mean))}</td>)}
             </tr>
           </tbody>
         </table>

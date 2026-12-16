@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { ChevronRight } from 'lucide-react'
 import { LOCALE_TAGS } from '@/lib/calibration/i18n'
 import type { SessionStatus } from '@/lib/calibration/types'
+import { quarter } from '@/lib/calibration/stats'
 import { CalibrationI18nProvider, makeI18n } from '../i18n-context'
 import { AccountPanel } from './account-panel'
 import { api } from './client'
@@ -75,7 +76,7 @@ export function MyCuppings() {
                           </p>
                           <p className="mt-1 text-[12px] tabular-nums text-muted-foreground">
                             {i.t('progress', { done: s.complete, total: s.samples })}
-                            {s.my_average !== null && <> · {i.t('your_average')}: <span className="font-semibold text-foreground">{i.num(s.my_average)}</span></>}
+                            {s.my_average !== null && <> · {i.t('your_average')}: <span className="font-semibold text-foreground">{i.num(quarter(s.my_average))}</span></>}
                           </p>
                         </div>
                         {(s.status === 'revealed' || s.status === 'closed') && (
