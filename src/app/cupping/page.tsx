@@ -17,7 +17,8 @@ import { Save, Eye, EyeOff, Coffee, ChevronDown, BarChart3, Camera, FileDown, Pe
 import { SampleTabsNavigation, SampleTabItem } from '@/components/samples/sample-tabs-navigation'
 import { useToast } from '@/hooks/use-toast'
 import { AttributeWithScale, STANDARD_CUPPING_TEMPLATE } from '@/types/cupping-templates'
-import { AttributeScaleType, validateScoreAgainstRule } from '@/types/attribute-scales'
+import { AttributeScaleType, scoreStep, validateScoreAgainstRule } from '@/types/attribute-scales'
+import { DECIMAL_TYPING, parseDecimal } from '@/lib/decimal-input'
 import {
   SampleVisibilitySettings,
   getVisibilitySettings,
@@ -1395,7 +1396,7 @@ function CuppingPageContent() {
                                 : null
 
                               const isFlavorAttr = attribute.toLowerCase() === 'flavor' || attribute.toLowerCase() === 'flavor/bebida'
-                              const increment = scale.type === 'numeric' ? scale.increment : 1
+                              const increment = scoreStep(scale) ?? 1
 
                               const roundToIncrement = (v: number, inc: number): number => {
                                 return Math.round(v / inc) * inc
@@ -1429,10 +1430,11 @@ function CuppingPageContent() {
                                               updateAttribute(sample.id, attribute, null)
                                               return
                                             }
-                                            if (/^\d*\.?\d*$/.test(inputVal)) {
+                                            // Comma or dot: a Brazilian or European phone keypad only offers a comma
+                                            if (DECIMAL_TYPING.test(inputVal)) {
                                               // Store raw text so "4." displays correctly while typing
                                               setRawInputMap(prev => new Map(prev).set(key, inputVal))
-                                              const v = parseFloat(inputVal)
+                                              const v = parseDecimal(inputVal)
                                               if (!isNaN(v) && v >= 0 && v <= scale.max) {
                                                 updateAttribute(sample.id, attribute, v)
                                               }
@@ -1443,11 +1445,11 @@ function CuppingPageContent() {
                                             const raw = rawInputMap.get(key) ?? (hasValue ? String(value) : '')
                                             // Clear raw input tracking
                                             setRawInputMap(prev => { const m = new Map(prev); m.delete(key); return m })
-                                            if (raw === '' || raw === '.') {
+                                            if (raw === '' || raw === '.' || raw === ',') {
                                               updateAttribute(sample.id, attribute, null)
                                               return
                                             }
-                                            const v = parseFloat(raw)
+                                            const v = parseDecimal(raw)
                                             if (isNaN(v)) {
                                               updateAttribute(sample.id, attribute, null)
                                               return
@@ -1518,9 +1520,9 @@ function CuppingPageContent() {
                                               updateAttribute(sample.id, attribute, null)
                                               return
                                             }
-                                            if (/^\d*\.?\d*$/.test(inputVal)) {
+                                            if (DECIMAL_TYPING.test(inputVal)) {
                                               setRawInputMap(prev => new Map(prev).set(key, inputVal))
-                                              const v = parseFloat(inputVal)
+                                              const v = parseDecimal(inputVal)
                                               if (!isNaN(v) && v >= minVal && v <= maxVal) {
                                                 updateAttribute(sample.id, attribute, v)
                                               }
@@ -1534,13 +1536,14 @@ function CuppingPageContent() {
                                               updateAttribute(sample.id, attribute, null)
                                               return
                                             }
-                                            const v = parseFloat(raw)
+                                            const v = parseDecimal(raw)
                                             if (isNaN(v)) {
                                               updateAttribute(sample.id, attribute, null)
-                                            } else if (v < minVal) {
-                                              updateAttribute(sample.id, attribute, minVal)
-                                            } else if (v > maxVal) {
-                                              updateAttribute(sample.id, attribute, maxVal)
+                                            } else {
+                                              // A word's own value, or a quarter point between the words
+                                              const clamped = Math.min(Math.max(v, minVal), maxVal)
+                                              const onWord = sortedOptions.some(o => Math.abs(o.value - clamped) < 1e-9)
+                                              updateAttribute(sample.id, attribute, onWord ? clamped : roundToIncrement(clamped, increment))
                                             }
                                           }}
                                           className="w-[48px] px-1 py-1 text-center border rounded text-sm font-semibold"

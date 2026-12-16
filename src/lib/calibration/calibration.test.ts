@@ -9,6 +9,8 @@ import {
   intensityChoices,
   parseForm,
   sanitizeScore,
+  scaleValues,
+  snapScore,
   totalRange,
 } from './forms'
 import { buildResults, mean, median, preferencePoints, sd } from './stats'
@@ -17,6 +19,7 @@ import { bearerToken, hashToken, newSessionCode, newToken, normalizeCode } from 
 import { FORM_TERMS, WHEEL_TERMS } from './i18n/terms'
 import { UI } from './i18n/ui'
 import { defectTerm, detectLocale, formTerm, t, wheelTerm } from './i18n'
+import type { AttributeScaleType } from '@/types/attribute-scales'
 import type { CalibrationForm, ScoreRow } from './types'
 
 const sca = builtinForm('sca-standard')!
@@ -90,6 +93,30 @@ describe('forms', () => {
     expect(sanitizeScore(sca, 5, { cup_defects: [{ cup: 1, defect: 'Nope', intensity: 1 }] }).ok).toBe(false)
     expect(sanitizeScore(sca, 5, { cup_defects: [{ cup: 1, defect: 'Earthy', intensity: 9 }] }).ok).toBe(false)
     expect(sanitizeScore(sca, 5, null).ok).toBe(false)
+  })
+
+  it('lets a cupper score in quarter points, between words too', () => {
+    const half: AttributeScaleType = { type: 'numeric', min: 1, max: 7, increment: 0.5 }
+    expect(scaleValues(half)).toHaveLength(25)
+    expect(scaleValues(half).slice(0, 3)).toEqual([1, 1.25, 1.5])
+    const words: AttributeScaleType = { type: 'wording', options: [{ label: 'Rio', value: 5, display_order: 1 }, { label: 'Strictly Soft', value: 10, display_order: 0 }] }
+    expect(scaleValues(words)).toEqual([5, 5.25, 5.5, 5.75, 6, 6.25, 6.5, 6.75, 7, 7.25, 7.5, 7.75, 8, 8.25, 8.5, 8.75, 9, 9.25, 9.5, 9.75, 10])
+    const perCup: AttributeScaleType = { type: 'numeric', min: 0, max: 10, increment: 2 }
+    expect(scaleValues(perCup)).toEqual([0, 2, 4, 6, 8, 10])
+    expect(scaleValues({ type: 'boolean' })).toEqual([0, 10])
+
+    expect(snapScore(half, 3.2)).toBe(3.25)
+    expect(snapScore(half, 4.5)).toBe(4.5)
+    expect(snapScore(half, 12)).toBe(7)
+    expect(snapScore(half, 0)).toBe(1)
+    expect(snapScore(perCup, 7.1)).toBe(8)
+
+    const traditional = builtinForm('brazil-traditional')!
+    const bebida = traditional.attributes.find((a) => a.scale.type === 'wording')!
+    const numeric = traditional.attributes.find((a) => a.scale.type === 'numeric')!
+    expect(sanitizeScore(traditional, 5, { attributes: { [bebida.attribute]: 7.75, [numeric.attribute]: 3.25 } }).ok).toBe(true)
+    expect(sanitizeScore(traditional, 5, { attributes: { [numeric.attribute]: 3.3 } }).ok).toBe(false)
+    expect(sanitizeScore(sca, 5, { attributes: { Sweetness: 9 } }).ok).toBe(false)
   })
 
   it('classifies taint and fault by the defect range', () => {

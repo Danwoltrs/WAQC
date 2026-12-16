@@ -1,8 +1,12 @@
 'use client'
 
+import { useState } from 'react'
 import { Minus, Plus } from 'lucide-react'
+import type { AttributeScaleType } from '@/types/attribute-scales'
 import type { AttributeWithScale } from '@/types/cupping-templates'
-import { scaleValues } from '@/lib/calibration/forms'
+import { scaleValues, snapScore } from '@/lib/calibration/forms'
+import { scaleWord } from '@/lib/calibration/attributes'
+import { DECIMAL_TYPING, parseDecimal } from '@/lib/decimal-input'
 import { cn } from '@/lib/utils'
 import { useI18n } from '../i18n-context'
 
@@ -14,9 +18,62 @@ export interface AttributeInputProps {
 }
 
 /**
- * One attribute of the form, sized for a thumb: a numeric scale is a slider
- * with 44 px − / + steps; a word scale is a row of chips; yes / no is a pair.
- * Nothing is pre-filled: an untouched attribute stays unscored.
+ * The score typed in, comma or dot: a phone keypad in Brazil or Europe only
+ * offers a comma. Lands on the nearest quarter point of the scale as it is
+ * typed and settles there when the box is left.
+ */
+function ScoreBox({ scale, value, onChange, label, disabled }: { scale: AttributeScaleType; value: number | null; onChange: (v: number | null) => void; label: string; disabled?: boolean }) {
+  const i = useI18n()
+  const [text, setText] = useState<string | null>(null)
+  const values = scaleValues(scale)
+  const lo = values[0]
+  const hi = values[values.length - 1]
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      enterKeyHint="done"
+      autoComplete="off"
+      aria-label={label}
+      disabled={disabled}
+      placeholder="–"
+      value={text ?? (value === null ? '' : i.num(value))}
+      onFocus={(e) => {
+        setText(value === null ? '' : i.num(value))
+        const el = e.currentTarget
+        requestAnimationFrame(() => el.select())
+      }}
+      onChange={(e) => {
+        const raw = e.target.value
+        if (!DECIMAL_TYPING.test(raw)) return
+        setText(raw)
+        if (raw === '') return onChange(null)
+        const n = parseDecimal(raw)
+        if (Number.isFinite(n) && n >= lo && n <= hi) onChange(snapScore(scale, n))
+      }}
+      onBlur={() => {
+        if (text === null) return
+        const n = parseDecimal(text)
+        setText(null)
+        const next = text.trim() === '' ? null : Number.isFinite(n) ? snapScore(scale, n) : value
+        if (next !== value) onChange(next)
+      }}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+      className={cn(
+        'h-11 w-[4.75rem] shrink-0 rounded-xl border-[0.5px] border-border bg-background px-2 text-center text-[20px] font-semibold tabular-nums',
+        'placeholder:text-muted-foreground focus:border-[#556b2f] focus:outline-none focus:ring-2 focus:ring-[#556b2f]/25 disabled:opacity-60',
+      )}
+    />
+  )
+}
+
+const STEP_BTN = 'grid h-11 w-11 shrink-0 place-items-center rounded-full border-[0.5px] border-border bg-background disabled:opacity-40'
+
+/**
+ * One attribute of the form, sized for a thumb. Every scored attribute takes
+ * quarter points, typed in a box or stepped with − / +: a numeric scale adds
+ * a slider, a word scale keeps its words as chips for a quick pick. Yes / no
+ * is a pair. Nothing is pre-filled: an untouched attribute stays unscored.
  */
 export function AttributeInput({ attribute, value, onChange, disabled }: AttributeInputProps) {
   const i = useI18n()
@@ -25,12 +82,31 @@ export function AttributeInput({ attribute, value, onChange, disabled }: Attribu
 
   if (scale.type === 'wording') {
     const options = [...scale.options].sort((a, b) => a.display_order - b.display_order)
+    const values = scaleValues(scale)
+    const idx = value === null ? -1 : values.findIndex((v) => Math.abs(v - value) < 0.001)
+    const word = scaleWord(scale, value)
+    const step = (dir: 1 | -1) => {
+      if (idx < 0) return onChange(values[Math.floor(values.length / 2)])
+      onChange(values[Math.min(values.length - 1, Math.max(0, idx + dir))])
+    }
     return (
       <fieldset className="space-y-2" disabled={disabled}>
-        <legend className="flex w-full items-baseline justify-between text-[14px] font-semibold">
-          <span>{label}</span>
-          <span className="text-[12px] font-normal text-muted-foreground">{value === null ? i.t('not_scored') : i.form(options.find((o) => o.value === value)?.label ?? '')}</span>
-        </legend>
+        <legend className="sr-only">{label}</legend>
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[14px] font-semibold">{label}</div>
+            <div className="truncate text-[12px] text-muted-foreground">{value === null ? i.t('not_scored') : word ? i.form(word) : ''}</div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button type="button" disabled={disabled || idx === 0} onClick={() => step(-1)} aria-label={`${label} −`} className={STEP_BTN}>
+              <Minus className="h-4 w-4" />
+            </button>
+            <ScoreBox scale={scale} value={value} onChange={onChange} label={label} disabled={disabled} />
+            <button type="button" disabled={disabled || idx === values.length - 1} onClick={() => step(1)} aria-label={`${label} +`} className={STEP_BTN}>
+              <Plus className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
         <div className="flex flex-wrap gap-1.5">
           {options.map((o) => (
             <button
@@ -85,14 +161,12 @@ export function AttributeInput({ attribute, value, onChange, disabled }: Attribu
   }
   return (
     <div className="space-y-1.5">
-      <div className="flex items-baseline justify-between">
+      <div className="flex items-center justify-between gap-2">
         <span className="text-[14px] font-semibold">{label}</span>
-        <span className={cn('text-[20px] font-semibold tabular-nums', value === null && 'text-muted-foreground')}>
-          {value === null ? '–' : i.num(value)}
-        </span>
+        <ScoreBox scale={scale} value={value} onChange={onChange} label={label} disabled={disabled} />
       </div>
       <div className="flex items-center gap-2">
-        <button type="button" disabled={disabled || idx === 0} onClick={() => step(-1)} aria-label={`${label} −`} className="grid h-11 w-11 shrink-0 place-items-center rounded-full border-[0.5px] border-border bg-background disabled:opacity-40">
+        <button type="button" disabled={disabled || idx === 0} onClick={() => step(-1)} aria-label={`${label} −`} className={STEP_BTN}>
           <Minus className="h-4 w-4" />
         </button>
         <input
@@ -107,7 +181,7 @@ export function AttributeInput({ attribute, value, onChange, disabled }: Attribu
           onPointerDown={() => { if (idx < 0) onChange(mid) }}
           className={cn('calibration-range h-11 w-full cursor-pointer', idx < 0 && 'is-empty')}
         />
-        <button type="button" disabled={disabled || idx === values.length - 1} onClick={() => step(1)} aria-label={`${label} +`} className="grid h-11 w-11 shrink-0 place-items-center rounded-full border-[0.5px] border-border bg-background disabled:opacity-40">
+        <button type="button" disabled={disabled || idx === values.length - 1} onClick={() => step(1)} aria-label={`${label} +`} className={STEP_BTN}>
           <Plus className="h-4 w-4" />
         </button>
       </div>

@@ -325,6 +325,20 @@ export function getScaleValidValues(scale: AttributeScaleType): number[] {
   return scale.options.map(o => o.value).sort((a, b) => b - a)
 }
 
+/** Scores are typed to the quarter point. */
+export const SCORE_GRAIN = 0.25
+
+/**
+ * The step a cupper scores an attribute in: a quarter point, or the scale's
+ * own step when that is finer. A scale counted per cup (sweetness 0–10 in
+ * twos) keeps its own step; yes / no has none.
+ */
+export function scoreStep(scale: AttributeScaleType): number | null {
+  if (scale.type === 'boolean') return null
+  if (scale.type === 'numeric') return scale.increment > 1 ? scale.increment : Math.min(scale.increment, SCORE_GRAIN)
+  return SCORE_GRAIN
+}
+
 /**
  * Validate a score against an attribute scale
  */

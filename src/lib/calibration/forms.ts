@@ -1,5 +1,5 @@
 import { CUPPING_ATTRIBUTE_TEMPLATES, type AttributeWithScale } from '@/types/cupping-templates'
-import { getScaleValidValues, type AttributeScaleType } from '@/types/attribute-scales'
+import { getScaleValidValues, scoreStep, type AttributeScaleType } from '@/types/attribute-scales'
 import {
   BRAZIL_TRADITIONAL_TAINTS_FAULTS,
   SCA_STANDARD_TAINTS_FAULTS,
@@ -16,6 +16,7 @@ import {
 } from './types'
 
 const round2 = (n: number) => Math.round(n * 100) / 100
+const round4 = (n: number) => Math.round(n * 10000) / 10000
 
 function toCalibrationDefect(d: Pick<TaintFaultDefect, 'name' | 'max_intensity' | 'increment' | 'taint_range'>): CalibrationDefect {
   const max = Number.isFinite(d.max_intensity) && d.max_intensity > 0 ? d.max_intensity : 5
@@ -132,9 +133,26 @@ export function parseForm(raw: unknown): CalibrationForm | null {
   }
 }
 
-/** The values a cupper can pick for an attribute, low to high. */
+/**
+ * The values a cupper can pick for an attribute, low to high: every step
+ * from the lowest to the highest value of the scale, with the scale's own
+ * values (a word scale's words) kept even when they fall between steps.
+ */
 export function scaleValues(scale: AttributeScaleType): number[] {
-  return [...getScaleValidValues(scale)].sort((a, b) => a - b)
+  const own = getScaleValidValues(scale)
+  const step = scoreStep(scale)
+  if (step === null || own.length === 0) return [...own].sort((a, b) => a - b)
+  const lo = Math.min(...own)
+  const hi = Math.max(...own)
+  const out = new Set(own.map(round4))
+  for (let k = 0; lo + k * step <= hi + 1e-9; k++) out.add(round4(lo + k * step))
+  return [...out].sort((a, b) => a - b)
+}
+
+/** The pickable value nearest to `v`: typed numbers land on the scale, clamped to its ends. */
+export function snapScore(scale: AttributeScaleType, v: number): number {
+  const values = scaleValues(scale)
+  return values.reduce((best, x) => (Math.abs(x - v) < Math.abs(best - v) - 1e-9 ? x : best), values[0])
 }
 
 /** Does this attribute count toward the total? Boolean attributes (clean cup, uniformity) do not. */
@@ -189,9 +207,10 @@ export type SanitizeResult = { ok: true; value: ScoreInput } | { ok: false; erro
 
 /**
  * Clean a guest's score before it is stored: attributes must be on the
- * form's scale, cups within the session, defects on the form's list, wheel
- * paths real wheel paths. Unknown attributes are dropped, not refused, so an
- * old phone tab does not lose a whole save over one stale key.
+ * form's scale (in quarter points, see scaleValues), cups within the
+ * session, defects on the form's list, wheel paths real wheel paths. Unknown
+ * attributes are dropped, not refused, so an old phone tab does not lose a
+ * whole save over one stale key.
  */
 export function sanitizeScore(form: CalibrationForm, cups: number, raw: unknown): SanitizeResult {
   if (!raw || typeof raw !== 'object') return { ok: false, error: 'Invalid score' }
@@ -204,8 +223,7 @@ export function sanitizeScore(form: CalibrationForm, cups: number, raw: unknown)
     if (v === null || v === undefined || v === '') continue
     const n = typeof v === 'number' ? v : Number(v)
     if (!Number.isFinite(n)) return { ok: false, error: `Invalid value for ${a.attribute}` }
-    const allowed = getScaleValidValues(a.scale)
-    if (!allowed.some((x) => Math.abs(x - n) < 0.001)) return { ok: false, error: `${a.attribute} is off its scale` }
+    if (!scaleValues(a.scale).some((x) => Math.abs(x - n) < 0.001)) return { ok: false, error: `${a.attribute} is off its scale` }
     attributes[a.attribute] = round2(n)
   }
 
