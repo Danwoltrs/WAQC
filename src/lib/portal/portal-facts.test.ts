@@ -11,7 +11,7 @@ function sample(over: any = {}) {
     id: 's1', deleted_at: null, lab_source_sample_id: null, sample_type: 'pss', client_id: CO, end_client_id: null,
     origin: 'Brazil', quality_name: 'GC17', crop_year: '26/27', container_nr: null, wolthers_contract_nr: '42089/26',
     importer_is_qc_client: false, bag_count: null, bag_weight_kg: null, bag_type: null, equivalent_60kg_bags: null, bags_quantity_mt: null,
-    laboratory: { name: 'Santos' }, seller: { name: 'Seller Ltd', fantasy_name: 'Seller' }, exporter: null,
+    laboratory: { name: 'Wolthers Legal LTDA', city: 'Santos' }, seller: { name: 'Seller Ltd', fantasy_name: 'Seller' }, exporter: null,
     importer: { name: 'Imp', fantasy_name: null }, roaster: { name: 'Roast', fantasy_name: 'Roasty' },
     ...over,
   }
@@ -81,7 +81,7 @@ describe('fetchPortalCertFacts', () => {
   it('labels the lab, falls back seller to exporter, and sets type and ids', async () => {
     const m = mock(() => [cert('c1', {}, { seller: null, exporter: { name: 'Exp', fantasy_name: null }, sample_type: 'ss', lab_source_sample_id: 'lab-1' })])
     const f = (await fetchPortalCertFacts(m.admin, { companyId: CO, period, scope: 'client' }))[0]
-    expect(f.lab).toBe('Santos lab')
+    expect(f.lab).toBe('W&A Santos')
     expect(f.seller).toBe('Exp')
     expect(f.type).toBe('ss')
     expect(f.labSampleId).toBe('lab-1')

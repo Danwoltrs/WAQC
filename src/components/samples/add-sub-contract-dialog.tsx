@@ -115,7 +115,7 @@ function MotherSummary({ sample }: { sample: SampleData }) {
         <div className="text-xs font-mono text-muted-foreground">
           {sample.wolthers_contract_nr ? `Wolthers ${sample.wolthers_contract_nr}` : '\u00A0'}
         </div>
-        <span className="text-sm font-mono font-medium">{lotIdentifier ? `${lotIdentifier.tag} ${lotIdentifier.value}` : '\u00A0'}</span>
+        <span className="text-sm font-mono font-medium">{lotIdentifier ? [lotIdentifier.tag, lotIdentifier.value].filter(Boolean).join(' ') : '\u00A0'}</span>
       </div>
 
       {/* Entities: Seller/Shipper | Importer/Roaster | QC Client/End Client */}

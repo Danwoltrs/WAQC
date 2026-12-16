@@ -214,6 +214,7 @@ export async function GET(request: NextRequest) {
         container_nr,
         wolthers_contract_nr,
         exporter_sample_number,
+        offer_number,
         exporter_legacy,
         exporter_id,
         laboratory_id,

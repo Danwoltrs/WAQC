@@ -6,11 +6,10 @@ import type { PortalPeriod } from '@/lib/portal/portal-period'
 import { PortalSessionEnded } from '@/lib/portal/portal-fetch'
 import { PortalNotice, usePortal } from '@/components/portal/portal-context'
 import { PeriodSelect } from '@/components/portal/portal-filter-bar'
-import { OriginSummary, type OriginCard } from '@/components/portal/qualities/origin-summary'
 import { QualitiesTable } from '@/components/portal/qualities/qualities-table'
 import { PortalBarControls } from '@/components/portal/portal-bar'
 
-interface QualitiesData { period: PortalPeriod; periods: PortalPeriod[]; origins: OriginCard[]; qualities: QualityListRow[] }
+interface QualitiesData { period: PortalPeriod; periods: PortalPeriod[]; qualities: QualityListRow[] }
 interface Key { companyId: string; periodKey: string | null }
 interface Tagged<T> extends Key { value: T }
 
@@ -72,10 +71,7 @@ export default function PortalQualitiesPage() {
     body = <div className="py-10 text-center text-[13px] text-black/40">No qualities are set up for this company yet.</div>
   } else {
     body = (
-      <div className="space-y-4">
-        <OriginSummary origins={data.origins} />
-        <QualitiesTable qualities={data.qualities} companyHandle={company.handle} carried={periodKey ? `period=${encodeURIComponent(periodKey)}` : ''} />
-      </div>
+      <QualitiesTable qualities={data.qualities} companyHandle={company.handle} carried={periodKey ? `period=${encodeURIComponent(periodKey)}` : ''} />
     )
   }
 

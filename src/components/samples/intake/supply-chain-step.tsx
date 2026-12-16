@@ -17,6 +17,7 @@ import { IcoNumberInput } from '../ico-number-input'
 import { icoRequiredAtIntake } from '@/lib/pre-certificate'
 import { ContainerHistoryHint } from '../container-history-hint'
 import { sellerRefIsImporterRef, SELLER_REF_IS_IMPORTER_REF_WARNING } from '@/lib/contract-intake-mapping'
+import { needsTradeDetails } from './wizard'
 
 export function SupplyChainStep({
   formData,
@@ -141,6 +142,8 @@ export function SupplyChainStep({
       .sort((a, b) => a.name.localeCompare(b.name))
   }, [roasters])
 
+  // A type sample names its parties only if the lab wants to.
+  const partiesRequired = needsTradeDetails(formData)
   const pre = (key: keyof typeof formData) => isPrefilled(formData, key)
   const tint = (key: keyof typeof formData, base = 'h-9') => cn(base, pre(key) && PREFILLED_CONTROL)
 
@@ -244,7 +247,9 @@ export function SupplyChainStep({
     <SectionCard
       section="check"
       title="Sample and seller"
-      description="Compare with the sample's label. Values marked prefilled came from the linked contract or PSS."
+      description={partiesRequired
+        ? "Compare with the sample's label. Values marked prefilled came from the linked contract or PSS."
+        : 'Everything here is optional for a type sample. Fill in only what you want to keep.'}
     >
       <div className="flex flex-wrap items-start gap-x-4 gap-y-4">
         <FieldBox label="Sample ref." htmlFor="exporter_sample_number" field="exporter_sample_number" prefilled={pre('exporter_sample_number')} className="w-full sm:w-44">
@@ -321,7 +326,7 @@ export function SupplyChainStep({
         <FieldBox
           label="Seller"
           field="seller"
-          required
+          required={partiesRequired}
           prefilled={pre('seller')}
           aside={
             <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
@@ -371,7 +376,7 @@ export function SupplyChainStep({
             the usual case without a row of its own. */}
         {!formData.same_seller_shipper && (
           <>
-            <FieldBox label="Shipper" field="shipper" required prefilled={pre('shipper')}>
+            <FieldBox label="Shipper" field="shipper" required={partiesRequired} prefilled={pre('shipper')}>
               <SearchableSelect
                 options={sellerOptions.map(o => ({ value: o.name, label: o.fantasy_name || o.name }))}
                 value={formData.shipper || ''}

@@ -4,6 +4,7 @@ import { StepComponentProps, FormData } from './types'
 import { QuantityInputs, type QuantityValue } from './quantity-inputs'
 import { isPrefilled } from './field-box'
 import { SectionCard } from './section-card'
+import { needsTradeDetails } from './wizard'
 
 /**
  * The sample's own quantity and shipment (the details step's last card, full
@@ -11,7 +12,8 @@ import { SectionCard } from './section-card'
  * a contract. The numbers and limits live in quantity-model; this only lays
  * them out. A linked contract has filled what it knows (packaging, container,
  * boxes, shipment month). A shipment sample is one container, so its Boxes
- * stays 1; its ICO and container number sit with the sample reference.
+ * stays 1; its ICO and container number sit with the sample reference. A type
+ * sample may leave all of it blank.
  */
 export function QuantityStep({ formData, updateFormData }: StepComponentProps) {
   const value: QuantityValue = {
@@ -32,6 +34,7 @@ export function QuantityStep({ formData, updateFormData }: StepComponentProps) {
         origin={formData.origin}
         layout="row"
         singleBox={formData.sample_type === 'ss'}
+        optional={!needsTradeDetails(formData)}
         prefilled={(key) => isPrefilled(formData, key as keyof FormData)}
         onChange={(patch) => {
           for (const [field, v] of Object.entries(patch)) updateFormData(field as keyof FormData, v)

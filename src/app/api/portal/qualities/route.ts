@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireQcPortal } from '@/lib/portal/qc-portal-gate'
 import { parsePortalPeriod, portalPeriodOptions } from '@/lib/portal/portal-period'
 import { fetchPortalCertFacts } from '@/lib/portal/portal-facts'
-import { buildQualityList, buildOriginSummary } from '@/lib/portal/portal-qualities'
+import { buildQualityList } from '@/lib/portal/portal-qualities'
 import { fetchCompanyQualities } from '@/lib/portal/portal-qualities-fetch'
 import { specToday } from '@/lib/quality-spec/pick-version'
 import { serverError } from '@/lib/portal/route-errors'
@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
       fetchPortalCertFacts(admin, { companyId, period, scope: 'client' }),
     ])
     const list = buildQualityList(facts, qualities, specToday())
-    return NextResponse.json({ period, periods: portalPeriodOptions(), origins: buildOriginSummary(list), qualities: list })
+    return NextResponse.json({ period, periods: portalPeriodOptions(), qualities: list })
   } catch (error) {
     return serverError(error)
   }

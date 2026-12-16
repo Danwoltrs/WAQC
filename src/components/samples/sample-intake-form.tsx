@@ -20,6 +20,7 @@ import {
   DETAILS_STEP,
   REVIEW_STEP,
   STEP_AFTER_CONTRACT_LINK,
+  needsTradeDetails,
   stepIssues,
   submitIssues,
   nextStep,
@@ -444,7 +445,9 @@ export function SampleIntakeForm({ onSuccess, asDialog = false, onCancel, specia
       const savedData = localStorage.getItem(draftKey)
       if (!savedData || !JSON.parse(savedData).laboratory_id) {
         setFormData(prev => {
-          if (prev.laboratory_id) return prev
+          // The footer's picker may have set the lab first (Step 2 reached
+          // before the labs loaded); the origin still has to follow it.
+          if (prev.laboratory_id && (prev.origin || prev.laboratory_id !== profile.laboratory_id)) return prev
 
           const updates: Partial<FormData> = {
             laboratory_id: profile.laboratory_id!
@@ -1516,6 +1519,8 @@ export function SampleIntakeForm({ onSuccess, asDialog = false, onCancel, specia
     : null
   const quantity = contractQuantities(formData)
   const compact = currentStep === CONTRACT_STEP
+  // Step 1 waits for a contract (or PSS), or No contract; a type sample has none to find.
+  const awaitingContract = compact && !contract && !formData.linked_pss_sample_id && needsTradeDetails(formData)
   // The link as the header names it on Steps 2 and 3: the confirmation of a
   // pick, the way New Inquiry names the contact it was opened for.
   const linkFacts = contract
@@ -1659,8 +1664,8 @@ export function SampleIntakeForm({ onSuccess, asDialog = false, onCancel, specia
                 type="button"
                 size="sm"
                 onClick={handleNext}
-                disabled={compact && !contract && !formData.linked_pss_sample_id}
-                title={compact && !contract && !formData.linked_pss_sample_id ? 'Pick a contract, or use No contract' : undefined}
+                disabled={awaitingContract}
+                title={awaitingContract ? 'Pick a contract, or use No contract' : undefined}
               >
                 Continue
                 <ChevronRight className="h-4 w-4" />

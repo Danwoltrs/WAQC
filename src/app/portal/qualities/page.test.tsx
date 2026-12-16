@@ -19,24 +19,22 @@ vi.mock('@/components/portal/portal-context', () => ({
 
 const P1 = { key: 'crop-2026', label: 'Crop 26/27', start: 'a', end: 'b' }
 const q = (id: string, over: Record<string, unknown> = {}) => ({
-  id, name: `Q-${id}`, origin: 'Brazil', versionNo: 3, scheduled: null, certificates: 10, approvedCertificates: 9,
+  id, name: `Q-${id}`, origin: 'Brazil', versionNo: 3, scheduled: null, certificates: 10,
   pssApprovedPct: 95, ssApprovedPct: 80, ...over,
 })
-const body = (qualities: unknown[], origins: unknown[] = []) => ({ period: P1, periods: [P1], origins, qualities })
+const body = (qualities: unknown[]) => ({ period: P1, periods: [P1], qualities })
 const ok = (b: unknown) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(b) } as Response)
 
 beforeEach(() => { search = 'company=c1&period=crop-2026'; companyId = 'c1'; replace.mockReset(); portalFetch.mockReset() })
 afterEach(cleanup)
 
 describe('Qualities page', () => {
-  it('renders an origin card per origin and a table with the columns', async () => {
-    portalFetch.mockImplementation(() => ok(body([q('a'), q('b', { origin: 'Colombia' })], [
-      { origin: 'Brazil', qualities: 1, certificates: 10, approvedPct: 90 },
-      { origin: 'Colombia', qualities: 1, certificates: 4, approvedPct: 50 },
-    ])))
+  it('opens straight on the table, grouped by origin, with no cards above it', async () => {
+    portalFetch.mockImplementation(() => ok(body([q('a'), q('b', { origin: 'Colombia' })])))
     render(<PortalQualitiesPage />)
     await screen.findByText('Q-a')
-    expect(screen.getAllByTestId('origin-card')).toHaveLength(2)
+    expect(screen.queryByText('approved')).toBeNull()
+    for (const origin of ['Brazil', 'Colombia']) expect(screen.getAllByText(origin)).toHaveLength(1)
     for (const h of ['Quality', 'Version', 'Certificates', 'PSS approved', 'SS approved']) expect(screen.getByText(h)).toBeTruthy()
   })
 
@@ -71,12 +69,12 @@ describe('Qualities page', () => {
   })
 
   it('labels each quality with its laboratory', async () => {
-    portalFetch.mockImplementation(() => ok(body([q('a', { labName: 'Santos HQ' }), q('b', { labName: 'Colombia' })])))
+    portalFetch.mockImplementation(() => ok(body([q('a', { labName: 'W&A Santos' }), q('b', { labName: 'W&A Buenaventura' })])))
     render(<PortalQualitiesPage />)
     await screen.findByText('Q-a')
     expect(screen.getByText('Laboratory')).toBeTruthy()
-    expect(screen.getByText('Q-a').closest('tr')!.querySelectorAll('td')[1].textContent).toBe('Santos HQ')
-    expect(screen.getByText('Q-b').closest('tr')!.querySelectorAll('td')[1].textContent).toBe('Colombia')
+    expect(screen.getByText('Q-a').closest('tr')!.querySelectorAll('td')[1].textContent).toBe('W&A Santos')
+    expect(screen.getByText('Q-b').closest('tr')!.querySelectorAll('td')[1].textContent).toBe('W&A Buenaventura')
   })
 
   it('shows the empty state', async () => {

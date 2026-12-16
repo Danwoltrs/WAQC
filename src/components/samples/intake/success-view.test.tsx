@@ -50,6 +50,13 @@ describe('SuccessView', () => {
     expect(screen.getByRole('link', { name: 'View sample' })).toHaveAttribute('href', '/samples/qc?open=s-3')
   })
 
+  it('names a type sample with no details by its TS- number', () => {
+    const type = { id: 's-4', tracking_number: 'SAN-01002/26', sample_type: 'type', offer_number: 'TS-0042/26' }
+    render(<SuccessView samples={[type]} onReset={() => {}} />)
+    expect(screen.getByText('TS-0042/26')).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/SAN-/)
+  })
+
   it('starts another sample', () => {
     const onReset = vi.fn()
     render(<SuccessView samples={[labUnit]} onReset={onReset} />)

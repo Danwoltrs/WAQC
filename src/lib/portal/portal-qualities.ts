@@ -29,7 +29,6 @@ export interface QualityListRow {
   versionNo: number | null
   scheduled: { versionNo: number; effectiveFrom: string } | null
   certificates: number
-  approvedCertificates: number
   pssApprovedPct: number | null
   ssApprovedPct: number | null
 }
@@ -56,29 +55,11 @@ export function buildQualityList(
         ? { versionNo: pending.version_no, effectiveFrom: pending.effective_from }
         : null,
       certificates: mine.length,
-      approvedCertificates: mine.filter((f) => !f.rejected).length,
       pssApprovedPct: pct(mine.filter((f) => f.type === 'pss')),
       ssApprovedPct: pct(mine.filter((f) => f.type === 'ss')),
     }
   })
   return rows.sort((a, b) => a.origin.localeCompare(b.origin) || a.name.localeCompare(b.name) || (a.labName ?? '').localeCompare(b.labName ?? ''))
-}
-
-export function buildOriginSummary(
-  rows: QualityListRow[],
-): { origin: string; qualities: number; certificates: number; approvedPct: number | null }[] {
-  const by = new Map<string, QualityListRow[]>()
-  for (const r of rows) by.set(r.origin, [...(by.get(r.origin) ?? []), r])
-  return [...by.entries()].map(([origin, list]) => {
-    const certificates = list.reduce((n, r) => n + r.certificates, 0)
-    const approved = list.reduce((n, r) => n + r.approvedCertificates, 0)
-    return {
-      origin,
-      qualities: list.length,
-      certificates,
-      approvedPct: certificates > 0 ? Math.round((approved / certificates) * 100) : null,
-    }
-  })
 }
 
 /** Per section: lots of this quality that broke none of the section's rules. Null where no rule maps. */

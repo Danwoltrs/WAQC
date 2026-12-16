@@ -9,6 +9,10 @@
  *
  * The internal SAN- lab number is never a fallback: a lot that carries no
  * identifier of its own gets an empty `primary`, and `isInternal` says so.
+ *
+ * A type or stocklot sample also has a TS- running number (`offer_number`),
+ * which is meant to be shown. It names the lot only when nothing else does: a
+ * type sample may be taken in with no reference at all.
  */
 
 export interface SampleReferenceSource {
@@ -16,6 +20,8 @@ export interface SampleReferenceSource {
   exporter_sample_number?: string | null
   container_nr?: string | null
   ico_number?: string | null
+  /** TS-0042/26, a type or stocklot sample's running number. */
+  offer_number?: string | null
 }
 
 export interface SampleReference {
@@ -80,6 +86,9 @@ export function resolveSampleReference(sample: SampleReferenceSource): SampleRef
     }
   }
 
+  const offer = str(sample.offer_number)
+  if (offer) return { primary: offer, secondary: null, isInternal: false }
+
   return { primary: '', secondary: null, isInternal: true }
 }
 
@@ -93,17 +102,19 @@ export function formatSampleReference(sample: SampleReferenceSource): string {
 export type SampleIdentifierTag = 'CTR' | 'ICO' | 'SMP'
 
 export interface SampleIdentifier {
-  tag: SampleIdentifierTag
+  /** Null for a TS- number, which says what it is by itself. */
+  tag: SampleIdentifierTag | null
   value: string
 }
 
 /**
  * The lot's own identifier as the samples list shows it: the container, else
  * the ICO, else the exporter's sample number (the order Daniel confirmed for
- * the Reference column). Null when the lot carries none of them.
+ * the Reference column), else a type or stocklot sample's TS- number. Null when
+ * the lot carries none of them.
  */
 export function sampleIdentifier(
-  sample: Pick<SampleReferenceSource, 'container_nr' | 'ico_number' | 'exporter_sample_number'>,
+  sample: Pick<SampleReferenceSource, 'container_nr' | 'ico_number' | 'exporter_sample_number' | 'offer_number'>,
 ): SampleIdentifier | null {
   const container = str(sample.container_nr)
   if (container) return { tag: 'CTR', value: container }
@@ -111,10 +122,12 @@ export function sampleIdentifier(
   if (ico) return { tag: 'ICO', value: ico }
   const exporterSample = str(sample.exporter_sample_number)
   if (exporterSample) return { tag: 'SMP', value: exporterSample }
+  const offer = str(sample.offer_number)
+  if (offer) return { tag: null, value: offer }
   return null
 }
 
-export interface SampleLabelSource extends Pick<SampleReferenceSource, 'container_nr' | 'ico_number' | 'exporter_sample_number'> {
+export interface SampleLabelSource extends Pick<SampleReferenceSource, 'container_nr' | 'ico_number' | 'exporter_sample_number' | 'offer_number'> {
   certificate_id?: string | null
   certificate_number?: string | null
 }
@@ -147,7 +160,7 @@ export function sampleLabelText(sample: SampleLabelSource, fallback = 'Sample'):
  * exists, and it hints at the client).
  */
 export function sampleShortName(
-  sample: Pick<SampleReferenceSource, 'sample_type' | 'container_nr' | 'ico_number' | 'exporter_sample_number'>,
+  sample: Pick<SampleReferenceSource, 'sample_type' | 'container_nr' | 'ico_number' | 'exporter_sample_number' | 'offer_number'>,
 ): string | null {
   const type = String(sample.sample_type || '').toLowerCase()
   if (type === 'pss') return str(sample.exporter_sample_number) ?? sampleIdentifier(sample)?.value ?? null

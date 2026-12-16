@@ -86,7 +86,7 @@ describe('SampleIntakeForm from the keyboard', () => {
   })
 
   it('a Continue pressed too early names what is missing and goes to the first of it', async () => {
-    localStorage.setItem('sample-intake-form', JSON.stringify({ ...COMPLETE_DRAFT, seller: '' }))
+    localStorage.setItem('sample-intake-form', JSON.stringify({ ...COMPLETE_DRAFT, sample_type: 'pss', quality_spec_id: 'spec-1', seller: '' }))
     render(<SampleIntakeForm />)
     fireEvent.click(noContract())
     await waitFor(() => expect(screen.getByTestId('step-issues')).toHaveTextContent('Still needed: Seller'), { timeout: 4000 })

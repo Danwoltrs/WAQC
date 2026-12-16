@@ -13,7 +13,7 @@ function Tag({ children }: { children: string }) {
 /**
  * The samples list's Reference cell, for a lot and for each of its contracts:
  * the certificate number once issued, else the lot's own identifier (CTR /
- * ICO / SMP), which stays beneath a certificate number. A sample with neither
+ * ICO / SMP, or a type sample's TS- number), which stays beneath a certificate number. A sample with neither
  * shows a dash; the SAN- lab number is never shown.
  */
 export function SampleReferenceCell({
@@ -42,7 +42,7 @@ export function SampleReferenceCell({
           certificateNumber
         ) : identifier ? (
           <span className="inline-flex max-w-full items-center gap-1.5 align-middle">
-            <Tag>{identifier.tag}</Tag>
+            {identifier.tag && <Tag>{identifier.tag}</Tag>}
             <span className="truncate">{identifier.value}</span>
           </span>
         ) : (
@@ -51,7 +51,7 @@ export function SampleReferenceCell({
       </button>
       {certificateNumber && identifier && (
         <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground font-mono truncate">
-          <Tag>{identifier.tag}</Tag>
+          {identifier.tag && <Tag>{identifier.tag}</Tag>}
           <span className="truncate">{identifier.value}</span>
         </div>
       )}

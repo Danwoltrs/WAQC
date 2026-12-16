@@ -61,6 +61,8 @@ export interface Sample {
   ico_number?: string
   container_nr?: string
   exporter_sample_number?: string | null
+  /** TS-0042/26, a type sample's running number. */
+  offer_number?: string | null
   bag_count?: number
   bag_weight_kg?: number
   bag_type?: string

@@ -35,7 +35,7 @@ export function QualitiesCard({ rows, emptyText }: { rows: QualityRow[]; emptyTe
             <tr key={`${q.quality}|${q.origin}|${q.lab}`}>
               <td className={td}>{q.quality}</td>
               <td className={td}>{q.origin}</td>
-              <td className={`${td} text-xs text-black/60`}>{q.lab}</td>
+              <td className={`${td} whitespace-nowrap text-xs text-black/60`}>{q.lab}</td>
               <td className={`${td} text-right tabular-nums`}>{q.certificates}</td>
               <td className={`${td} text-right tabular-nums`}><Rate k={q.pssApproved} n={q.pssTotal} /></td>
               <td className={`${td} text-right tabular-nums`}><Rate k={q.ssApproved} n={q.ssTotal} /></td>

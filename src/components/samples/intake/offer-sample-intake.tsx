@@ -15,7 +15,9 @@ import { ORIGINS, microOriginOptions } from './constants'
  * Type and stocklot samples — brokerage offers (Daniel 2026-10-21).
  *
  * No contract: the coffee is being offered, not yet sold. What matters is who
- * the seller is, an open description of the quality, and who we sent it to.
+ * the seller is, an open description of the quality, and who we sent it to. A
+ * stocklot needs the first two; a type sample needs neither (Daniel
+ * 2026-12-15) and is saved with its laboratory and origin alone.
  * Each one gets the shared TS- running number (DB trigger, type and stocklot in
  * one sequence) so it can be searched later. Usually the lab does not cup or
  * grade these; when it does, the switch puts it in the lab flow and the QR tin
@@ -154,7 +156,9 @@ export function OfferSampleIntake({ sampleType, header, asDialog = false, onSave
 
   const microOptions = microOriginOptions(origin)
   const typeLabel = sampleType === 'type' ? 'type sample' : 'stocklot sample'
-  const canSave = !!sellerId && !!origin && qualityDescription.trim().length > 0 && !!labId && !saving
+  const detailsRequired = sampleType !== 'type'
+  const detailsComplete = !detailsRequired || (!!sellerId && qualityDescription.trim().length > 0)
+  const canSave = detailsComplete && !!origin && !!labId && !saving
 
   function resetForNext() {
     setSaved(null)
@@ -170,8 +174,8 @@ export function OfferSampleIntake({ sampleType, header, asDialog = false, onSave
 
   async function handleSave() {
     setError(null)
-    if (!sellerId) return setError('Pick the seller')
-    if (!qualityDescription.trim()) return setError('Describe the quality')
+    if (detailsRequired && !sellerId) return setError('Pick the seller')
+    if (detailsRequired && !qualityDescription.trim()) return setError('Describe the quality')
     if (!labId) return setError('No laboratory available for your account')
 
     setSaving(true)
@@ -187,11 +191,11 @@ export function OfferSampleIntake({ sampleType, header, asDialog = false, onSave
           origin,
           micro_origin: microOrigin || null,
           crop_year: cropYear.trim() || null,
-          seller_id: sellerId,
+          seller_id: sellerId || null,
           same_seller_shipper: true,
           exporter_sample_number: sellerRef.trim() || null,
-          quality_name: shortQualityName(qualityDescription),
-          quality_description: qualityDescription.trim(),
+          quality_name: shortQualityName(qualityDescription) || null,
+          quality_description: qualityDescription.trim() || null,
           bag_count: bagCount,
           awb_number: awb.trim() || null,
           courier_name: courierName || null,
@@ -282,13 +286,15 @@ export function OfferSampleIntake({ sampleType, header, asDialog = false, onSave
           {header}
 
           <p className="text-[11px] text-muted-foreground">
-            No contract needed — this is an offer. It gets the next TS- number when saved.
+            {detailsRequired
+              ? 'No contract needed — this is an offer. It gets the next TS- number when saved.'
+              : 'Only the origin is needed. Fill in the rest if you want it on record. It gets the next TS- number when saved.'}
           </p>
 
           {/* Seller */}
           <div className="grid grid-cols-[1fr_180px] gap-3">
             <div>
-              <FieldLabel>Seller *</FieldLabel>
+              <FieldLabel>{detailsRequired ? 'Seller *' : 'Seller'}</FieldLabel>
               <SearchableSelect
                 options={companyOptions}
                 value={sellerId}
@@ -353,7 +359,7 @@ export function OfferSampleIntake({ sampleType, header, asDialog = false, onSave
 
           {/* Quality — open text */}
           <div>
-            <FieldLabel>Quality description *</FieldLabel>
+            <FieldLabel>{detailsRequired ? 'Quality description *' : 'Quality description'}</FieldLabel>
             <textarea
               value={qualityDescription}
               onChange={(e) => setQualityDescription(e.target.value)}

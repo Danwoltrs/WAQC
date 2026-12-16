@@ -66,6 +66,31 @@ describe('the QC intake wizard', () => {
     expect(stepIssues(DETAILS_STEP, form({ sample_type: 'type', importer: '', quality_spec_id: '' }))).toEqual([])
   })
 
+  // Daniel 2026-12-15: "type samples dont need any info at all from shippers,
+  // sellers, quantity, shipment month etc. just let us add type samples".
+  it('asks a type sample for nothing but its laboratory and origin', () => {
+    const bare = form({
+      sample_type: 'type', seller: '', seller_contract_nr: '', exporter_sample_number: '', importer: '',
+      importer_contract_nr: '', client_id: '', quality_spec_id: '', quality_name: '', crop_year: '',
+      wolthers_contract_nr: '', bag_type: '', bag_weight_kg: '', container_count: '', shipment_month: '',
+    })
+    expect(stepIssues(DETAILS_STEP, bare)).toEqual([])
+    expect(submitIssues(bare)).toEqual([])
+    expect(stepIssues(DETAILS_STEP, { ...bare, same_seller_shipper: false })).toEqual([])
+    expect(stepIssues(DETAILS_STEP, { ...bare, laboratory_id: '', origin: '' })).toEqual(['Laboratory', 'Origin'])
+  })
+
+  it('lets a type sample carry part of a quantity', () => {
+    expect(stepIssues(DETAILS_STEP, form({ sample_type: 'type', container_count: '', bag_weight_kg: '' }))).toEqual([])
+  })
+
+  it('still asks a PSS and an SS for the seller, the shipper and the quantity', () => {
+    for (const sample_type of ['pss', 'ss'] as const) {
+      expect(stepIssues(DETAILS_STEP, form({ sample_type, seller: '', same_seller_shipper: false, bag_type: '' })))
+        .toEqual(['Seller', 'Shipper', 'Packaging'])
+    }
+  })
+
   it('takes any number of boxes but refuses a box fuller than its container on the details step', () => {
     expect(stepIssues(DETAILS_STEP, form({ bag_type: 'bulk', container_count: '3' }))).toEqual([])
     expect(stepIssues(DETAILS_STEP, form({ bag_type: 'bulk', container_count: '1', mt_per_box: '24' }))).toEqual([
