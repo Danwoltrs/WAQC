@@ -3,9 +3,10 @@ import { scaleValues } from './forms'
 import type { CalibrationForm } from './types'
 
 /**
- * The attributes chart: a radar of the table's averages beside one strip per
- * attribute with a dot for every cupper. Pure, so the PDF, the TV and the
- * results tab draw the same thing.
+ * The attributes of a lot, every cupper's value on each: the radar with the
+ * table's range (a personal calibration) and the grid of every cupper against
+ * the Wolthers reference (when the table shares results). Pure, so the PDF,
+ * the TV and the results tab draw the same thing.
  */
 
 export type Who = 'host' | 'me' | 'cupper'
@@ -167,3 +168,33 @@ export function radarRows(rows: AttributeRow[]): AttributeRow[] {
 
 /** A radar needs three axes and a table average on each. */
 export const canRadar = (rows: AttributeRow[]) => rows.length >= 3 && rows.every((r) => r.mean !== null)
+
+/** The lowest and highest score given, or null before anyone scored. */
+export function valueRange(row: Pick<AttributeRow, 'values'>): [number, number] | null {
+  if (!row.values.length) return null
+  const vs = row.values.map((x) => x.v)
+  return [Math.min(...vs), Math.max(...vs)]
+}
+
+/**
+ * How far a score sits from the Wolthers reference, in five steps: 0 within a
+ * quarter point, 1 up to half a point, 2 beyond; negative below. The tint of
+ * a cell in the shared attributes grid.
+ */
+export function deviationStep(v: number, ref: number | null): -2 | -1 | 0 | 1 | 2 {
+  if (ref === null) return 0
+  const d = Math.round((v - ref) * 1000) / 1000
+  const a = Math.abs(d)
+  if (a <= 0.25) return 0
+  const n = a <= 0.5 ? 1 : 2
+  return (d > 0 ? n : -n) as 1 | 2 | -1 | -2
+}
+
+/**
+ * An attribute name over at most two lines, broken after its slash
+ * ("Fragrance/" "Aroma"), so a narrow label never hyphenates mid-word.
+ */
+export function labelLines(label: string): string[] {
+  const k = label.indexOf('/')
+  return k > 0 && label.length > 11 ? [label.slice(0, k + 1), label.slice(k + 1)] : [label]
+}

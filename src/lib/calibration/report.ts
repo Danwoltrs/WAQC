@@ -5,11 +5,13 @@ import type { CalibrationSample, CalibrationSession, Participant, ScoreRow, Sess
 
 /**
  * The calibration report the Wolthers team puts on the TV, and every cupper
- * downloads as a PDF in their own language: what the table found, in words. Per lot the aromas and flavors and the defects by name
- * (with how many cuppers named each), the attributes as a radar of the table's
- * averages beside a dot per cupper, and every cupper's own notes; then the
- * preferred lots with the comments left on the ranking. No names on the dots
- * and no defect intensities.
+ * downloads as a PDF in their own language: what the table found, in words.
+ * Per lot the aromas and flavors and the defects by name (with how many
+ * cuppers named each), every cupper's own notes, the attributes (the table's
+ * radar in a personal calibration, every cupper against the reference when
+ * the table agreed to share) and the green grading when Wolthers graded the
+ * lot; then the preferred lots with the comments left on the ranking. No
+ * defect intensities.
  */
 
 export interface ReportNote {
@@ -20,6 +22,17 @@ export interface ReportNote {
   /** Set on the guest copy only: the note is the reader's own. */
   is_me?: boolean
   text: string
+}
+
+/** A cupper at the table: the rows of the attributes grid. */
+export interface ReportPerson {
+  id: string
+  /** Empty on a guest's copy of a personal calibration. */
+  name: string
+  company: string | null
+  is_host: boolean
+  /** Set on the guest copy only: the reader. */
+  is_me?: boolean
 }
 
 export interface ReportLot {
@@ -39,6 +52,8 @@ export interface CalibrationReport {
   session: CalibrationSession
   companies: SessionCompany[]
   cuppers: number
+  /** Everyone at the table, guests by company then name, the Wolthers reference last. */
+  people: ReportPerson[]
   lots: ReportLot[]
   ranking: { sample_id: string; points: number; first_votes: number }[]
   voters: number
@@ -96,6 +111,9 @@ export function buildReport(input: {
     session,
     companies,
     cuppers: participants.length,
+    people: participants
+      .map((p) => ({ id: p.id, name: p.display_name, company: p.company_name, is_host: p.is_host }))
+      .sort(noteOrder),
     lots,
     ranking: results.ranking.filter((r) => r.points > 0).map((r) => ({ sample_id: r.sample_id, points: r.points, first_votes: r.first_votes })),
     voters: results.voters,
@@ -107,15 +125,17 @@ export function buildReport(input: {
 }
 
 /**
- * The copy a guest downloads. Guests never see each other's names (the guest
- * results name only companies), so every name is dropped here, before
- * anything renders: notes keep the company, the reader's own are marked, the
- * Wolthers notes stay the reference.
+ * The copy a guest downloads. In a personal calibration guests never see each
+ * other's names (the guest results name only companies), so every name is
+ * dropped here, before anything renders: notes keep the company, the reader's
+ * own are marked, the Wolthers notes stay the reference. When the table agreed
+ * to share (`names`), the names stay.
  */
-export function forGuest(report: CalibrationReport, meId: string | null): CalibrationReport {
-  const strip = (n: ReportNote): ReportNote => ({ ...n, name: '', is_me: meId !== null && n.participant_id === meId })
+export function forGuest(report: CalibrationReport, meId: string | null, { names = false }: { names?: boolean } = {}): CalibrationReport {
+  const strip = (n: ReportNote): ReportNote => ({ ...n, name: names ? n.name : '', is_me: meId !== null && n.participant_id === meId })
   return {
     ...report,
+    people: report.people.map((p) => ({ ...p, name: names ? p.name : '', is_me: meId !== null && p.id === meId })),
     lots: report.lots.map((l) => ({
       ...l,
       notes: l.notes.map(strip),

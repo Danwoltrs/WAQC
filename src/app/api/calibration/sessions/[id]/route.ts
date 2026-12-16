@@ -69,6 +69,7 @@ export const PATCH = handle('update session', async (request: NextRequest, { par
   if ('notes' in body) update.notes = cleanText(body.notes, 2000)
   if ('blind' in body) update.blind = body.blind === true
   if ('show_grading' in body) update.show_grading = body.show_grading === true
+  if ('share_results' in body) update.share_results = body.share_results === true
   if ('default_locale' in body) update.default_locale = sanitizeLocale(body.default_locale)
 
   if ('cup_layout' in body) {

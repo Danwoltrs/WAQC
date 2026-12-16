@@ -156,3 +156,15 @@ export function screenAtOrAbove(g: Grading, sieve: string): number {
   for (const s of SIEVES.slice(0, idx + 1)) sum += g.screens[s] ?? 0
   return Math.round(sum * 10) / 10
 }
+
+/** The defects found, as bars: most beans first. */
+export function defectBars(g: Grading): [string, number][] {
+  return Object.entries(g.defects)
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+}
+
+/** The screens with beans on them, as bars: largest sieve first. */
+export function screenBars(g: Grading): [string, number][] {
+  return SIEVES.filter((s) => (g.screens[s] ?? 0) > 0).map((s) => [s, g.screens[s]])
+}

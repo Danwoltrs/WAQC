@@ -162,6 +162,14 @@ const en = {
   did_not_name: 'Did not',
   also_named: 'Also named: {list}',
   n_of_total: '{n} of {total}',
+  lowest_to_highest: 'Lowest to highest score',
+  table_short: 'Table',
+  below_reference: 'Below the reference',
+  above_reference: 'Above it',
+  deviation_hint: 'Plain: within ¼ point · deep: more than ½',
+  defects_n_equiv: 'Defects  {n} equivalents',
+  beans_in: 'beans in {g} g',
+  pct_of_sample: '% of the sample',
 } as const
 
 export type UiKey = keyof typeof en
@@ -326,6 +334,14 @@ const pt: Dict = {
   did_not_name: 'Não citou',
   also_named: 'Também citados: {list}',
   n_of_total: '{n} de {total}',
+  lowest_to_highest: 'Da menor à maior nota',
+  table_short: 'Mesa',
+  below_reference: 'Abaixo da referência',
+  above_reference: 'Acima',
+  deviation_hint: 'Neutro: até ¼ de ponto · forte: mais de ½',
+  defects_n_equiv: 'Defeitos  {n} equivalentes',
+  beans_in: 'grãos em {g} g',
+  pct_of_sample: '% da amostra',
 }
 
 const zh: Dict = {
@@ -487,6 +503,14 @@ const zh: Dict = {
   did_not_name: '未选择',
   also_named: '其他风味：{list}',
   n_of_total: '{n}/{total}',
+  lowest_to_highest: '最低分到最高分',
+  table_short: '全桌',
+  below_reference: '低于参考分',
+  above_reference: '高于参考分',
+  deviation_hint: '浅色：相差¼分以内 · 深色：超过½分',
+  defects_n_equiv: '瑕疵  折算 {n}',
+  beans_in: '{g} 克中的豆数',
+  pct_of_sample: '占样品 %',
 }
 
 const ja: Dict = {
@@ -648,6 +672,14 @@ const ja: Dict = {
   did_not_name: '挙げなかった',
   also_named: 'その他：{list}',
   n_of_total: '{n}/{total}',
+  lowest_to_highest: '最低点から最高点',
+  table_short: 'テーブル',
+  below_reference: '基準より低い',
+  above_reference: '基準より高い',
+  deviation_hint: '無地：差が¼点以内 · 濃い色：½点超',
+  defects_n_equiv: '欠点  換算 {n}',
+  beans_in: '{g} gあたりの豆数',
+  pct_of_sample: '試料に占める %',
 }
 
 export const UI: Record<'en' | 'pt' | 'zh' | 'ja', Dict> = { en, pt, zh, ja }

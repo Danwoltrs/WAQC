@@ -280,12 +280,25 @@
   --cal-you: #257de0;  /* the viewer */
   --cal-dot: #8f9199;  /* every other cupper */
   --cal-bar: #556b2f;  /* single-series bars */
+  /* Attributes grid: distance from the reference, a diverging pair. */
+  --cal-above: #c4512f;
+  --cal-above-soft: #eecec5;
+  --cal-below: #5f5aa8;
+  --cal-below-soft: #d2d1e7;
+  --cal-ref-soft: #e4ebdc;
+  --cal-defect: #8a5a33; /* green grading: defect bars */
 }
 .dark {
   --cal-ref: #7aa83a;
   --cal-you: #338ced;
   --cal-dot: #8a8c93;
   --cal-bar: #8aa35a;
+  --cal-above: #c4512f;
+  --cal-above-soft: #683a2c;
+  --cal-below: #6b66b8;
+  --cal-below-soft: #3f3d5c;
+  --cal-ref-soft: #354224;
+  --cal-defect: #b07a4c;
 }
 .calibration-range {
   -webkit-appearance: none;

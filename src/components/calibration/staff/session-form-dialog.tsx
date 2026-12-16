@@ -41,6 +41,7 @@ export interface SessionFormValue {
   form: { source: FormChoice['source']; source_id: string }
   blind: boolean
   show_grading: boolean
+  share_results: boolean
   default_locale: Locale
   notes: string
 }
@@ -56,6 +57,7 @@ export function emptySessionForm(): SessionFormValue {
     form: { source: 'builtin', source_id: 'sca-standard' },
     blind: false,
     show_grading: true,
+    share_results: false,
     default_locale: 'en',
     notes: '',
   }
@@ -72,6 +74,7 @@ export function sessionFormFrom(s: CalibrationSession, companies: SessionCompany
     form: { source: s.form.source, source_id: s.form.source_id },
     blind: s.blind,
     show_grading: s.show_grading,
+    share_results: s.share_results,
     default_locale: s.default_locale,
     notes: s.notes ?? '',
   }
@@ -356,6 +359,13 @@ export function SessionFormDialog({ open, onOpenChange, initial, mode, lockScori
                 <span className="block text-xs text-muted-foreground">Guests see the green grading (moisture, screen, defects) on each lot. Ignored in blind mode until the reveal.</span>
               </span>
               <Switch checked={v.show_grading} onCheckedChange={(b) => set('show_grading', b)} />
+            </label>
+            <label className="flex items-start justify-between gap-4">
+              <span>
+                <span className="block text-sm font-medium">Share results with everyone</span>
+                <span className="block text-xs text-muted-foreground">Only when the whole table agrees. On: guests see every cupper by name, attribute by attribute, on their phone and in their PDF. Off: a personal calibration, where each guest sees their own scores against the table and the Wolthers reference.</span>
+              </span>
+              <Switch checked={v.share_results} onCheckedChange={(b) => set('share_results', b)} />
             </label>
             <div className="flex items-center justify-between gap-4">
               <span>

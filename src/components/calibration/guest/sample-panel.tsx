@@ -4,9 +4,10 @@ import { useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import { SensoryWheelDialog } from '@/components/sensory/sensory-wheel-dialog'
 import { computeTotal, totalRange } from '@/lib/calibration/forms'
-import { isGraded, SIEVES, type Grading } from '@/lib/calibration/grading'
+import { isGraded, type Grading } from '@/lib/calibration/grading'
 import { DESCRIPTOR_CAP, type CalibrationForm, type CalibrationSample, type CupLayout, type ScoreInput } from '@/lib/calibration/types'
 import { useI18n } from '../i18n-context'
+import { GradingChart } from '../attribute-charts'
 import { AttributeInput } from './attribute-input'
 import { CupGrid } from './cup-grid'
 
@@ -68,41 +69,9 @@ export function SampleInfo({ sample }: { sample: GuestSample }) {
 export function GradingInfo({ grading }: { grading: Grading }) {
   const i = useI18n()
   if (!isGraded(grading)) return null
-  const facts: [string, string][] = []
-  if (grading.moisture !== null) facts.push([i.t('moisture'), `${i.num(grading.moisture, 1)}%`])
-  if (grading.water_activity !== null) facts.push([i.t('water_activity'), i.num(grading.water_activity, 3)])
-  if (grading.density !== null) facts.push([i.t('density'), `${i.num(grading.density, 0)} g/L`])
-  if (grading.total !== null) facts.push([i.t('defects_equiv'), `${i.num(grading.total, 1)} (${i.t('primary')} ${i.num(grading.primary, 1)} · ${i.t('secondary')} ${i.num(grading.secondary, 1)})`])
-  if (grading.quakers !== null) facts.push([i.t('quakers'), i.num(grading.quakers, 0)])
-  if (grading.green_aspect) facts.push([i.t('green_aspect'), grading.green_aspect])
-  if (grading.roast_aspect) facts.push([i.t('roast_aspect'), grading.roast_aspect])
-  const screens = SIEVES.filter((s) => (grading.screens[s] ?? 0) > 0)
-  const max = Math.max(1, ...screens.map((s) => grading.screens[s]))
   return (
     <Section title={i.t('green_grading')}>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-[13px]">
-        {facts.map(([k, v]) => (
-          <div key={k} className={k === i.t('defects_equiv') ? 'col-span-2' : ''}>
-            <dt className="text-[11px] text-muted-foreground">{k}</dt>
-            <dd className="font-medium tabular-nums">{v}</dd>
-          </div>
-        ))}
-      </dl>
-      {screens.length > 0 && (
-        <div className="mt-4">
-          <p className="mb-1.5 text-[11px] text-muted-foreground">{i.t('screen_distribution')}</p>
-          <div className="space-y-1">
-            {screens.map((s) => (
-              <div key={s} className="flex items-center gap-2 text-[12px] tabular-nums">
-                <span className="w-12 shrink-0 text-muted-foreground">{s === 'below' ? i.t('below') : s}</span>
-                <span className="h-2.5 rounded-r-[4px] bg-[#556b2f]" style={{ width: `${(grading.screens[s] / max) * 70}%` }} />
-                <span>{i.num(grading.screens[s], 1)}%</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-      {grading.notes && <p className="mt-3 text-[13px] text-muted-foreground">{grading.notes}</p>}
+      <GradingChart grading={grading} className="text-[13px]" />
     </Section>
   )
 }

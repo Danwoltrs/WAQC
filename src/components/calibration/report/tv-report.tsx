@@ -6,7 +6,9 @@ import { LOCALE_TAGS, LOCALES, LOCALE_NAMES, isLocale, type Locale } from '@/lib
 import { chunkNotes, type CalibrationReport, type ReportLot, type ReportNote } from '@/lib/calibration/report'
 import type { CalibrationSample } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
+import { isGraded } from '@/lib/calibration/grading'
 import { AgreementList, AgreementWheel } from '../agreement-chart'
+import { AttributeGrid, AttributeRadar, GradingChart } from '../attribute-charts'
 import { downloadPdf } from '../download-report'
 import { CalibrationI18nProvider, useI18n } from '../i18n-context'
 import { staffApi } from '../staff/api'
@@ -22,16 +24,25 @@ import { staffApi } from '../staff/api'
 type Slide =
   | { key: string; kind: 'title' }
   | { key: string; kind: 'lot'; lot: ReportLot; notes: ReportNote[]; part: number; parts: number }
+  | { key: string; kind: 'attributes'; lot: ReportLot }
+  | { key: string; kind: 'grading'; lot: ReportLot }
   | { key: string; kind: 'ranking' }
 
 const REFRESH_MS = 20_000
 const IDLE_MS = 2500
 
-function slidesFor(report: CalibrationReport): Slide[] {
+/**
+ * Per lot: flavors, defects and notes (the notes run on as they need), then
+ * the attributes, then the green grading when Wolthers graded the lot. The
+ * grading stays off while the lot names are hidden, as on the guests' phones.
+ */
+function slidesFor(report: CalibrationReport, showLots: boolean): Slide[] {
   const out: Slide[] = [{ key: 'title', kind: 'title' }]
   for (const lot of report.lots) {
     const chunks = chunkNotes(lot.notes)
     chunks.forEach((notes, k) => out.push({ key: `${lot.sample.id}:${k}`, kind: 'lot', lot, notes, part: k + 1, parts: chunks.length }))
+    if (lot.attributes.some((r) => r.values.length)) out.push({ key: `${lot.sample.id}:attributes`, kind: 'attributes', lot })
+    if (showLots && isGraded(lot.sample.grading)) out.push({ key: `${lot.sample.id}:grading`, kind: 'grading', lot })
   }
   if (report.lots.length > 1) out.push({ key: 'ranking', kind: 'ranking' })
   return out
@@ -72,7 +83,7 @@ export function TvReport({ id }: { id: string }) {
     if (report) document.title = `${report.session.title} · Report`
   }, [report])
 
-  const slides = useMemo(() => (report ? slidesFor(report) : []), [report])
+  const slides = useMemo(() => (report ? slidesFor(report, showLots ?? true) : []), [report, showLots])
   // The slide is remembered by key, so a refresh that adds notes keeps the
   // presenter on the lot they were on.
   const index = Math.max(0, slides.findIndex((s) => s.key === slideKey))
@@ -218,6 +229,8 @@ function Toggle({ on, onClick, children }: { on: boolean; onClick: () => void; c
 function SlideView({ slide, report, showNames, showLots }: { slide: Slide; report: CalibrationReport; showNames: boolean; showLots: boolean }) {
   if (slide.kind === 'title') return <TitleSlide report={report} />
   if (slide.kind === 'ranking') return <RankingSlide report={report} showNames={showNames} showLots={showLots} />
+  if (slide.kind === 'attributes') return <AttributesSlide slide={slide} report={report} showNames={showNames} showLots={showLots} />
+  if (slide.kind === 'grading') return <GradingSlide slide={slide} showLots={showLots} />
   return <LotSlide slide={slide} showNames={showNames} showLots={showLots} />
 }
 
@@ -357,6 +370,42 @@ function LotSlide({ slide, showNames, showLots }: { slide: Extract<Slide, { kind
             {notesBlock}
           </div>
         )}
+      </Fit>
+    </>
+  )
+}
+
+/**
+ * The lot's attributes: the radar of the table in a personal calibration,
+ * every cupper against the reference when the table agreed to share (names
+ * follow the Names switch, companies otherwise).
+ */
+function AttributesSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide, { kind: 'attributes' }>; report: CalibrationReport; showNames: boolean; showLots: boolean }) {
+  const i = useI18n()
+  const s = slide.lot.sample
+  return (
+    <>
+      <SlideHeader eyebrow={`${i.t('sample_n', { n: s.position })} · ${i.t('attribute_profile')}`} title={lotTitle(s, showLots, i.t)} />
+      <Fit key={`${slide.key}:${showNames}:${showLots}:${i.locale}`}>
+        {report.session.share_results ? (
+          <AttributeGrid rows={slide.lot.attributes} people={report.people} showNames={showNames} />
+        ) : (
+          <AttributeRadar rows={slide.lot.attributes} className="mx-auto max-w-[54em]" />
+        )}
+      </Fit>
+    </>
+  )
+}
+
+function GradingSlide({ slide, showLots }: { slide: Extract<Slide, { kind: 'grading' }>; showLots: boolean }) {
+  const i = useI18n()
+  const s = slide.lot.sample
+  if (!s.grading) return null
+  return (
+    <>
+      <SlideHeader eyebrow={`${i.t('sample_n', { n: s.position })} · ${i.t('green_grading')} · Wolthers`} title={lotTitle(s, showLots, i.t)} />
+      <Fit key={`${slide.key}:${i.locale}`}>
+        <GradingChart grading={s.grading} className="text-[1.15em]" />
       </Fit>
     </>
   )

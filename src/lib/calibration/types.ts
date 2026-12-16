@@ -105,6 +105,8 @@ export interface CalibrationSession {
   cup_layout: CupLayout
   form: CalibrationForm
   show_grading: boolean
+  /** Everyone agreed to share: guests see each cupper by name. Off: a personal calibration. */
+  share_results: boolean
   default_locale: Locale
   notes: string | null
   created_at: string

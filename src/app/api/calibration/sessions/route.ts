@@ -14,7 +14,7 @@ export const GET = handle('list sessions', async () => {
   const d = db()
   const { data, error } = await d
     .from('calibration_sessions')
-    .select('id, code, title, session_date, location, laboratory_id, status, blind, cups_per_sample, cup_layout, form, show_grading, default_locale, notes, created_at, opened_at, revealed_at, closed_at, calibration_samples(count), calibration_participants(count), calibration_session_companies(name, role, display_order)')
+    .select('id, code, title, session_date, location, laboratory_id, status, blind, cups_per_sample, cup_layout, form, show_grading, share_results, default_locale, notes, created_at, opened_at, revealed_at, closed_at, calibration_samples(count), calibration_participants(count), calibration_session_companies(name, role, display_order)')
     .is('deleted_at', null)
     .order('session_date', { ascending: false })
     .order('created_at', { ascending: false })
@@ -65,6 +65,7 @@ export const POST = handle('create session', async (request: NextRequest) => {
         cup_layout: isCupLayout(body.cup_layout) ? body.cup_layout : 'row',
         form,
         show_grading: body.show_grading === true,
+        share_results: body.share_results === true,
         default_locale: sanitizeLocale(body.default_locale),
         notes: cleanText(body.notes, 2000),
         created_by: staff.userId,

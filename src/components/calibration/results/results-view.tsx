@@ -3,12 +3,15 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Table2, BarChart3 } from 'lucide-react'
 import type { Results, SampleStats } from '@/lib/calibration/stats'
-import { defectKind, scaleValues } from '@/lib/calibration/forms'
+import { defectKind } from '@/lib/calibration/forms'
+import { attributeRows } from '@/lib/calibration/attributes'
+import { isGraded, type Grading } from '@/lib/calibration/grading'
 import type { CalibrationForm, CupLayout, ScoreRow } from '@/lib/calibration/types'
 import { CupRows } from '../cup-rows'
 import { cn } from '@/lib/utils'
 import { agreementRows } from '@/lib/calibration/agreement'
 import { AgreementList } from '../agreement-chart'
+import { AttributeGrid, AttributeRadar, GradingChart } from '../attribute-charts'
 import { SampleTabs } from '../sample-tabs'
 import { useI18n } from '../i18n-context'
 import { FlavorSunburst } from './flavor-sunburst'
@@ -18,11 +21,13 @@ export interface ResultsSample {
   position: number
   name: string
   hidden?: boolean
+  /** The Wolthers green grading, when the lot was graded and the guest may see it. */
+  grading?: Grading | null
 }
 
 export interface ResultsPerson {
   id: string
-  /** Shown on the staff presentation only; null on a guest's phone. */
+  /** Null on a guest's phone unless the table agreed to share results. */
   name: string | null
   company: string | null
   is_host: boolean
@@ -40,6 +45,12 @@ export interface ResultsViewProps {
   /** The viewer's own scores (guest), to mark "you" on every chart. */
   myScores?: ScoreRow[]
   mode: 'guest' | 'staff'
+  /**
+   * The table agreed to share results: attributes show every cupper against
+   * the reference. Otherwise (a personal calibration) the radar of the table
+   * with the reader's own line.
+   */
+  shared?: boolean
 }
 
 /** Guest pages lay cards flat, edge to edge; the staff page keeps them framed. */
@@ -94,7 +105,7 @@ function ticks([lo, hi]: [number, number], count = 5): number[] {
 }
 
 /** Each lot on one row: every cupper a dot, the table mean a tick, the reference a diamond, you a ring. */
-function ScoreStrip({ results, samples, people, mode }: Pick<ResultsViewProps, 'results' | 'samples' | 'people' | 'mode'>) {
+function ScoreStrip({ results, samples, people }: Pick<ResultsViewProps, 'results' | 'samples' | 'people'>) {
   const i = useI18n()
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null)
   const [table, setTable] = useState(false)
@@ -192,7 +203,7 @@ function ScoreStrip({ results, samples, people, mode }: Pick<ResultsViewProps, '
                     const p = personOf.get(t.participant_id)
                     if (p?.is_me) return null
                     const jitter = ((k % 5) - 2) * 3
-                    const who = mode === 'staff' && p?.name ? `${p.name}${p.company ? ` (${p.company})` : ''}` : p?.company ?? i.t('cuppers')
+                    const who = p?.name ? `${p.name}${p.company ? ` (${p.company})` : ''}` : p?.company ?? i.t('cuppers')
                     return (
                       <circle
                         key={t.participant_id}
@@ -308,50 +319,6 @@ function CalibrationSummary({ results, people, mode }: Pick<ResultsViewProps, 'r
         </table>
       </div>
     </Card>
-  )
-}
-
-/** Per attribute: the table mean with its spread, the reference and you, each on the attribute's own scale. */
-function AttributeProfile({ stats, form, myScore }: { stats: SampleStats; form: CalibrationForm; myScore?: ScoreRow }) {
-  const i = useI18n()
-  const rows = form.attributes.filter((a) => a.scale.type !== 'boolean')
-  if (!stats.attributes.some((a) => a.n > 0)) return <p className="text-[13px] text-muted-foreground">{i.t('no_scores')}</p>
-  return (
-    <div className="space-y-3">
-      {rows.map((a) => {
-        const st = stats.attributes.find((x) => x.attribute === a.attribute)
-        const vals = scaleValues(a.scale)
-        const lo = vals[0]
-        const hi = vals[vals.length - 1]
-        const pct = (v: number) => `${((v - lo) / (hi - lo || 1)) * 100}%`
-        const mine = myScore?.attributes[a.attribute]
-        const wordOf = (v: number | null | undefined) =>
-          a.scale.type === 'wording' && typeof v === 'number'
-            ? i.form([...a.scale.options].sort((x, y) => Math.abs(x.value - v) - Math.abs(y.value - v))[0]?.label ?? '')
-            : null
-        return (
-          <div key={a.attribute}>
-            <div className="mb-1 flex items-baseline justify-between text-[13px]">
-              <span className="font-medium">{i.form(a.attribute)}</span>
-              <span className="tabular-nums">
-                <span className="font-semibold">{i.num(st?.mean ?? null)}</span>
-                {wordOf(st?.mean) && <span className="text-muted-foreground"> · {wordOf(st?.mean)}</span>}
-              </span>
-            </div>
-            <div className="relative h-5">
-              <div className="absolute inset-x-0 top-1/2 h-[2px] -translate-y-1/2 rounded-full bg-muted" />
-              {st?.mean != null && st.sd != null && (
-                <div className="absolute top-1/2 h-2.5 -translate-y-1/2 rounded-full bg-foreground/15" style={{ left: pct(Math.max(lo, st.mean - st.sd)), width: `calc(${pct(Math.min(hi, st.mean + st.sd))} - ${pct(Math.max(lo, st.mean - st.sd))})` }} />
-              )}
-              {st?.mean != null && <div className="absolute top-1/2 h-5 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground" style={{ left: pct(st.mean) }} title={`${i.t('table_average')}: ${i.num(st.mean)}`} />}
-              {st?.host != null && <div className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-[var(--cal-ref)] ring-2 ring-card" style={{ left: pct(st.host) }} title={`${i.t('wolthers_reference')}: ${i.num(st.host)}`} />}
-              {typeof mine === 'number' && <div className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-[2.5px] border-[var(--cal-you)]" style={{ left: pct(mine) }} title={`${i.t('you')}: ${i.num(mine)}`} />}
-            </div>
-            <div className="flex justify-between text-[10px] text-muted-foreground tabular-nums"><span>{i.num(lo)}</span><span>{i.num(hi)}</span></div>
-          </div>
-        )
-      })}
-    </div>
   )
 }
 
@@ -547,7 +514,7 @@ function StaffMatrix({ results, samples, people }: Pick<ResultsViewProps, 'resul
   )
 }
 
-export function ResultsView({ results, form, cups, layout, samples, people, myScores = [], mode }: ResultsViewProps) {
+export function ResultsView({ results, form, cups, layout, samples, people, myScores = [], mode, shared = false }: ResultsViewProps) {
   const i = useI18n()
   const [focus, setFocus] = useState<string | 'all'>('all')
   const focused = focus === 'all' ? null : results.samples.find((s) => s.sample_id === focus) ?? null
@@ -561,6 +528,8 @@ export function ResultsView({ results, form, cups, layout, samples, people, mySc
   }, [focused, results.descriptors])
   const myPicks = focused ? myScoreFor(focused.sample_id)?.descriptors ?? [] : myScores.flatMap((s) => s.descriptors)
   const descriptorItems = focused ? focused.descriptors : results.descriptors
+  const focusedGrading = focused ? samples.find((x) => x.id === focused.sample_id)?.grading ?? null : null
+  const graded = isGraded(focusedGrading) ? focusedGrading : null
   const label = (id: string) => {
     const s = samples.find((x) => x.id === id)
     return s ? (s.hidden || !s.name ? i.t('sample_n', { n: s.position }) : s.name) : ''
@@ -570,7 +539,7 @@ export function ResultsView({ results, form, cups, layout, samples, people, mySc
     <FlatCards.Provider value={mode === 'guest'}>
       <div className="cal-viz space-y-3 sm:space-y-4">
         <CalibrationSummary results={results} people={people} mode={mode} />
-        <ScoreStrip results={results} samples={samples} people={people} mode={mode} />
+        <ScoreStrip results={results} samples={samples} people={people} />
         {mode === 'staff' && <StaffMatrix results={results} samples={samples} people={people} />}
 
         <SampleTabs
@@ -605,15 +574,27 @@ export function ResultsView({ results, form, cups, layout, samples, people, mySc
         </Card>
 
         {focused ? (
-          <div className="grid gap-3 sm:gap-4 lg:grid-cols-2">
+          <>
             <Card title={i.t('attribute_profile')} hint={label(focused.sample_id)}>
-              <AttributeProfile stats={focused} form={form} myScore={myScoreFor(focused.sample_id)} />
-              <div className="mt-3"><Legend hasRef={focused.host_mean !== null} hasMe={!!myScoreFor(focused.sample_id)} /></div>
+              <div className="text-[13px] sm:text-[14px]">
+                {shared ? (
+                  <AttributeGrid rows={attributeRows(form, focused.attributes, hostIds, meId)} people={people} />
+                ) : (
+                  <AttributeRadar rows={attributeRows(form, focused.attributes, hostIds, meId)} />
+                )}
+              </div>
             </Card>
-            <Card title={i.t('defects_found')} hint={`${label(focused.sample_id)} · ${i.t('cuppers')}: ${focused.scored_by}`}>
-              <CupHeat stats={focused} form={form} layout={layout} n={focused.scored_by} myScore={myScoreFor(focused.sample_id)} />
-            </Card>
-          </div>
+            <div className={cn('grid gap-3 sm:gap-4', graded && 'lg:grid-cols-2')}>
+              <Card title={i.t('defects_found')} hint={`${label(focused.sample_id)} · ${i.t('cuppers')}: ${focused.scored_by}`}>
+                <CupHeat stats={focused} form={form} layout={layout} n={focused.scored_by} myScore={myScoreFor(focused.sample_id)} />
+              </Card>
+              {graded && (
+                <Card title={i.t('green_grading')} hint={`${label(focused.sample_id)} · Wolthers`}>
+                  <GradingChart grading={graded} className="text-[13px] sm:text-[14px]" />
+                </Card>
+              )}
+            </div>
+          </>
         ) : (
           <Card title={i.t('defects_found')}>
             {results.samples.every((s) => s.defects.length === 0) ? (

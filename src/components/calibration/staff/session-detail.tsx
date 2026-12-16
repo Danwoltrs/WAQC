@@ -172,6 +172,7 @@ export function SessionDetailView({ id }: { id: string }) {
               <h1 className="text-2xl font-bold tracking-tight">{session.title}</h1>
               <StatusBadge status={session.status} />
               {session.blind && <Badge variant="outline">Blind</Badge>}
+              <Badge variant="outline">{session.share_results ? 'Results shared' : 'Personal results'}</Badge>
             </div>
             <p className="text-sm text-muted-foreground">
               {new Date(`${session.session_date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}
@@ -528,8 +529,9 @@ function StaffResultsPanel({ id, live, status }: { id: string; live: boolean; st
           form={r.session.form}
           cups={r.session.cups_per_sample}
           layout={r.session.cup_layout}
-          samples={r.samples.map((s) => ({ id: s.id, position: s.position, name: s.name }))}
+          samples={r.samples.map((s) => ({ id: s.id, position: s.position, name: s.name, grading: s.grading }))}
           people={people}
+          shared={r.session.share_results}
         />
       </CalibrationI18nProvider>
     </div>

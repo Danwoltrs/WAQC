@@ -15,7 +15,7 @@ export const GET = handle('account history', async (request: NextRequest) => {
 
   const { data: parts, error } = await d
     .from('calibration_participants')
-    .select('id, session_id, display_name, company_name, joined_at, calibration_sessions!inner(id, code, title, session_date, location, status, blind, cups_per_sample, cup_layout, form, show_grading, default_locale, notes, created_at, opened_at, revealed_at, closed_at, deleted_at)')
+    .select('id, session_id, display_name, company_name, joined_at, calibration_sessions!inner(id, code, title, session_date, location, status, blind, cups_per_sample, cup_layout, form, show_grading, share_results, default_locale, notes, created_at, opened_at, revealed_at, closed_at, deleted_at)')
     .eq('account_id', account.id)
     .is('removed_at', null)
     .is('calibration_sessions.deleted_at', null)

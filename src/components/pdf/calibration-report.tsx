@@ -1,18 +1,25 @@
 import React from 'react'
-import { Document, Image, Page, Path, StyleSheet, Svg, Text, View, type Styles } from '@react-pdf/renderer'
+import { Circle, Document, Image, Page, Path, StyleSheet, Svg, Text, View, type Styles } from '@react-pdf/renderer'
 import { PALETTE } from '@/components/cupping/cva/wheel/palette'
 import { MAX_DOTS, dots, mixWhite, splitRows, wedgeCounts, wedgeDepth, type Dot } from '@/lib/calibration/agreement'
-import { LOCALE_TAGS, defectTerm, roleTerm, t, wheelLeaf, type Locale } from '@/lib/calibration/i18n'
+import { LOCALE_TAGS, defectTerm, formTerm, formatNumber, roleTerm, t, wheelLeaf, type Locale } from '@/lib/calibration/i18n'
+import {
+  canRadar, deviationStep, labelLines, radarGrid, radarPath, radarRows, radarXY, scalePos, valueRange, type AttributeRow,
+} from '@/lib/calibration/attributes'
+import { defectBars, isGraded, screenBars, type Grading } from '@/lib/calibration/grading'
 import { NODES, VIEW, arcPathD } from '@/lib/cva/flavor-wheel-data'
-import type { CalibrationReport, ReportLot, ReportNote } from '@/lib/calibration/report'
+import type { CalibrationReport, ReportLot, ReportNote, ReportPerson } from '@/lib/calibration/report'
 import type { CalibrationSample } from '@/lib/calibration/types'
 
 /**
  * The calibration report as a PDF: what the TV shows, slide for page, in the
- * reader's language. A cover with the table, one page per lot (aromas and
+ * reader's language. A cover with the table; per lot a page of aromas and
  * flavors and defects by name with how many cuppers named each, then every
- * note) and the preferred lots with the ranking comments. A guest's copy
- * names companies only and marks the reader's own notes.
+ * note, and a page of attributes (the table's radar in a personal
+ * calibration, every cupper against the reference when the table agreed to
+ * share) with the green grading when Wolthers graded the lot; then the
+ * preferred lots with the ranking comments. A guest's copy of a personal
+ * calibration names companies only and marks the reader's own notes.
  */
 
 export interface CalibrationReportPdfProps {
@@ -43,6 +50,12 @@ const NEUTRAL = '#efeee9'
 const DOT_RING = '#c9c8c2'
 const CHIP = '#f1f0ec'
 const RULE = '#e4e3de'
+const BAND = '#e2e1dc'
+const ABOVE = '#c4512f'
+const BELOW = '#5f5aa8'
+const DEFECT = '#8a5a33'
+/** A4 less the side margins. */
+const CW = 595.28 - 88
 
 const s = StyleSheet.create({
   // No lineHeight here: react-pdf drops every `render` node (page numbers,
@@ -360,6 +373,323 @@ function LotPage({ lot, locale, showNames, showLots, logo, page, sessionTitle }:
   )
 }
 
+/* ---------- attributes: radar (personal) or every cupper (shared) ---------- */
+
+const RADAR_W = 262
+const RADAR_H = 236
+const RADAR_R = 80
+const LABEL_W = 60
+
+function RadarView({ rows, locale }: { rows: AttributeRow[]; locale: Locale }) {
+  const cx = RADAR_W / 2
+  const cy = RADAR_H / 2
+  const n = rows.length
+  const grid = radarGrid(n, RADAR_R, cx, cy)
+  const hi = radarPath(rows, (r) => valueRange(r)?.[1] ?? null, RADAR_R, cx, cy)
+  const lo = radarPath(rows, (r) => valueRange(r)?.[0] ?? null, RADAR_R, cx, cy)
+  const table = radarPath(rows, (r) => r.mean, RADAR_R, cx, cy)
+  const ref = radarPath(rows, (r) => r.host, RADAR_R, cx, cy)
+  const me = radarPath(rows, (r) => r.me, RADAR_R, cx, cy)
+  return (
+    <View style={{ width: RADAR_W, height: RADAR_H }}>
+      <Svg width={RADAR_W} height={RADAR_H} viewBox={`0 0 ${RADAR_W} ${RADAR_H}`}>
+        {/* The range band: the highest scores filled, the lowest cut back out in the paper's white. */}
+        {hi && lo && <Path d={hi} fill={BAND} />}
+        {hi && lo && <Path d={lo} fill="#ffffff" />}
+        {grid.rings.map((d, k) => <Path key={k} d={d} fill="none" stroke={RULE} strokeWidth={0.6} />)}
+        {grid.spokes.map(([x, y], k) => <Path key={`s${k}`} d={`M${cx} ${cy} L${x.toFixed(2)} ${y.toFixed(2)}`} stroke={RULE} strokeWidth={0.6} />)}
+        {table && <Path d={table} fill="none" stroke={CHARCOAL} strokeWidth={1.4} strokeLinejoin="round" />}
+        {ref && <Path d={ref} fill="none" stroke={REF} strokeWidth={1.4} strokeLinejoin="round" />}
+        {me && <Path d={me} fill="none" stroke={YOU} strokeWidth={1.4} strokeLinejoin="round" />}
+        {rows.map((r, k) => {
+          if (r.mean === null) return null
+          const [x, y] = radarXY(k, n, scalePos(r, r.mean), RADAR_R, cx, cy)
+          return <Circle key={`v${k}`} cx={x} cy={y} r={1.8} fill={CHARCOAL} />
+        })}
+      </Svg>
+      {rows.map((r, k) => {
+        // Svg text does not render: the axis names are laid over the drawing.
+        const [x, y] = radarXY(k, n, 1, RADAR_R + 6, cx, cy)
+        const dx = x - cx
+        const lines = headerLines(formTerm(locale, r.attribute), LABEL_W / 7.6)
+        const lh = lines.length * 7.5 * 1.2
+        const side = Math.abs(dx) < RADAR_R * 0.3 ? 'mid' : dx > 0 ? 'right' : 'left'
+        const top = side === 'mid' ? (y < cy ? y - lh - 1 : y + 1) : y - lh / 2
+        const left = side === 'mid' ? x - LABEL_W / 2 : side === 'right' ? x + 1 : x - 1 - LABEL_W
+        return (
+          <View key={`l${k}`} style={{ position: 'absolute', left, top, width: LABEL_W }}>
+            {lines.map((line, j) => (
+              <Text key={j} style={{ fontSize: 7.5, color: MUTED, lineHeight: 1.2, textAlign: side === 'mid' ? 'center' : side === 'right' ? 'left' : 'right' }}>{line}</Text>
+            ))}
+          </View>
+        )
+      })}
+    </View>
+  )
+}
+
+function LineKey({ color, label, band = false }: { color: string; label: string; band?: boolean }) {
+  return (
+    <View style={s.key}>
+      <View style={{ width: 14, height: band ? 7 : 2, backgroundColor: color, marginRight: 3, borderRadius: band ? 1.5 : 1 }} />
+      <Text>{label}</Text>
+    </View>
+  )
+}
+
+/** Personal calibration: the radar with the table's range, the numbers beside it. */
+function AttributeRadar({ rows, locale }: { rows: AttributeRow[]; locale: Locale }) {
+  const axes = radarRows(rows)
+  const radar = canRadar(axes)
+  const hasRef = rows.some((r) => r.host !== null)
+  const hasMe = rows.some((r) => r.me !== null)
+  const n = (v: number | null) => formatNumber(locale, v)
+  const cols = { name: 0, table: 38, ref: hasRef ? 44 : 0, me: hasMe ? 34 : 0, range: 52 }
+  const head = (label: string, width: number) => <Text style={{ width, textAlign: 'right', fontSize: 7, color: MUTED }}>{label}</Text>
+  return (
+    <View>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        {radar && <RadarView rows={axes} locale={locale} />}
+        <View style={{ flex: 1, paddingLeft: radar ? 14 : 0 }}>
+          <View style={{ flexDirection: 'row', paddingBottom: 4, borderBottomWidth: 0.5, borderBottomColor: RULE }}>
+            <Text style={{ flex: 1, fontSize: 7 }}> </Text>
+            {head(t(locale, 'table_short'), cols.table)}
+            {hasRef && head('Wolthers', cols.ref)}
+            {hasMe && head(t(locale, 'you'), cols.me)}
+            {head(t(locale, 'range'), cols.range)}
+          </View>
+          {rows.map((r) => {
+            const range = valueRange(r)
+            return (
+              <View key={r.attribute} style={{ flexDirection: 'row', paddingVertical: 3.5, borderBottomWidth: 0.5, borderBottomColor: RULE, alignItems: 'center' }} wrap={false}>
+                <View style={{ flex: 1, paddingRight: 4 }}>
+                  {labelLines(formTerm(locale, r.attribute)).map((l, j) => <Text key={j} style={{ fontSize: 8, lineHeight: 1.25 }}>{l}</Text>)}
+                </View>
+                <Text style={{ width: cols.table, textAlign: 'right', fontSize: 8.5, fontWeight: 700 }}>{n(r.mean)}</Text>
+                {hasRef && <Text style={{ width: cols.ref, textAlign: 'right', fontSize: 8.5, color: REF }}>{n(r.host)}</Text>}
+                {hasMe && <Text style={{ width: cols.me, textAlign: 'right', fontSize: 8.5, fontWeight: 700, color: YOU }}>{n(r.me)}</Text>}
+                <Text style={{ width: cols.range, textAlign: 'right', fontSize: 8, color: MUTED }}>{range ? `${n(range[0])}–${n(range[1])}` : '–'}</Text>
+              </View>
+            )
+          })}
+        </View>
+      </View>
+      <View style={[s.keys, { marginTop: 10 }]}>
+        <LineKey color={CHARCOAL} label={t(locale, 'table_average')} />
+        {hasRef && <LineKey color={REF} label={t(locale, 'wolthers_reference')} />}
+        {hasMe && <LineKey color={YOU} label={t(locale, 'you')} />}
+        {radar && <LineKey color={BAND} label={t(locale, 'lowest_to_highest')} band />}
+      </View>
+    </View>
+  )
+}
+
+/**
+ * A column header over as many lines as it needs. react-pdf breaks text at
+ * spaces only, so a Japanese or Chinese name longer than the column
+ * ("アフターテイスト") is cut into even pieces instead of running into the next.
+ */
+function headerLines(label: string, maxChars: number): string[] {
+  // In em: a CJK character is a full em, a Latin letter about half, the slash a third.
+  const width = (x: string) => [...x].reduce((a, c) => a + (c.charCodeAt(0) >= 0x2e80 ? 1 : c === '/' ? 0.35 : 0.55), 0)
+  return labelLines(label).flatMap((line) => {
+    if (width(line) <= maxChars || /\s/.test(line)) return [line]
+    const slash = line.indexOf('/')
+    if (slash > 0 && slash < line.length - 1) return headerLines(line.slice(0, slash + 1), maxChars).concat(headerLines(line.slice(slash + 1), maxChars))
+    const parts = Math.ceil(line.length / maxChars)
+    const size = Math.ceil(line.length / parts)
+    return Array.from({ length: parts }, (_, k) => line.slice(k * size, (k + 1) * size))
+  })
+}
+
+const STEP_FILL: Record<-2 | -1 | 0 | 1 | 2, { bg: string; ink: string }> = {
+  [-2]: { bg: BELOW, ink: '#ffffff' },
+  [-1]: { bg: mixWhite(BELOW, 0.72), ink: INK },
+  0: { bg: CHIP, ink: INK },
+  1: { bg: mixWhite(ABOVE, 0.72), ink: INK },
+  2: { bg: ABOVE, ink: '#ffffff' },
+}
+
+/** Shared results: a row per cupper, a cell per attribute, tinted by distance from the reference. */
+function AttributeGrid({ rows, people, locale, showNames }: { rows: AttributeRow[]; people: ReportPerson[]; locale: Locale; showNames: boolean }) {
+  const scored = people.filter((p) => rows.some((r) => r.values.some((v) => v.by === p.id)))
+  if (!scored.length) return <Text style={s.empty}>{t(locale, 'no_scores')}</Text>
+  const hasRef = rows.some((r) => r.host !== null)
+  const nameW = 112
+  const colW = (CW - nameW) / rows.length
+  const n = (v: number | null) => formatNumber(locale, v)
+  const row = (key: string, label: React.ReactNode, cells: React.ReactNode[], top = false) => (
+    <View key={key} style={{ flexDirection: 'row', alignItems: 'center', marginTop: top ? 6 : 0, marginBottom: 2 }} wrap={false}>
+      <View style={{ width: nameW, paddingRight: 6 }}>{label}</View>
+      {cells}
+    </View>
+  )
+  const plain = (r: AttributeRow, text: string, color = INK) => (
+    <View key={r.attribute} style={{ width: colW - 2, marginRight: 2, alignItems: 'center' }}>
+      <Text style={{ fontSize: 8.5, fontWeight: 700, color }}>{text}</Text>
+    </View>
+  )
+  return (
+    <View>
+      {row('head', <Text> </Text>, rows.map((r) => (
+        <View key={r.attribute} style={{ width: colW, paddingHorizontal: 2 }}>
+          {headerLines(formTerm(locale, r.attribute), (colW - 4) / 7.05).map((l, j) => <Text key={j} style={{ fontSize: 7, color: MUTED, textAlign: 'center', lineHeight: 1.2 }}>{l}</Text>)}
+        </View>
+      )))}
+      {scored.map((p) => {
+        const name = showNames && p.name ? p.name : null
+        const main = p.is_me ? (name ? `${name} · ${t(locale, 'you')}` : t(locale, 'you')) : name ?? p.company ?? '–'
+        const sub = p.is_host ? t(locale, 'wolthers_reference') : name || p.is_me ? p.company : null
+        return row(
+          p.id,
+          <View>
+            <Text style={{ fontSize: 8.5, lineHeight: 1.25, fontWeight: p.is_me ? 700 : 400, color: p.is_me ? YOU : INK }}>{main}</Text>
+            {sub ? <Text style={{ fontSize: 6.5, color: MUTED, lineHeight: 1.2 }}>{sub}</Text> : null}
+          </View>,
+          rows.map((r) => {
+            const v = r.values.find((x) => x.by === p.id)?.v ?? null
+            const st = v === null ? { bg: '#ffffff', ink: MUTED } : p.is_host ? { bg: mixWhite(REF, 0.85), ink: INK } : STEP_FILL[deviationStep(v, r.host)]
+            return (
+              <View key={r.attribute} style={{ width: colW - 2, marginRight: 2, height: 18, borderRadius: 3, backgroundColor: st.bg, alignItems: 'center', justifyContent: 'center' }}>
+                {/* Lifted as the ranking numbers are: Noto Sans digits sit low in a line-height-1 box. */}
+                <Text style={{ fontSize: 8.5, color: st.ink, fontWeight: 700, lineHeight: 1, marginTop: -3.6 }}>{n(v)}</Text>
+              </View>
+            )
+          }),
+        )
+      })}
+      {row('avg', <Text style={{ fontSize: 8.5, fontWeight: 700 }}>{t(locale, 'table_average')}</Text>, rows.map((r) => plain(r, n(r.mean))), true)}
+      {hasRef && row('ref', <Text style={{ fontSize: 8.5, fontWeight: 700, color: REF }}>{t(locale, 'wolthers_reference')}</Text>, rows.map((r) => plain(r, n(r.host), REF)))}
+      {hasRef && (
+        <View style={[s.keys, { marginTop: 10, alignItems: 'center' }]}>
+          <Text style={{ marginRight: 6 }}>{t(locale, 'below_reference')}</Text>
+          {([-2, -1, 0, 1, 2] as const).map((k) => (
+            <View key={k} style={{ width: 22, height: 9, backgroundColor: STEP_FILL[k].bg, marginRight: 2, borderRadius: 2 }} />
+          ))}
+          <Text style={{ marginLeft: 4 }}>{t(locale, 'above_reference')}</Text>
+          <Text style={{ marginLeft: 14 }}>{t(locale, 'deviation_hint')}</Text>
+        </View>
+      )}
+    </View>
+  )
+}
+
+/* ---------- green grading: defects and screens back to back ---------- */
+
+const GRADE_BAR = 118
+
+/**
+ * Defects grow left from the centre line, named beside it; screens grow
+ * right. The other measurements follow on one line, then the notes.
+ */
+function GradingBlock({ grading, locale }: { grading: Grading; locale: Locale }) {
+  const n = (v: number | null, d = 2) => formatNumber(locale, v, d)
+  const defects = defectBars(grading)
+  const screens = screenBars(grading)
+  const dMax = Math.max(1, ...defects.map(([, c]) => c))
+  const sMax = Math.max(1, ...screens.map(([, p]) => p))
+  const half = (CW - 1) / 2
+  const facts: [string, string][] = []
+  if (grading.moisture !== null) facts.push([t(locale, 'moisture'), `${n(grading.moisture, 1)}%`])
+  if (grading.water_activity !== null) facts.push([t(locale, 'water_activity'), n(grading.water_activity, 3)])
+  if (grading.density !== null) facts.push([t(locale, 'density'), `${n(grading.density, 0)} g/L`])
+  if (grading.quakers !== null) facts.push([t(locale, 'quakers'), n(grading.quakers, 0)])
+  if (grading.green_aspect) facts.push([t(locale, 'green_aspect'), formTerm(locale, grading.green_aspect)])
+  if (grading.roast_aspect) facts.push([t(locale, 'roast_aspect'), formTerm(locale, grading.roast_aspect)])
+  const split = [
+    grading.primary !== null ? `${t(locale, 'primary')} ${n(grading.primary, 1)}` : null,
+    grading.secondary !== null ? `${t(locale, 'secondary')} ${n(grading.secondary, 1)}` : null,
+    defects.length ? t(locale, 'beans_in', { g: n(grading.sample_weight_g ?? 300, 0) }) : null,
+  ].filter(Boolean).join(' · ')
+  const halves = defects.length > 0 || screens.length > 0 || grading.total !== null
+  const row = { flexDirection: 'row' as const, alignItems: 'center' as const, minHeight: 11.5, marginBottom: 2 }
+  return (
+    <View wrap={false}>
+      {halves && (
+        <View style={{ flexDirection: 'row' }}>
+          <View style={{ width: half, paddingRight: 8 }}>
+            <Text style={{ fontSize: 7.5, fontWeight: 700, textAlign: 'right' }}>
+              {grading.total !== null ? t(locale, 'defects_n_equiv', { n: n(grading.total, 1) }) : t(locale, 'defects_equiv')}
+            </Text>
+            <Text style={{ fontSize: 7, color: MUTED, textAlign: 'right', marginBottom: 5, lineHeight: 1.3 }}>{split || ' '}</Text>
+            {defects.map(([name, c]) => (
+              <View key={name} style={[row, { justifyContent: 'flex-end' }]}>
+                <Text style={{ fontSize: 8, marginRight: 4 }}>{c}</Text>
+                <View style={{ width: Math.max(1.5, (c / dMax) * GRADE_BAR), height: 7, backgroundColor: DEFECT, borderTopLeftRadius: 2, borderBottomLeftRadius: 2 }} />
+                <Text style={{ width: 84, fontSize: 8, color: MUTED, paddingLeft: 5, lineHeight: 1.2 }}>{defectTerm(locale, name)}</Text>
+              </View>
+            ))}
+          </View>
+          <View style={{ width: 1, backgroundColor: RULE }} />
+          <View style={{ width: half, paddingLeft: 8 }}>
+            <Text style={{ fontSize: 7.5, fontWeight: 700 }}>{t(locale, 'screen_distribution')}</Text>
+            <Text style={{ fontSize: 7, color: MUTED, marginBottom: 5, lineHeight: 1.3 }}>{t(locale, 'pct_of_sample')}</Text>
+            {screens.map(([sieve, p]) => (
+              <View key={sieve} style={row}>
+                <Text style={{ width: 34, fontSize: 8, color: MUTED }}>{sieve === 'below' ? t(locale, 'below') : sieve}</Text>
+                <View style={{ width: Math.max(1.5, (p / sMax) * GRADE_BAR), height: 7, backgroundColor: OLIVE, borderTopRightRadius: 2, borderBottomRightRadius: 2 }} />
+                <Text style={{ fontSize: 8, marginLeft: 4 }}>{`${n(p, 1)}%`}</Text>
+              </View>
+            ))}
+            {!screens.length && <Text style={{ fontSize: 8, color: MUTED }}>–</Text>}
+          </View>
+        </View>
+      )}
+      {facts.length > 0 && (
+        <View style={[{ flexDirection: 'row', flexWrap: 'wrap' }, halves ? { marginTop: 10, paddingTop: 7, borderTopWidth: 0.5, borderTopColor: RULE } : {}]}>
+          {facts.map(([k, v], j) => (
+            <Text key={k} style={{ fontSize: 8, lineHeight: 1.4, marginRight: 10 }}>
+              <Text style={{ color: MUTED }}>{`${k} `}</Text>
+              <Text style={{ fontWeight: 700 }}>{v}</Text>
+              {j < facts.length - 1 ? <Text style={{ color: DOT_RING }}>{'   |'}</Text> : null}
+            </Text>
+          ))}
+        </View>
+      )}
+      {grading.notes ? <Text style={{ fontSize: 8.5, color: MUTED, marginTop: 4, lineHeight: 1.4 }}>{grading.notes}</Text> : null}
+    </View>
+  )
+}
+
+/** Whether a lot gets its second page: someone scored an attribute, or Wolthers graded it. */
+const hasAttributesPage = (lot: ReportLot, showLots: boolean) =>
+  lot.attributes.some((r) => r.values.length > 0) || (showLots && isGraded(lot.sample.grading))
+
+function AttributesPage({ lot, report, locale, showNames, showLots, logo, page }: {
+  lot: ReportLot; report: CalibrationReport; locale: Locale; showNames: boolean; showLots: boolean; logo: string | null; page: Style
+}) {
+  const sample = lot.sample
+  const scored = lot.attributes.some((r) => r.values.length > 0)
+  return (
+    <Page size="A4" style={page}>
+      <View style={s.head}>
+        <View style={s.headText}>
+          <Text style={[s.eyebrow, cjk(locale) ? s.untracked : {}]}>{`${t(locale, 'sample_n', { n: sample.position })} · ${t(locale, 'attribute_profile')}`}</Text>
+          <Text style={s.title}>{lotTitle(locale, sample, showLots)}</Text>
+        </View>
+        <Logo logo={logo} style={s.headLogo} />
+      </View>
+      {scored && (
+        <View style={[s.section, { marginBottom: 22 }]}>
+          <Text style={[s.sectionTitle, cjk(locale) ? s.untracked : {}]}>{t(locale, 'attribute_profile')}</Text>
+          {report.session.share_results ? (
+            <AttributeGrid rows={lot.attributes} people={report.people} locale={locale} showNames={showNames} />
+          ) : (
+            <AttributeRadar rows={lot.attributes} locale={locale} />
+          )}
+        </View>
+      )}
+      {showLots && sample.grading && isGraded(sample.grading) && (
+        <View style={s.section}>
+          <Text style={[s.sectionTitle, cjk(locale) ? s.untracked : {}]}>{`${t(locale, 'green_grading')} · Wolthers`}</Text>
+          <GradingBlock grading={sample.grading} locale={locale} />
+        </View>
+      )}
+      <Footer title={report.session.title} />
+    </Page>
+  )
+}
+
 function RankingPage({ report, locale, showNames, showLots, logo, page }: {
   report: CalibrationReport; locale: Locale; showNames: boolean; showLots: boolean; logo: string | null; page: Style
 }) {
@@ -422,7 +752,12 @@ export function CalibrationReportDocument({ report, locale, fontFamily, showName
     >
       <CoverPage report={report} locale={locale} showLots={showLots} logo={logo} page={page} />
       {report.lots.map((lot) => (
-        <LotPage key={lot.sample.id} lot={lot} locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} sessionTitle={report.session.title} />
+        <React.Fragment key={lot.sample.id}>
+          <LotPage lot={lot} locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} sessionTitle={report.session.title} />
+          {hasAttributesPage(lot, showLots) && (
+            <AttributesPage lot={lot} report={report} locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} />
+          )}
+        </React.Fragment>
       ))}
       {report.lots.length > 1 && <RankingPage report={report} locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} />}
     </Document>

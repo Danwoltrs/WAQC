@@ -30,6 +30,8 @@ export interface GuestSessionView {
   default_locale: Locale
   form: CalibrationForm
   companies: { id: string; name: string; role: CompanyRole }[]
+  /** The table agreed to share results: names and every cupper's scores. */
+  share_results: boolean
 }
 
 interface GuestData {
@@ -43,7 +45,8 @@ interface GuestData {
 interface GuestResults {
   results: Results
   samples: GuestSample[]
-  participants: { id: string; company: string | null; is_host: boolean; is_me: boolean }[]
+  /** `name` only when the table agreed to share results. */
+  participants: { id: string; name: string | null; company: string | null; is_host: boolean; is_me: boolean }[]
   me_id: string | null
 }
 
@@ -310,7 +313,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
     body = (
       <div className="space-y-3">
         <Notice body={i.t('session_closed')} />
-        <ResultsTab results={results} form={data.session.form} cups={data.session.cups_per_sample} layout={data.session.cup_layout} myScores={[]} onLoad={loadResults} />
+        <ResultsTab results={results} form={data.session.form} cups={data.session.cups_per_sample} layout={data.session.cup_layout} shared={data.session.share_results} myScores={[]} onLoad={loadResults} />
       </div>
     )
   } else if (tab === 'ranking') {
@@ -349,7 +352,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
           errorLabel={i.t('error_generic')}
           fallbackName={`calibration-report-${locale}.pdf`}
         />
-        <ResultsTab results={results} form={data.session.form} cups={data.session.cups_per_sample} layout={data.session.cup_layout} myScores={myScores} onLoad={loadResults} />
+        <ResultsTab results={results} form={data.session.form} cups={data.session.cups_per_sample} layout={data.session.cup_layout} shared={data.session.share_results} myScores={myScores} onLoad={loadResults} />
         {!data.account && (
           <section className="py-2">
             <AccountPanel account={null} code={code} />
@@ -499,7 +502,7 @@ function TabButton({ on, onClick, icon, label, dot }: { on: boolean; onClick: ()
   )
 }
 
-function ResultsTab({ results, form, cups, layout, myScores, onLoad }: { results: GuestResults | null; form: CalibrationForm; cups: number; layout: CupLayout; myScores: ScoreRow[]; onLoad: () => void }) {
+function ResultsTab({ results, form, cups, layout, shared, myScores, onLoad }: { results: GuestResults | null; form: CalibrationForm; cups: number; layout: CupLayout; shared: boolean; myScores: ScoreRow[]; onLoad: () => void }) {
   const i = useI18n()
   useEffect(() => {
     if (!results) onLoad()
@@ -512,9 +515,10 @@ function ResultsTab({ results, form, cups, layout, myScores, onLoad }: { results
       form={form}
       cups={cups}
       layout={layout}
-      samples={results.samples.map((s) => ({ id: s.id, position: s.position, name: s.name, hidden: s.hidden }))}
-      people={results.participants.map((p) => ({ id: p.id, name: null, company: p.company, is_host: p.is_host, is_me: p.is_me }))}
+      samples={results.samples.map((s) => ({ id: s.id, position: s.position, name: s.name, hidden: s.hidden, grading: s.grading }))}
+      people={results.participants.map((p) => ({ id: p.id, name: p.name ?? null, company: p.company, is_host: p.is_host, is_me: p.is_me }))}
       myScores={myScores}
+      shared={shared}
     />
   )
 }

@@ -269,6 +269,11 @@ describe('calibration report', () => {
       session: {} as never,
       companies: [],
       cuppers: 3,
+      people: [
+        { id: 'p1', name: 'Sarah', company: "Dunkin'", is_host: false },
+        { id: 'p2', name: 'Joost', company: 'Ahold', is_host: false },
+        { id: 'p3', name: 'Ana', company: 'Wolthers', is_host: true },
+      ],
       lots: [{
         sample: {} as never,
         scored_by: 3,
@@ -296,10 +301,17 @@ describe('calibration report', () => {
     expect(guest.lots[0].attributes[0].me).toBe(7)
     expect(guest.lots[0].attributes[0].values.map((x) => x.who)).toEqual(['me', 'host'])
     expect(forGuest(report, 'p3').lots[0].attributes[0].me).toBe(null)
+    expect(guest.people.every((p) => p.name === '')).toBe(true)
+    expect(guest.people.filter((p) => p.is_me).map((p) => p.id)).toEqual(['p2'])
+    // A table that agreed to share keeps every name.
+    const shared = forGuest(report, 'p2', { names: true })
+    expect(shared.people.map((p) => p.name)).toEqual(['Sarah', 'Joost', 'Ana'])
+    expect(shared.lots[0].notes.map((x) => x.name)).toEqual(['Sarah', 'Joost', 'Ana'])
+    expect(shared.lots[0].notes.find((x) => x.is_me)?.participant_id).toBe('p2')
   })
 
   it('draws the attributes: one stacked dot per cupper on each scale, a radar of the averages', async () => {
-    const { attributeRows, stackDots, stackLevels, scalePos, scaleWord, scaleEnds, radarPath, radarXY, canRadar, radarRows } = await import('./attributes')
+    const { attributeRows, stackDots, stackLevels, scalePos, scaleWord, scaleEnds, radarPath, radarXY, canRadar, radarRows, valueRange, deviationStep, labelLines } = await import('./attributes')
     const form = {
       attributes: [
         { attribute: 'Acidity', scale: { type: 'numeric' as const, min: 6, max: 10, increment: 0.25 } },
@@ -343,6 +355,23 @@ describe('calibration report', () => {
     expect(canRadar(rows.slice(0, 2))).toBe(false)
     // The radar keeps the form's main scale: the word scale drops out.
     expect(radarRows(rows).map((r) => r.attribute)).toEqual(['Acidity', 'Flavor'])
+    expect(valueRange(rows[0])).toEqual([7.5, 8])
+    expect(valueRange({ values: [] })).toBe(null)
+    // The shared grid's tint: within a quarter point is plain, past half a point is deep.
+    expect([7.25, 7.5, 7.75, 8.0, 8.25, 6.5].map((v) => deviationStep(v, 7.5))).toEqual([0, 0, 0, 1, 2, -2])
+    expect(deviationStep(7.0, 7.5)).toBe(-1)
+    expect(deviationStep(9, null)).toBe(0)
+    // Axis and column names break after their slash, never mid-word.
+    expect(labelLines('Fragrance/Aroma')).toEqual(['Fragrance/', 'Aroma'])
+    expect(labelLines('Body')).toEqual(['Body'])
+    expect(labelLines('Rioy/Rio')).toEqual(['Rioy/Rio'])
+  })
+
+  it('lays out the green grading as bars: defects by beans, screens largest first', async () => {
+    const { defectBars, screenBars, emptyGrading } = await import('./grading')
+    const g = { ...emptyGrading(), defects: { Broken: 14, 'Full Black': 2, Shells: 0, 'Partial Sour': 2 }, screens: { '16': 21, '18': 22, below: 2, '17': 0 } }
+    expect(defectBars(g)).toEqual([['Broken', 14], ['Full Black', 2], ['Partial Sour', 2]])
+    expect(screenBars(g)).toEqual([['18', 22], ['16', 21], ['below', 2]])
   })
 
   it('draws one dot per cupper per flavor: reference first, then the reader, then the rest', async () => {

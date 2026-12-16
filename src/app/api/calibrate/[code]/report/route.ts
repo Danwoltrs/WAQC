@@ -12,8 +12,8 @@ type Ctx = { params: Promise<{ code: string }> }
 /**
  * GET ?lang=en|pt|zh|ja: the report the room saw on the TV, as a PDF in the
  * reader's language, once Wolthers reveals the results. Like the guest
- * results it names companies, never cuppers; with the guest's token the
- * reader's own notes are marked as theirs.
+ * results it names companies, not cuppers, unless the table agreed to share;
+ * with the guest's token the reader's own notes and scores are marked.
  */
 export const GET = handle('guest report pdf', async (request: NextRequest, { params }: Ctx) => {
   const { code } = await params
@@ -22,9 +22,9 @@ export const GET = handle('guest report pdf', async (request: NextRequest, { par
   if (!session) return fail('not_found', 404)
   if (!isRevealed(session)) return fail('not_revealed', 403)
   const me = await guestFromRequest(d, request, session.id)
-  return reportPdfResponse(forGuest(await loadReport(d, session), me?.id ?? null), {
+  return reportPdfResponse(forGuest(await loadReport(d, session), me?.id ?? null, { names: session.share_results }), {
     locale: sanitizeLocale(request.nextUrl.searchParams.get('lang'), sanitizeLocale(session.default_locale)),
-    showNames: false,
+    showNames: session.share_results,
     showLots: true,
   })
 })

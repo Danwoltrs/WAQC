@@ -70,7 +70,7 @@ export async function staffBehindRequest(): Promise<StaffCaller | null> {
 /* ---------- row mapping ---------- */
 
 const SESSION_COLUMNS =
-  'id, code, title, session_date, location, laboratory_id, status, blind, cups_per_sample, cup_layout, form, show_grading, default_locale, notes, created_at, opened_at, revealed_at, closed_at, deleted_at'
+  'id, code, title, session_date, location, laboratory_id, status, blind, cups_per_sample, cup_layout, form, show_grading, share_results, default_locale, notes, created_at, opened_at, revealed_at, closed_at, deleted_at'
 
 export const SAMPLE_COLUMNS =
   'id, session_id, position, name, origin, region, exporter, reference, variety, process, crop_year, screen, quality, notes, grading'
@@ -96,6 +96,7 @@ export function toSession(row: any): CalibrationSession | null {
     cup_layout: isCupLayout(row.cup_layout) ? row.cup_layout : 'row',
     form,
     show_grading: !!row.show_grading,
+    share_results: !!row.share_results,
     default_locale: isLocale(row.default_locale) ? row.default_locale : 'en',
     notes: row.notes ?? null,
     created_at: row.created_at,
@@ -327,6 +328,7 @@ export function guestSession(s: CalibrationSession, companies: SessionCompany[])
     blind: s.blind,
     cups_per_sample: s.cups_per_sample,
     cup_layout: s.cup_layout,
+    share_results: s.share_results,
     default_locale: s.default_locale,
     form: s.form,
     companies: companies.map((c) => ({ id: c.id, name: c.name, role: c.role })),
