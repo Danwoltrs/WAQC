@@ -226,3 +226,17 @@ describe('i18n', () => {
     expect(detectLocale(['de'])).toBe('en')
   })
 })
+
+describe('cupRows', () => {
+  it('lays the cups out as they stand on the table', async () => {
+    const { cupRows } = await import('./cups')
+    expect(cupRows(5, 'row')).toEqual([[1, 2, 3, 4, 5]])
+    expect(cupRows(5, 'two_rows')).toEqual([[1, 2, 3], [4, 5]])
+    expect(cupRows(1, 'two_rows')).toEqual([[1]])
+    expect(cupRows(3, 'column')).toEqual([[1], [2], [3]])
+    expect(cupRows(3, 'triangle')).toEqual([[1], [2, 3]])
+    expect(cupRows(12, 'triangle')).toEqual([[1], [2, 3], [4, 5, 6], [7, 8, 9, 10], [11, 12]])
+    for (const layout of ['row', 'two_rows', 'column', 'triangle'] as const)
+      for (let n = 1; n <= 12; n++) expect(cupRows(n, layout).flat()).toEqual(Array.from({ length: n }, (_, k) => k + 1))
+  })
+})

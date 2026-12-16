@@ -3,12 +3,15 @@
 import { useState } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { defectKind, intensityChoices } from '@/lib/calibration/forms'
-import type { CalibrationDefect, CupDefect } from '@/lib/calibration/types'
+import type { CalibrationDefect, CupDefect, CupLayout } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
+import { CupRows } from '../cup-rows'
 import { useI18n } from '../i18n-context'
 
 export interface CupGridProps {
   cups: number
+  /** How the cups stand on the table; the grid mirrors it. */
+  layout: CupLayout
   defects: CalibrationDefect[]
   value: CupDefect[]
   onChange: (v: CupDefect[]) => void
@@ -19,12 +22,12 @@ const FAULT = '#ef4444'
 const TAINT = '#d97706'
 
 /**
- * Every cup of the lot as a tappable bowl. A clean cup is an empty ring; a
+ * Every cup of the lot as a tappable bowl, laid out as on the table. A clean cup is an empty ring; a
  * marked cup is filled (amber for a taint, red for a fault) and always
  * carries its intensity and the defect's initials, so the state never rests
  * on colour alone.
  */
-export function CupGrid({ cups, defects, value, onChange, disabled }: CupGridProps) {
+export function CupGrid({ cups, layout, defects, value, onChange, disabled }: CupGridProps) {
   const i = useI18n()
   const [open, setOpen] = useState<number | null>(null)
   const byCup = new Map(value.map((d) => [d.cup, d] as const))
@@ -47,21 +50,19 @@ export function CupGrid({ cups, defects, value, onChange, disabled }: CupGridPro
 
   return (
     <div>
-      <div className="grid grid-cols-5 gap-2.5">
-        {Array.from({ length: cups }, (_, k) => {
-          const cup = k + 1
+      <CupRows cups={cups} layout={layout}>
+        {(cup) => {
           const d = byCup.get(cup)
           const kind = d ? defectKind(defOf.get(d.defect), d.intensity) : null
           const color = kind === 'fault' ? FAULT : kind === 'taint' ? TAINT : undefined
           return (
             <button
-              key={cup}
               type="button"
               disabled={disabled}
               onClick={() => setOpen(cup)}
               aria-label={`${i.t('cup_n', { n: cup })}: ${d ? `${i.defect(d.defect)} ${d.intensity}` : i.t('clean')}`}
               className={cn(
-                'relative flex aspect-square flex-col items-center justify-center rounded-full border-2 text-[11px] font-semibold leading-tight transition-transform active:scale-95 disabled:opacity-60',
+                'relative flex h-full w-full flex-col items-center justify-center rounded-full border-2 text-[11px] font-semibold leading-tight transition-transform active:scale-95 disabled:opacity-60',
                 d ? 'border-transparent text-white' : 'border-border bg-background text-muted-foreground',
               )}
               style={d ? { background: color } : undefined}
@@ -74,11 +75,11 @@ export function CupGrid({ cups, defects, value, onChange, disabled }: CupGridPro
               ) : (
                 <span className="text-[15px] tabular-nums">{cup}</span>
               )}
-              {d && <span className="absolute -top-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-background text-[10px] text-foreground shadow ring-1 ring-border">{cup}</span>}
+              {d && <span className="absolute -top-1.5 -right-1.5 grid h-[18px] w-[18px] place-items-center rounded-full bg-background text-[9px] text-foreground shadow ring-1 ring-border">{cup}</span>}
             </button>
           )
-        })}
-      </div>
+        }}
+      </CupRows>
 
       <Dialog open={open !== null} onOpenChange={(o) => !o && setOpen(null)}>
         <DialogContent className="bottom-0 top-auto w-full max-w-none max-h-[88dvh] translate-y-0 overflow-y-auto rounded-b-none rounded-t-[20px] p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:bottom-auto sm:top-[50%] sm:w-[95vw] sm:max-w-lg sm:translate-y-[-50%] sm:rounded-[20px]">

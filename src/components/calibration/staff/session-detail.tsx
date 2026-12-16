@@ -24,7 +24,7 @@ import { ResultsView } from '../results/results-view'
 import { guestUrl, staffApi, type SessionDetail, type StaffResults } from './api'
 import { CardsDialog } from './cards-dialog'
 import { GradingDialog, SampleDialog, emptySampleText, type SampleText } from './sample-dialogs'
-import { SessionFormDialog, sessionFormFrom } from './session-form-dialog'
+import { CUP_LAYOUT_LABEL, SessionFormDialog, sessionFormFrom } from './session-form-dialog'
 import { StatusBadge } from './status'
 
 const POLL_MS = 10_000
@@ -176,7 +176,7 @@ export function SessionDetailView({ id }: { id: string }) {
             <p className="text-sm text-muted-foreground">
               {new Date(`${session.session_date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}
               {session.location && ` · ${session.location}`}
-              {` · ${session.form.name} · ${session.cups_per_sample} cups per lot`}
+              {` · ${session.form.name} · ${session.cups_per_sample} ${session.cups_per_sample === 1 ? 'cup' : 'cups'} per lot, ${CUP_LAYOUT_LABEL[session.cup_layout].toLowerCase()}`}
             </p>
             {companies.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1">
@@ -394,7 +394,6 @@ export function SessionDetailView({ id }: { id: string }) {
         onSubmit={async (v) => {
           const body: Record<string, unknown> = { ...v }
           if (d.score_count > 0) {
-            delete body.cups_per_sample
             delete body.form
           } else if (v.form.source === session.form.source && v.form.source_id === session.form.source_id) {
             delete body.form // keep the frozen copy
@@ -519,6 +518,7 @@ function StaffResultsPanel({ id, live, status }: { id: string; live: boolean; st
           results={r.results}
           form={r.session.form}
           cups={r.session.cups_per_sample}
+          layout={r.session.cup_layout}
           samples={r.samples.map((s) => ({ id: s.id, position: s.position, name: s.name }))}
           people={people}
         />

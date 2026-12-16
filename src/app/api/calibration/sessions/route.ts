@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { newSessionCode } from '@/lib/calibration/tokens'
 import { cleanText, db, fail, handle, json, requireStaff, sanitizeLocale, toSession } from '@/lib/calibration/server'
+import { MAX_CUPS, isCupLayout } from '@/lib/calibration/types'
 import { sampleFields } from '@/lib/calibration/sample-fields'
 import { cleanCompanies, resolveForm } from '@/lib/calibration/session-input'
 
@@ -13,7 +14,7 @@ export const GET = handle('list sessions', async () => {
   const d = db()
   const { data, error } = await d
     .from('calibration_sessions')
-    .select('id, code, title, session_date, location, laboratory_id, status, blind, cups_per_sample, form, show_grading, default_locale, notes, created_at, opened_at, revealed_at, closed_at, calibration_samples(count), calibration_participants(count), calibration_session_companies(name, role, display_order)')
+    .select('id, code, title, session_date, location, laboratory_id, status, blind, cups_per_sample, cup_layout, form, show_grading, default_locale, notes, created_at, opened_at, revealed_at, closed_at, calibration_samples(count), calibration_participants(count), calibration_session_companies(name, role, display_order)')
     .is('deleted_at', null)
     .order('session_date', { ascending: false })
     .order('created_at', { ascending: false })
@@ -42,7 +43,7 @@ export const POST = handle('create session', async (request: NextRequest) => {
   if (!title) return fail('A title is required', 400)
   const date = typeof body.session_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.session_date) ? body.session_date : new Date().toISOString().slice(0, 10)
   const cups = Number(body.cups_per_sample ?? 5)
-  if (!Number.isInteger(cups) || cups < 1 || cups > 10) return fail('Cups per sample must be 1 to 10', 400)
+  if (!Number.isInteger(cups) || cups < 1 || cups > MAX_CUPS) return fail(`Cups per sample must be 1 to ${MAX_CUPS}`, 400)
 
   const d = db()
   const form = await resolveForm(d, body.form)
@@ -61,6 +62,7 @@ export const POST = handle('create session', async (request: NextRequest) => {
         status: 'draft',
         blind: body.blind === true,
         cups_per_sample: cups,
+        cup_layout: isCupLayout(body.cup_layout) ? body.cup_layout : 'row',
         form,
         show_grading: body.show_grading === true,
         default_locale: sanitizeLocale(body.default_locale),

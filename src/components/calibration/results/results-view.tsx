@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Table2, BarChart3 } from 'lucide-react'
 import type { Results, SampleStats } from '@/lib/calibration/stats'
 import { defectKind, scaleValues } from '@/lib/calibration/forms'
-import type { CalibrationForm, ScoreRow } from '@/lib/calibration/types'
+import type { CalibrationForm, CupLayout, ScoreRow } from '@/lib/calibration/types'
+import { CupRows } from '../cup-rows'
 import { cn } from '@/lib/utils'
 import { useI18n } from '../i18n-context'
 import { FlavorSunburst } from './flavor-sunburst'
@@ -29,6 +30,8 @@ export interface ResultsViewProps {
   results: Results
   form: CalibrationForm
   cups: number
+  /** How the cups stand on the table; the cup chart mirrors it. */
+  layout: CupLayout
   samples: ResultsSample[]
   people: ResultsPerson[]
   /** The viewer's own scores (guest), to mark "you" on every chart. */
@@ -346,19 +349,20 @@ function AttributeProfile({ stats, form, myScore }: { stats: SampleStats; form: 
 }
 
 /** The cups of one lot: how many cuppers marked each, and with what. */
-function CupHeat({ stats, form, n, myScore }: { stats: SampleStats; form: CalibrationForm; n: number; myScore?: ScoreRow }) {
+function CupHeat({ stats, form, layout, n, myScore }: { stats: SampleStats; form: CalibrationForm; layout: CupLayout; n: number; myScore?: ScoreRow }) {
   const i = useI18n()
   const defOf = new Map(form.defects.map((d) => [d.name, d] as const))
+  const byCup = new Map(stats.cups.map((c) => [c.cup, c] as const))
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-5 gap-2">
-        {stats.cups.map((c) => {
+      <CupRows cups={stats.cups.length} layout={layout} gap={8} min={44} max={64}>
+        {(cup) => {
+          const c = byCup.get(cup)!
           const share = n ? c.flagged / n : 0
           const mine = myScore?.cup_defects.find((d) => d.cup === c.cup)
           return (
             <div
-              key={c.cup}
-              className={cn('flex aspect-square flex-col items-center justify-center rounded-full text-[12px] tabular-nums', mine && 'ring-[3px] ring-[var(--cal-you)]')}
+              className={cn('flex h-full w-full flex-col items-center justify-center rounded-full text-[12px] tabular-nums', mine && 'ring-[3px] ring-[var(--cal-you)]')}
               style={{ background: c.flagged ? `rgba(239, 68, 68, ${0.15 + 0.75 * share})` : undefined, border: c.flagged ? undefined : '1.5px solid hsl(var(--border))' }}
               title={c.defects.map((d) => `${i.defect(d.defect)} ×${d.count}`).join(', ')}
             >
@@ -366,8 +370,8 @@ function CupHeat({ stats, form, n, myScore }: { stats: SampleStats; form: Calibr
               <span className={cn('text-[16px] font-semibold', share > 0.5 && 'text-white')}>{c.flagged}</span>
             </div>
           )
-        })}
-      </div>
+        }}
+      </CupRows>
       {stats.defects.length === 0 ? (
         <p className="text-[13px] text-muted-foreground">{i.t('no_defects')}</p>
       ) : (
@@ -536,7 +540,7 @@ function StaffMatrix({ results, samples, people }: Pick<ResultsViewProps, 'resul
   )
 }
 
-export function ResultsView({ results, form, cups, samples, people, myScores = [], mode }: ResultsViewProps) {
+export function ResultsView({ results, form, cups, layout, samples, people, myScores = [], mode }: ResultsViewProps) {
   const i = useI18n()
   const [focus, setFocus] = useState<string | 'all'>('all')
   const focused = focus === 'all' ? null : results.samples.find((s) => s.sample_id === focus) ?? null
@@ -589,7 +593,7 @@ export function ResultsView({ results, form, cups, samples, people, myScores = [
             <div className="mt-3"><Legend hasRef={focused.host_mean !== null} hasMe={!!myScoreFor(focused.sample_id)} /></div>
           </Card>
           <Card title={i.t('defects_found')} hint={`${label(focused.sample_id)} · ${i.t('cuppers')}: ${focused.scored_by}`}>
-            <CupHeat stats={focused} form={form} n={focused.scored_by} myScore={myScoreFor(focused.sample_id)} />
+            <CupHeat stats={focused} form={form} layout={layout} n={focused.scored_by} myScore={myScoreFor(focused.sample_id)} />
           </Card>
         </div>
       ) : (

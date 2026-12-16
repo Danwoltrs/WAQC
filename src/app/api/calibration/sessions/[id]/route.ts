@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { isComplete } from '@/lib/calibration/forms'
-import { SESSION_STATUSES, type SessionStatus } from '@/lib/calibration/types'
+import { MAX_CUPS, SESSION_STATUSES, isCupLayout, type SessionStatus } from '@/lib/calibration/types'
 import { cleanCompanies, resolveForm } from '@/lib/calibration/session-input'
 import {
   cleanText, db, fail, handle, json, loadCompanies, loadParticipants, loadSamples, loadScores, loadSessionById, requireStaff, sanitizeLocale,
@@ -71,17 +71,20 @@ export const PATCH = handle('update session', async (request: NextRequest, { par
   if ('show_grading' in body) update.show_grading = body.show_grading === true
   if ('default_locale' in body) update.default_locale = sanitizeLocale(body.default_locale)
 
-  const needsNoScores = 'cups_per_sample' in body || 'form' in body
-  if (needsNoScores) {
+  if ('cup_layout' in body) {
+    if (!isCupLayout(body.cup_layout)) return fail('Invalid cup layout', 400)
+    update.cup_layout = body.cup_layout
+  }
+
+  // Adding cups never strands a score; removing them or changing the form could.
+  const cups = 'cups_per_sample' in body ? Number(body.cups_per_sample) : session.cups_per_sample
+  if (!Number.isInteger(cups) || cups < 1 || cups > MAX_CUPS) return fail(`Cups per sample must be 1 to ${MAX_CUPS}`, 400)
+  if (cups < session.cups_per_sample || 'form' in body) {
     const { count, error } = await d.from('calibration_scores').select('id', { count: 'exact', head: true }).eq('session_id', id)
     if (error) throw new Error(error.message)
-    if ((count ?? 0) > 0) return fail('Cups and the cupping form cannot change once cuppers have scored', 409)
+    if ((count ?? 0) > 0) return fail('Once cuppers have scored, cups can only be added and the cupping form cannot change', 409)
   }
-  if ('cups_per_sample' in body) {
-    const cups = Number(body.cups_per_sample)
-    if (!Number.isInteger(cups) || cups < 1 || cups > 10) return fail('Cups per sample must be 1 to 10', 400)
-    update.cups_per_sample = cups
-  }
+  if (cups !== session.cups_per_sample) update.cups_per_sample = cups
   if ('form' in body) {
     const form = await resolveForm(d, body.form)
     if (!form) return fail('That cupping form could not be used', 400)

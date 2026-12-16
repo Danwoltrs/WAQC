@@ -10,8 +10,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { LOCALES, LOCALE_NAMES, type Locale } from '@/lib/calibration/i18n'
-import { COMPANY_ROLES, type CalibrationSession, type CompanyRole, type SessionCompany } from '@/lib/calibration/types'
+import { cupRows } from '@/lib/calibration/cups'
+import { COMPANY_ROLES, CUP_LAYOUTS, MAX_CUPS, type CalibrationSession, type CompanyRole, type CupLayout, type SessionCompany } from '@/lib/calibration/types'
+import { cn } from '@/lib/utils'
 import { staffApi, type CompanyDraft, type FormChoice } from './api'
+
+export const CUP_LAYOUT_LABEL: Record<CupLayout, string> = {
+  row: 'Sideways',
+  two_rows: 'Two rows',
+  column: 'Upright',
+  triangle: 'Triangle',
+}
 
 const ROLE_LABEL: Record<CompanyRole, string> = {
   buyer: 'Buyer',
@@ -28,6 +37,7 @@ export interface SessionFormValue {
   location: string
   companies: CompanyDraft[]
   cups_per_sample: number
+  cup_layout: CupLayout
   form: { source: FormChoice['source']; source_id: string }
   blind: boolean
   show_grading: boolean
@@ -42,6 +52,7 @@ export function emptySessionForm(): SessionFormValue {
     location: '',
     companies: [],
     cups_per_sample: 5,
+    cup_layout: 'row',
     form: { source: 'builtin', source_id: 'sca-standard' },
     blind: false,
     show_grading: true,
@@ -57,12 +68,31 @@ export function sessionFormFrom(s: CalibrationSession, companies: SessionCompany
     location: s.location ?? '',
     companies: companies.map((c) => ({ company_id: c.company_id, name: c.name, role: c.role })),
     cups_per_sample: s.cups_per_sample,
+    cup_layout: s.cup_layout,
     form: { source: s.form.source, source_id: s.form.source_id },
     blind: s.blind,
     show_grading: s.show_grading,
     default_locale: s.default_locale,
     notes: s.notes ?? '',
   }
+}
+
+/** A thumbnail of the cups in one layout, at the session's cup count. */
+function LayoutPreview({ cups, layout }: { cups: number; layout: CupLayout }) {
+  const rows = cupRows(cups, layout)
+  const widest = Math.max(...rows.map((r) => r.length))
+  const tall = rows.length
+  // Fit a 96 x 56 box; a 12-cup column or row gets smaller dots.
+  const dot = Math.max(4, Math.min(12, Math.floor(Math.min(96 / widest, 56 / tall)) - 2))
+  return (
+    <div className="flex h-14 w-24 flex-col items-center justify-center gap-0.5" aria-hidden>
+      {rows.map((row) => (
+        <div key={row[0]} className="flex gap-0.5">
+          {row.map((c) => <span key={c} className="rounded-full border border-foreground/60" style={{ width: dot, height: dot }} />)}
+        </div>
+      ))}
+    </div>
+  )
 }
 
 /** Companies at the table: search the register, or type a name that is not in it. */
@@ -162,7 +192,7 @@ export interface SessionFormDialogProps {
   onOpenChange: (open: boolean) => void
   initial: SessionFormValue
   mode: 'create' | 'edit'
-  /** Cups and form are fixed once anyone has scored. */
+  /** Once anyone has scored the form is fixed and cups can only be added. */
   lockScoring?: boolean
   onSubmit: (v: SessionFormValue) => Promise<void>
 }
@@ -247,11 +277,11 @@ export function SessionFormDialog({ open, onOpenChange, initial, mode, lockScori
             <div className="space-y-1.5">
               <Label>Cups per sample</Label>
               <div className="flex h-10 items-center gap-1">
-                <Button type="button" variant="outline" size="icon" disabled={lockScoring || v.cups_per_sample <= 1} onClick={() => set('cups_per_sample', v.cups_per_sample - 1)} aria-label="Fewer cups">
+                <Button type="button" variant="outline" size="icon" disabled={v.cups_per_sample <= (lockScoring ? initial.cups_per_sample : 1)} onClick={() => set('cups_per_sample', v.cups_per_sample - 1)} aria-label="Fewer cups">
                   <Minus className="h-4 w-4" />
                 </Button>
                 <span className="w-10 text-center text-lg font-semibold tabular-nums">{v.cups_per_sample}</span>
-                <Button type="button" variant="outline" size="icon" disabled={lockScoring || v.cups_per_sample >= 10} onClick={() => set('cups_per_sample', v.cups_per_sample + 1)} aria-label="More cups">
+                <Button type="button" variant="outline" size="icon" disabled={v.cups_per_sample >= MAX_CUPS} onClick={() => set('cups_per_sample', v.cups_per_sample + 1)} aria-label="More cups">
                   <Plus className="h-4 w-4" />
                 </Button>
               </div>
@@ -285,8 +315,31 @@ export function SessionFormDialog({ open, onOpenChange, initial, mode, lockScori
                   {chosen.defects.length > 0 && ` · cup defects: ${chosen.defects.join(', ')}`}
                 </p>
               )}
-              {lockScoring && <p className="text-xs text-muted-foreground">Cups and form are locked: cuppers have already scored.</p>}
+              {lockScoring && <p className="text-xs text-muted-foreground">Cuppers have already scored: the form is locked and cups can only be added.</p>}
             </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label id="cal-cup-layout">How the cups stand on the table</Label>
+            <div role="radiogroup" aria-labelledby="cal-cup-layout" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {CUP_LAYOUTS.map((layout) => (
+                <button
+                  key={layout}
+                  type="button"
+                  role="radio"
+                  aria-checked={v.cup_layout === layout}
+                  onClick={() => set('cup_layout', layout)}
+                  className={cn(
+                    'flex flex-col items-center gap-2 rounded-lg border p-2.5 text-sm transition-colors',
+                    v.cup_layout === layout ? 'border-foreground bg-muted font-medium' : 'hover:bg-muted/50',
+                  )}
+                >
+                  <LayoutPreview cups={v.cups_per_sample} layout={layout} />
+                  {CUP_LAYOUT_LABEL[layout]}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">Phones show the cups in this arrangement, numbered left to right, top to bottom. You can change it at any time.</p>
           </div>
 
           <div className="space-y-3 rounded-lg border p-3">

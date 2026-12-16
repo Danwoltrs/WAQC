@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { computeTotal, isComplete } from '@/lib/calibration/forms'
 import { LOCALE_TAGS, type Locale } from '@/lib/calibration/i18n'
 import type { Results } from '@/lib/calibration/stats'
-import type { CalibrationForm, CompanyRole, Participant, ScoreInput, ScoreRow, SessionStatus } from '@/lib/calibration/types'
+import type { CalibrationForm, CompanyRole, CupLayout, Participant, ScoreInput, ScoreRow, SessionStatus } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
 import { CalibrationI18nProvider, makeI18n, useI18n } from '../i18n-context'
 import { ResultsView } from '../results/results-view'
@@ -24,6 +24,7 @@ export interface GuestSessionView {
   status: SessionStatus
   blind: boolean
   cups_per_sample: number
+  cup_layout: CupLayout
   default_locale: Locale
   form: CalibrationForm
   companies: { id: string; name: string; role: CompanyRole }[]
@@ -306,7 +307,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
     body = (
       <div className="space-y-3">
         <Notice body={i.t('session_closed')} />
-        <ResultsTab results={results} form={data.session.form} cups={data.session.cups_per_sample} myScores={[]} onLoad={loadResults} />
+        <ResultsTab results={results} form={data.session.form} cups={data.session.cups_per_sample} layout={data.session.cup_layout} myScores={[]} onLoad={loadResults} />
       </div>
     )
   } else if (tab === 'ranking') {
@@ -337,7 +338,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
       .map((s) => ({ ...drafts[s.id], sample_id: s.id, participant_id: me.id, total: computeTotal(data.session.form, drafts[s.id].attributes) }))
     body = (
       <div className="space-y-3">
-        <ResultsTab results={results} form={data.session.form} cups={data.session.cups_per_sample} myScores={myScores} onLoad={loadResults} />
+        <ResultsTab results={results} form={data.session.form} cups={data.session.cups_per_sample} layout={data.session.cup_layout} myScores={myScores} onLoad={loadResults} />
         {!data.account && (
           <section className="rounded-[20px] border-[0.5px] border-border bg-card p-4">
             <AccountPanel account={null} code={code} />
@@ -369,6 +370,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
           sample={active}
           form={form}
           cups={data.session.cups_per_sample}
+          layout={data.session.cup_layout}
           value={drafts[active.id] ?? emptyScore(form)}
           onChange={(v) => changeScore(active.id, v)}
           readOnly={readOnly}
@@ -496,7 +498,7 @@ function TabButton({ on, onClick, icon, label, dot }: { on: boolean; onClick: ()
   )
 }
 
-function ResultsTab({ results, form, cups, myScores, onLoad }: { results: GuestResults | null; form: CalibrationForm; cups: number; myScores: ScoreRow[]; onLoad: () => void }) {
+function ResultsTab({ results, form, cups, layout, myScores, onLoad }: { results: GuestResults | null; form: CalibrationForm; cups: number; layout: CupLayout; myScores: ScoreRow[]; onLoad: () => void }) {
   const i = useI18n()
   useEffect(() => {
     if (!results) onLoad()
@@ -508,6 +510,7 @@ function ResultsTab({ results, form, cups, myScores, onLoad }: { results: GuestR
       results={results.results}
       form={form}
       cups={cups}
+      layout={layout}
       samples={results.samples.map((s) => ({ id: s.id, position: s.position, name: s.name, hidden: s.hidden }))}
       people={results.participants.map((p) => ({ id: p.id, name: null, company: p.company, is_host: p.is_host, is_me: p.is_me }))}
       myScores={myScores}

@@ -20,6 +20,12 @@ export type SessionStatus = (typeof SESSION_STATUSES)[number]
 export const COMPANY_ROLES = ['buyer', 'roaster', 'importer', 'exporter', 'producer', 'other'] as const
 export type CompanyRole = (typeof COMPANY_ROLES)[number]
 
+/** How a lot's cups stand on the table: sideways (one line), two rows, upright (one column), triangle. */
+export const CUP_LAYOUTS = ['row', 'two_rows', 'column', 'triangle'] as const
+export type CupLayout = (typeof CUP_LAYOUTS)[number]
+export const isCupLayout = (v: unknown): v is CupLayout => (CUP_LAYOUTS as readonly unknown[]).includes(v)
+export const MAX_CUPS = 12
+
 /** A defect a cupper can mark on one cup. A subset of TaintFaultDefect. */
 export interface CalibrationDefect {
   name: string
@@ -96,6 +102,7 @@ export interface CalibrationSession {
   status: SessionStatus
   blind: boolean
   cups_per_sample: number
+  cup_layout: CupLayout
   form: CalibrationForm
   show_grading: boolean
   default_locale: Locale

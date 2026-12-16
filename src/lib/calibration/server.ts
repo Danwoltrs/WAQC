@@ -6,7 +6,7 @@ import { fetchAccessKind } from '@/lib/auth/access-kind'
 import { parseForm } from './forms'
 import { buildResults, type Results } from './stats'
 import { bearerToken, hashToken, normalizeCode } from './tokens'
-import { isLocale, type CalibrationSample, type CalibrationSession, type Locale, type Participant, type ScoreRow, type SessionCompany } from './types'
+import { isCupLayout, isLocale, type CalibrationSample, type CalibrationSession, type Locale, type Participant, type ScoreRow, type SessionCompany } from './types'
 import type { Grading } from './grading'
 
 /**
@@ -69,7 +69,7 @@ export async function staffBehindRequest(): Promise<StaffCaller | null> {
 /* ---------- row mapping ---------- */
 
 const SESSION_COLUMNS =
-  'id, code, title, session_date, location, laboratory_id, status, blind, cups_per_sample, form, show_grading, default_locale, notes, created_at, opened_at, revealed_at, closed_at, deleted_at'
+  'id, code, title, session_date, location, laboratory_id, status, blind, cups_per_sample, cup_layout, form, show_grading, default_locale, notes, created_at, opened_at, revealed_at, closed_at, deleted_at'
 
 export const SAMPLE_COLUMNS =
   'id, session_id, position, name, origin, region, exporter, reference, variety, process, crop_year, screen, quality, notes, grading'
@@ -92,6 +92,7 @@ export function toSession(row: any): CalibrationSession | null {
     status: row.status,
     blind: !!row.blind,
     cups_per_sample: row.cups_per_sample,
+    cup_layout: isCupLayout(row.cup_layout) ? row.cup_layout : 'row',
     form,
     show_grading: !!row.show_grading,
     default_locale: isLocale(row.default_locale) ? row.default_locale : 'en',
@@ -309,6 +310,7 @@ export function guestSession(s: CalibrationSession, companies: SessionCompany[])
     status: s.status,
     blind: s.blind,
     cups_per_sample: s.cups_per_sample,
+    cup_layout: s.cup_layout,
     default_locale: s.default_locale,
     form: s.form,
     companies: companies.map((c) => ({ id: c.id, name: c.name, role: c.role })),
