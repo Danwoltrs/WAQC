@@ -34,16 +34,16 @@ const row = (o: Record<string, unknown>) => ({
 })
 
 describe('fetchCompanyQualities', () => {
-  it('returns the client\'s specs from every laboratory, each with its laboratory name', async () => {
+  it('returns the client\'s specs from every laboratory, each with its laboratory location', async () => {
     const { admin } = fakeAdmin({
       client_qualities: [
-        row({ id: 'q-hq', laboratory_id: 'lab-hq', laboratories: { name: 'Santos HQ' } }),
-        row({ id: 'q-co', laboratory_id: 'lab-co', laboratories: { name: 'Colombia' } }),
+        row({ id: 'q-hq', laboratory_id: 'lab-hq', laboratories: { name: 'Santos HQ', city: 'Santos' } }),
+        row({ id: 'q-co', laboratory_id: 'lab-co', laboratories: { name: 'Colombia', city: 'Buenaventura' } }),
       ],
       client_quality_versions: [],
     })
     const out = await fetchCompanyQualities(admin, CO)
-    expect(out.map((q) => [q.id, q.labName])).toEqual([['q-hq', 'Santos HQ'], ['q-co', 'Colombia']])
+    expect(out.map((q) => [q.id, q.labName])).toEqual([['q-hq', 'W&A Santos'], ['q-co', 'W&A Buenaventura']])
   })
 
   it('selects the laboratory and its name, and keeps the client filter as the guard', async () => {
@@ -51,7 +51,7 @@ describe('fetchCompanyQualities', () => {
     await fetchCompanyQualities(admin, CO)
     const read = calls.find((c) => c.table === 'client_qualities')!
     expect(read.select).toContain('laboratory_id')
-    expect(read.select).toContain('laboratories(name)')
+    expect(read.select).toContain('laboratories(name, city)')
     expect(read.eq).toContainEqual(['client_id', CO])
   })
 

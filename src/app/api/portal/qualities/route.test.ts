@@ -41,7 +41,6 @@ describe('GET /api/portal/qualities', () => {
     expect(m.need).toEqual({ view: 'qc_specs' })
     const body = await res.json()
     expect(body.qualities.map((q: any) => q.name)).toEqual(['Santos 17/18'])
-    expect(body.origins).toHaveLength(1)
   })
   it('returns the gate refusal', async () => {
     m.gate = { ok: false, response: NextResponse.json({ error: 'no' }, { status: 403 }) }

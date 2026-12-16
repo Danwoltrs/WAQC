@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { VersionRow } from '@/lib/quality-spec/types'
+import { portalLabLabel } from './portal-lab'
 
 export interface PortalQualityRow {
   id: string
@@ -11,7 +12,7 @@ export interface PortalQualityRow {
 }
 
 // client_qualities has one foreign key to laboratories (laboratory_id), so the embed is unambiguous.
-const COLS = 'id, client_id, custom_name, origin, is_active, laboratory_id, laboratories(name), template_id, template:quality_templates!client_qualities_template_id_fkey(name, name_en)'
+const COLS = 'id, client_id, custom_name, origin, is_active, laboratory_id, laboratories(name, city), template_id, template:quality_templates!client_qualities_template_id_fkey(name, name_en)'
 
 export function qualityName(r: any): string {
   return r.custom_name?.trim() || r.template?.name_en?.trim() || r.template?.name?.trim() || 'Quality'
@@ -20,7 +21,7 @@ export function qualityName(r: any): string {
 /**
  * Active qualities of the company with all their versions. Explicit columns: no fee_* ever.
  * Portal users are the client and have no laboratory, so this returns the specs of EVERY
- * laboratory, each with its laboratory's name. It reads with the service role: the client
+ * laboratory, each labelled with its laboratory's location. It reads with the service role: the client
  * filter below is the only guard.
  */
 export async function fetchCompanyQualities(
@@ -42,7 +43,7 @@ export async function fetchCompanyQualities(
     id: r.id,
     name: qualityName(r),
     origin: r.origin ?? null,
-    labName: r.laboratories?.name?.trim() || null,
+    labName: portalLabLabel(r.laboratories),
     versions: versions.filter((v) => v.client_quality_id === r.id),
   }))
 }

@@ -4,6 +4,7 @@ import { rejectionViolations } from '@/lib/reports/rejection-reasons'
 import { computeBagsAndMt } from '@/lib/report-data'
 import { shownCertificateNumber } from '@/lib/sample-reference'
 import { companyDisplayName } from '@/lib/contract-intake-mapping'
+import { portalLabLabel } from './portal-lab'
 import type { PortalPeriod } from './portal-period'
 
 export const NOT_RECORDED = 'Not recorded'
@@ -36,7 +37,7 @@ export interface PortalCertFact {
 
 const SELECT = `id, certificate_number, created_at, is_rejected, compliance_violations, override_comment,
   sample:samples!certificates_sample_id_fkey!inner(id, deleted_at, lab_source_sample_id, sample_type, quality_spec_id, client_id, end_client_id, origin, quality_name, crop_year, container_nr, wolthers_contract_nr, importer_is_qc_client, bag_count, bag_weight_kg, bag_type, equivalent_60kg_bags, bags_quantity_mt,
-    laboratory:laboratories!samples_laboratory_id_fkey(name),
+    laboratory:laboratories!samples_laboratory_id_fkey(name, city),
     seller:companies!samples_seller_id_fkey(name,fantasy_name),
     exporter:companies!samples_exporter_id_fkey(name,fantasy_name),
     importer:companies!samples_importer_id_fkey(name,fantasy_name),
@@ -85,7 +86,6 @@ export async function fetchPortalCertFacts(
     const importer = companyDisplayName(s.importer)
       || (s.importer_is_qc_client && clientName ? clientName : '')
     const sellerName = party(s.seller)
-    const labName = typeof s.laboratory?.name === 'string' ? s.laboratory.name.trim() : ''
     return {
       id: r.id,
       certificateNumber: shownCertificateNumber(r.certificate_number),
@@ -97,7 +97,7 @@ export async function fetchPortalCertFacts(
       complianceViolations: Array.isArray(r.compliance_violations) ? r.compliance_violations.filter((v: unknown): v is string => typeof v === 'string') : [],
       qualitySpecId: s.quality_spec_id ?? null,
       origin: text(s.origin),
-      lab: labName ? `${labName} lab` : NOT_RECORDED,
+      lab: portalLabLabel(s.laboratory) ?? NOT_RECORDED,
       seller: sellerName !== NOT_RECORDED ? sellerName : party(s.exporter),
       importer: importer || NOT_RECORDED,
       roaster: party(s.roaster),
