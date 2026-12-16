@@ -99,7 +99,9 @@ const s = StyleSheet.create({
   // ranking
   rankRow: { flexDirection: 'row', marginBottom: 11 },
   rankN: { width: 18, height: 18, borderRadius: 9, backgroundColor: CHIP, marginRight: 10, alignItems: 'center', justifyContent: 'center' },
-  rankNText: { fontSize: 8.5, fontWeight: 700, lineHeight: 1 },
+  // Noto Sans sits digits 1.8 pt below the middle of a line-height-1 box: the
+  // negative margin lifts the number onto the circle's centre (measured).
+  rankNText: { fontSize: 8.5, fontWeight: 700, lineHeight: 1, marginTop: -3.6 },
   rankBody: { flex: 1 },
   rankLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
   rankName: { flex: 1, fontSize: 10.5, fontWeight: 700, paddingRight: 10, lineHeight: 1.3 },

@@ -273,6 +273,10 @@ describe('calibration report', () => {
         sample: {} as never,
         scored_by: 3,
         descriptors: [{ key: 'k', path: ['Sweet', 'Honey'], count: 2, by: ['p2', 'p3'], hosts: 1, me: false }],
+        attributes: [{
+          attribute: 'Body', scale: { type: 'numeric' as const, min: 6, max: 10, increment: 0.25 }, lo: 6, hi: 10, mean: 7.5, host: 8, me: null,
+          values: [{ v: 7, who: 'cupper' as const, by: 'p2' }, { v: 8, who: 'host' as const, by: 'p3' }],
+        }],
         defects: [],
         notes: [n('p1', 'Sarah', "Dunkin'"), n('p2', 'Joost', 'Ahold'), n('p3', 'Ana', 'Wolthers', true)],
       }],
@@ -289,6 +293,56 @@ describe('calibration report', () => {
     expect(forGuest(report, null).lots[0].notes.some((x) => x.is_me)).toBe(false)
     expect(guest.lots[0].descriptors[0].me).toBe(true)
     expect(forGuest(report, 'p1').lots[0].descriptors[0].me).toBe(false)
+    expect(guest.lots[0].attributes[0].me).toBe(7)
+    expect(guest.lots[0].attributes[0].values.map((x) => x.who)).toEqual(['me', 'host'])
+    expect(forGuest(report, 'p3').lots[0].attributes[0].me).toBe(null)
+  })
+
+  it('draws the attributes: one stacked dot per cupper on each scale, a radar of the averages', async () => {
+    const { attributeRows, stackDots, stackLevels, scalePos, scaleWord, scaleEnds, radarPath, radarXY, canRadar, radarRows } = await import('./attributes')
+    const form = {
+      attributes: [
+        { attribute: 'Acidity', scale: { type: 'numeric' as const, min: 6, max: 10, increment: 0.25 } },
+        { attribute: 'Clean Cup', scale: { type: 'boolean' as const } },
+        { attribute: 'Body', scale: { type: 'wording' as const, options: [{ label: 'Good', value: 3, display_order: 0 }, { label: 'Poor', value: 1, display_order: 2 }, { label: 'Fair', value: 2, display_order: 1 }] } },
+        { attribute: 'Flavor', scale: { type: 'numeric' as const, min: 6, max: 10, increment: 0.25 } },
+      ],
+    }
+    const stats = [
+      { attribute: 'Acidity', mean: 7.5, host: 8, values: [{ by: 'c', v: 7.5 }, { by: 'me', v: 7.5 }, { by: 'h', v: 7.5 }, { by: 'd', v: 8 }] },
+      { attribute: 'Body', mean: 2, host: null, values: [{ by: 'c', v: 2 }] },
+      { attribute: 'Flavor', mean: 7, host: 7, values: [{ by: 'h', v: 7 }] },
+    ]
+    const rows = attributeRows(form, stats, new Set(['h']), 'me')
+    // Yes/no attributes are not drawn.
+    expect(rows.map((r) => r.attribute)).toEqual(['Acidity', 'Body', 'Flavor'])
+    expect(rows[0]).toMatchObject({ lo: 6, hi: 10, mean: 7.5, host: 8, me: 7.5 })
+    expect(rows[1]).toMatchObject({ lo: 1, hi: 3, me: null })
+    // Equal values stack: the reference at the bottom, then you, then the table.
+    const placed = stackDots(rows[0], 0.04)
+    expect(placed.map((d) => [d.who, d.level])).toEqual([['host', 0], ['me', 1], ['cupper', 2], ['cupper', 0]])
+    expect(placed[0].x).toBeCloseTo(0.375)
+    // 8 sits 0.125 along from 7.5: a wider dot would collide and climb.
+    expect(stackDots(rows[0], 0.2).at(-1)?.level).toBe(3)
+    expect(stackLevels(rows, 0.04)).toBe(3)
+    expect(scalePos(rows[0], 4)).toBe(0)
+    expect(scalePos(rows[0], 12)).toBe(1)
+    expect(scaleWord(rows[1].scale, 2.4)).toBe('Fair')
+    expect(scaleWord(rows[0].scale, 7)).toBe(null)
+    expect(scaleEnds(rows[1])).toEqual(['Poor', 'Good'])
+    expect(scaleEnds(rows[0])).toEqual([6, 10])
+    // First axis straight up, clockwise.
+    const [x0, y0] = radarXY(0, 4, 1, 10, 50, 50)
+    expect([Math.round(x0), Math.round(y0)]).toEqual([50, 40])
+    const [x1, y1] = radarXY(1, 4, 1, 10, 50, 50)
+    expect([Math.round(x1), Math.round(y1)]).toEqual([60, 50])
+    expect(canRadar(rows)).toBe(true)
+    expect(radarPath(rows, (r) => r.mean, 10, 50, 50)).toMatch(/^M50\.00 46\.25 L.* Z$/)
+    // No reference on Body: no reference polygon.
+    expect(radarPath(rows, (r) => r.host, 10, 50, 50)).toBe(null)
+    expect(canRadar(rows.slice(0, 2))).toBe(false)
+    // The radar keeps the form's main scale: the word scale drops out.
+    expect(radarRows(rows).map((r) => r.attribute)).toEqual(['Acidity', 'Flavor'])
   })
 
   it('draws one dot per cupper per flavor: reference first, then the reader, then the rest', async () => {

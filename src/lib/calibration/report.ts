@@ -1,13 +1,15 @@
 import type { AgreementRow } from './agreement'
+import { attributeRows, withReader, type AttributeRow } from './attributes'
 import type { Results } from './stats'
 import type { CalibrationSample, CalibrationSession, Participant, ScoreRow, SessionCompany } from './types'
 
 /**
  * The calibration report the Wolthers team puts on the TV, and every cupper
  * downloads as a PDF in their own language: what the table found, in words. Per lot the aromas and flavors and the defects by name
- * (with how many cuppers named each), and every cupper's own notes; then the
- * preferred lots with the comments left on the ranking. No intensities and no
- * per-cupper scores: the charts on the results tab carry the numbers.
+ * (with how many cuppers named each), the attributes as a radar of the table's
+ * averages beside a dot per cupper, and every cupper's own notes; then the
+ * preferred lots with the comments left on the ranking. No names on the dots
+ * and no defect intensities.
  */
 
 export interface ReportNote {
@@ -26,6 +28,8 @@ export interface ReportLot {
   scored_by: number
   /** Flavors named, most cuppers first, with who named them (ids only). */
   descriptors: (AgreementRow & { by: string[] })[]
+  /** The form's scored attributes, every cupper's value (ids only). */
+  attributes: AttributeRow[]
   /** Defect names with how many cuppers marked each; no intensities. */
   defects: { defect: string; cuppers: number }[]
   notes: ReportNote[]
@@ -82,6 +86,7 @@ export function buildReport(input: {
       descriptors: (st?.descriptors ?? [])
         .map((d) => ({ ...d, hosts: d.by.filter((id) => hostIds.has(id)).length, me: false }))
         .sort((a, b) => b.count - a.count || b.hosts - a.hosts || a.key.localeCompare(b.key)),
+      attributes: attributeRows(session.form, st?.attributes ?? [], hostIds, null),
       defects: (st?.defects ?? []).map((d) => ({ defect: d.defect, cuppers: d.participants })),
       notes,
     }
@@ -115,6 +120,7 @@ export function forGuest(report: CalibrationReport, meId: string | null): Calibr
       ...l,
       notes: l.notes.map(strip),
       descriptors: l.descriptors.map((d) => ({ ...d, me: meId !== null && d.by.includes(meId) })),
+      attributes: withReader(l.attributes, meId),
     })),
     ranking_notes: report.ranking_notes.map(strip),
   }

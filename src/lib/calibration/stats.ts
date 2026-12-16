@@ -33,7 +33,8 @@ export interface SampleStats {
   /** Mean of the Wolthers (host) cuppers: the reference. */
   host_mean: number | null
   totals: { participant_id: string; total: number }[]
-  attributes: { attribute: string; mean: number | null; sd: number | null; host: number | null; n: number }[]
+  /** Per attribute: the table, the reference, and every cupper's value (ids only, lowest first). */
+  attributes: { attribute: string; mean: number | null; sd: number | null; host: number | null; n: number; values: { by: string; v: number }[] }[]
   cups: CupTally[]
   /** Participants who scored this lot at all (any attribute, defect or descriptor). */
   scored_by: number
@@ -156,9 +157,15 @@ export function buildResults(input: ResultsInput): Results {
       const hostTotals = withTotal.filter((r) => hosts.has(r.participant_id)).map((r) => r.total)
 
       const attributes = form.attributes.map((a) => {
-        const vals = rows.map((r) => r.attributes[a.attribute]).filter((v): v is number => typeof v === 'number')
-        const hostVals = rows.filter((r) => hosts.has(r.participant_id)).map((r) => r.attributes[a.attribute]).filter((v): v is number => typeof v === 'number')
-        return { attribute: a.attribute, mean: mean(vals), sd: sd(vals), host: mean(hostVals), n: vals.length }
+        const values = rows
+          .flatMap((r) => {
+            const v = r.attributes[a.attribute]
+            return typeof v === 'number' ? [{ by: r.participant_id, v }] : []
+          })
+          .sort((x, y) => x.v - y.v || x.by.localeCompare(y.by))
+        const vals = values.map((x) => x.v)
+        const hostVals = values.filter((x) => hosts.has(x.by)).map((x) => x.v)
+        return { attribute: a.attribute, mean: mean(vals), sd: sd(vals), host: mean(hostVals), n: vals.length, values }
       })
 
       const cupTallies: CupTally[] = Array.from({ length: cups }, (_, i) => {
