@@ -1,7 +1,9 @@
 import React from 'react'
-import { Document, Image, Page, StyleSheet, Text, View, type Styles } from '@react-pdf/renderer'
+import { Document, Image, Page, Path, StyleSheet, Svg, Text, View, type Styles } from '@react-pdf/renderer'
 import { PALETTE } from '@/components/cupping/cva/wheel/palette'
+import { MAX_DOTS, dots, mixWhite, splitRows, wedgeCounts, wedgeDepth, type Dot } from '@/lib/calibration/agreement'
 import { LOCALE_TAGS, defectTerm, roleTerm, t, wheelLeaf, type Locale } from '@/lib/calibration/i18n'
+import { NODES, VIEW, arcPathD } from '@/lib/cva/flavor-wheel-data'
 import type { CalibrationReport, ReportLot, ReportNote } from '@/lib/calibration/report'
 import type { CalibrationSample } from '@/lib/calibration/types'
 
@@ -28,11 +30,17 @@ export interface CalibrationReportPdfProps {
 
 type Style = Styles[string]
 
+/** The wheel's hub label sits on its centre: 168 pt wheel, ~22 pt of text. */
+const WHEEL_HUB_TOP = 168 / 2 - 12
+
 const INK = '#151618'
 const CHARCOAL = '#333333'
 const MUTED = '#6b6f76'
 const OLIVE = '#556b2f'
 const REF = '#4d7a16'
+const YOU = '#257de0'
+const NEUTRAL = '#efeee9'
+const DOT_RING = '#c9c8c2'
 const CHIP = '#f1f0ec'
 const RULE = '#e4e3de'
 
@@ -71,6 +79,18 @@ const s = StyleSheet.create({
   chipLabel: { fontSize: 9, fontWeight: 700, lineHeight: 1.2 },
   chipCount: { fontSize: 7.5, color: MUTED, backgroundColor: '#ffffff', borderRadius: 6, minWidth: 14, paddingHorizontal: 3, marginLeft: 4, textAlign: 'center', lineHeight: 1.3 },
   hint: { fontSize: 7.5, color: MUTED, marginTop: 3, lineHeight: 1.4 },
+  flavors: { flexDirection: 'row', alignItems: 'flex-start' },
+  hub: { position: 'absolute', left: 0, right: 0, top: WHEEL_HUB_TOP, alignItems: 'center' },
+  hubN: { fontSize: 14, fontWeight: 700, color: CHARCOAL, lineHeight: 1 },
+  hubLabel: { fontSize: 6.5, color: MUTED, marginTop: 2 },
+  agreement: { flex: 1, paddingLeft: 20, paddingTop: 4 },
+  agreeRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 4.5 },
+  familyDot: { width: 6, height: 6, borderRadius: 3, marginRight: 5 },
+  agreeName: { width: 116, fontSize: 9.5, lineHeight: 1.3, paddingRight: 6 },
+  agreeCount: { marginLeft: 8, fontSize: 8, color: MUTED },
+  keys: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 6, fontSize: 7.5, color: MUTED },
+  key: { flexDirection: 'row', alignItems: 'center', marginRight: 10, marginTop: 2 },
+  keyDot: { width: 7, height: 7, borderRadius: 3.5, marginRight: 3 },
   empty: { color: MUTED, lineHeight: 1.4 },
   note: { marginBottom: 10 },
   noteText: { fontSize: 10, lineHeight: 1.45 },
@@ -120,6 +140,94 @@ function Chip({ label, count, color }: { label: string; count: number; color?: s
       {color && <View style={[s.chipDot, { backgroundColor: color }]} />}
       <Text style={s.chipLabel}>{label}</Text>
       <Text style={s.chipCount}>{count}</Text>
+    </View>
+  )
+}
+
+/* ---------- flavors: the wheel beside one dot per cupper ---------- */
+
+const WHEEL = 168
+const DOTS_W = 150
+const DOT_FILL: Record<Exclude<Dot, 'none'>, string> = { host: REF, me: YOU, cupper: CHARCOAL }
+const RING = { borderTopWidth: 0.75, borderRightWidth: 0.75, borderBottomWidth: 0.75, borderLeftWidth: 0.75, borderTopColor: DOT_RING, borderRightColor: DOT_RING, borderBottomColor: DOT_RING, borderLeftColor: DOT_RING }
+
+function Wheel({ lot, locale }: { lot: ReportLot; locale: Locale }) {
+  const counts = wedgeCounts(lot.descriptors)
+  return (
+    <View style={{ width: WHEEL, height: WHEEL }}>
+      <Svg width={WHEEL} height={WHEEL} viewBox={`0 0 ${VIEW} ${VIEW}`}>
+        {NODES.map((n) => {
+          // Unnamed wedges sit back in one flat neutral; named ones take their
+          // wheel colour, deeper as more of the table named them. Mixed, not
+          // made transparent, so it prints the same on any paper or viewer.
+          const depth = wedgeDepth(counts.get(n.path.join('>')) ?? 0, lot.scored_by)
+          return <Path key={n.path.join('>')} d={arcPathD(n.r0, n.r1, n.a0 + 0.004, n.a1 - 0.004)} fill={depth ? mixWhite(n.color, 1 - depth) : NEUTRAL} />
+        })}
+      </Svg>
+      <View style={s.hub}>
+        <Text style={s.hubN}>{lot.scored_by}</Text>
+        <Text style={s.hubLabel}>{t(locale, 'cuppers')}</Text>
+      </View>
+    </View>
+  )
+}
+
+function DotsView({ row, total }: { row: ReportLot['descriptors'][number]; total: number }) {
+  if (total > MAX_DOTS) {
+    const w = (n: number) => (n / total) * DOTS_W
+    const me = row.me ? 1 : 0
+    return (
+      <View style={{ width: DOTS_W, height: 5, borderRadius: 2.5, backgroundColor: NEUTRAL, flexDirection: 'row', overflow: 'hidden' }}>
+        <View style={{ width: w(row.hosts), backgroundColor: REF }} />
+        <View style={{ width: w(me), backgroundColor: YOU }} />
+        <View style={{ width: w(row.count - row.hosts - me), backgroundColor: CHARCOAL }} />
+      </View>
+    )
+  }
+  const gap = 3
+  const size = Math.min(9, (DOTS_W - (total - 1) * gap) / Math.max(1, total))
+  return (
+    <View style={{ flexDirection: 'row' }}>
+      {dots(row, total).map((d, k) => (
+        <View
+          key={k}
+          style={[{ width: size, height: size, borderRadius: size / 2, marginLeft: k ? gap : 0 }, d === 'none' ? RING : { backgroundColor: DOT_FILL[d] }]}
+        />
+      ))}
+    </View>
+  )
+}
+
+function Agreement({ lot, locale }: { lot: ReportLot; locale: Locale }) {
+  const { shown, rest } = splitRows(lot.descriptors, 14)
+  const total = lot.scored_by
+  const key = (fill: string | null, label: string) => (
+    <View style={s.key}>
+      <View style={[s.keyDot, fill ? { backgroundColor: fill } : RING]} />
+      <Text>{label}</Text>
+    </View>
+  )
+  return (
+    <View style={s.agreement}>
+      {shown.map((r) => (
+        <View key={r.key} style={s.agreeRow} wrap={false}>
+          <View style={[s.familyDot, { backgroundColor: PALETTE.get(r.path[0])?.fill ?? MUTED }]} />
+          <Text style={[s.agreeName, r.count > 1 ? { fontWeight: 700 } : {}]}>{wheelLeaf(locale, r.path)}</Text>
+          <DotsView row={r} total={total} />
+          <Text style={s.agreeCount}>{t(locale, 'n_of_total', { n: r.count, total })}</Text>
+        </View>
+      ))}
+      {rest.length > 0 && (
+        <Text style={s.hint}>
+          {t(locale, 'also_named', { list: rest.map((r) => (r.count > 1 ? `${wheelLeaf(locale, r.path)} (${r.count})` : wheelLeaf(locale, r.path))).join(', ') })}
+        </Text>
+      )}
+      <View style={s.keys}>
+        {key(CHARCOAL, t(locale, 'named_it'))}
+        {lot.descriptors.some((d) => d.hosts > 0) && key(REF, t(locale, 'wolthers_reference'))}
+        {lot.descriptors.some((d) => d.me) && key(YOU, t(locale, 'you'))}
+        {key(null, t(locale, 'did_not_name'))}
+      </View>
     </View>
   )
 }
@@ -221,14 +329,10 @@ function LotPage({ lot, locale, showNames, showLots, logo, page, sessionTitle }:
         {lot.descriptors.length === 0 ? (
           <Text style={s.empty}>{t(locale, 'no_descriptors')}</Text>
         ) : (
-          <>
-            <View style={s.chips}>
-              {lot.descriptors.map((d) => (
-                <Chip key={d.key} label={wheelLeaf(locale, d.path)} count={d.count} color={PALETTE.get(d.path[0])?.fill} />
-              ))}
-            </View>
-            <Text style={s.hint}>{t(locale, 'named_by_hint')}</Text>
-          </>
+          <View style={s.flavors}>
+            <Wheel lot={lot} locale={locale} />
+            <Agreement lot={lot} locale={locale} />
+          </View>
         )}
       </Section>
 

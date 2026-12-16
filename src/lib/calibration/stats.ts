@@ -39,7 +39,8 @@ export interface SampleStats {
   scored_by: number
   /** Per defect over all cups: cups marked, participants who marked it, mean intensity. */
   defects: { defect: string; cups: number; participants: number; mean_intensity: number }[]
-  descriptors: { key: string; path: string[]; count: number }[]
+  /** Flavors named on this lot: `count` cuppers, `by` their ids. */
+  descriptors: { key: string; path: string[]; count: number; by: string[] }[]
   families: { family: string; count: number }[]
   by_company: { company: string; n: number; mean: number | null }[]
   preference: { points: number; mean_rank: number | null; first_votes: number }
@@ -218,7 +219,7 @@ export function buildResults(input: ResultsInput): Results {
         defects: [...defectAgg.entries()]
           .map(([defect, e]) => ({ defect, cups: e.cups, participants: e.participants.size, mean_intensity: mean(e.intensities) ?? 0 }))
           .sort((a, b) => b.cups - a.cups || a.defect.localeCompare(b.defect)),
-        descriptors: tallyDescriptors(descriptors),
+        descriptors: tallyByCupper(rows),
         families: [...countBy(descriptors, (p) => p[0]).entries()].map(([family, count]) => ({ family, count })).sort((a, b) => b.count - a.count),
         by_company: [...companies.entries()].map(([company, xs]) => ({ company, n: xs.length, mean: mean(xs) })).sort((a, b) => a.company.localeCompare(b.company)),
         preference: { points: pref.points, mean_rank: mean(pref.ranks), first_votes: pref.first_votes },
@@ -261,6 +262,22 @@ export function buildResults(input: ResultsInput): Results {
     voters: voterOrders.length,
     descriptors: tallyDescriptors(allDescriptors),
   }
+}
+
+/** A lot's flavors with the cuppers who named each, counting a cupper once per flavor. */
+export function tallyByCupper(rows: Pick<ScoreRow, 'participant_id' | 'descriptors'>[]): { key: string; path: string[]; count: number; by: string[] }[] {
+  const m = new Map<string, { path: string[]; by: Set<string> }>()
+  for (const r of rows) {
+    for (const p of r.descriptors) {
+      const key = p.join('>')
+      const e = m.get(key) ?? { path: p, by: new Set<string>() }
+      e.by.add(r.participant_id)
+      m.set(key, e)
+    }
+  }
+  return [...m.entries()]
+    .map(([key, e]) => ({ key, path: e.path, count: e.by.size, by: [...e.by] }))
+    .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
 }
 
 export function tallyDescriptors(paths: string[][]): { key: string; path: string[]; count: number }[] {

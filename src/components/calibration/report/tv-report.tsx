@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Download, Loader2, Maximize2, Minimize2 } from 'lucide-react'
-import { PALETTE } from '@/components/cupping/cva/wheel/palette'
 import { LOCALE_TAGS, LOCALES, LOCALE_NAMES, isLocale, type Locale } from '@/lib/calibration/i18n'
 import { chunkNotes, type CalibrationReport, type ReportLot, type ReportNote } from '@/lib/calibration/report'
 import type { CalibrationSample } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
+import { AgreementList, AgreementWheel } from '../agreement-chart'
 import { downloadPdf } from '../download-report'
 import { CalibrationI18nProvider, useI18n } from '../i18n-context'
 import { staffApi } from '../staff/api'
@@ -328,21 +328,17 @@ function LotSlide({ slide, showNames, showLots }: { slide: Extract<Slide, { kind
       <SlideHeader eyebrow={eyebrow} title={lotTitle(s, showLots, i.t)} facts={part === 1 ? facts : undefined} />
       <Fit key={`${slide.key}:${showNames}:${showLots}:${i.locale}`}>
         {part > 1 ? notesBlock : (
-          <div className="grid grid-cols-[minmax(0,0.95fr)_minmax(0,1.35fr)] gap-[3em]">
+          <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-[3em]">
             <div className="space-y-[1.6em]">
               <section>
                 <h3 className={cn(heading, 'mb-[0.8em]')}>{i.t('aromas_flavors')}</h3>
                 {lot.descriptors.length === 0 ? (
                   <p className="text-muted-foreground">{i.t('no_descriptors')}</p>
                 ) : (
-                  <>
-                    <div className="flex flex-wrap gap-[0.4em]">
-                      {lot.descriptors.slice(0, 18).map((d) => (
-                        <Chip key={d.key} label={i.leaf(d.path)} count={d.count} color={PALETTE.get(d.path[0])?.fill} />
-                      ))}
-                    </div>
-                    <p className="mt-[0.6em] text-[0.6em] text-muted-foreground">{i.t('named_by_hint')}</p>
-                  </>
+                  <div className="flex items-start gap-[1.4em]">
+                    <AgreementWheel descriptors={lot.descriptors} total={lot.scored_by} className="w-[9.5em]" />
+                    <AgreementList rows={lot.descriptors} total={lot.scored_by} max={9} className="flex-1 pt-[0.2em] text-[0.78em]" />
+                  </div>
                 )}
               </section>
               <section>
@@ -366,7 +362,7 @@ function LotSlide({ slide, showNames, showLots }: { slide: Extract<Slide, { kind
   )
 }
 
-/** A flavor or defect by name, with how many cuppers named it; a flavor carries its wheel family's colour. */
+/** A defect by name, with how many cuppers marked it. */
 function Chip({ label, count, color }: { label: string; count: number; color?: string }) {
   return (
     <span className={cn('inline-flex items-center gap-[0.4em] rounded-full bg-muted py-[0.25em] pr-[0.35em] text-[0.85em]', color ? 'pl-[0.55em]' : 'pl-[0.8em]')}>

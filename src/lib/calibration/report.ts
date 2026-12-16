@@ -1,3 +1,4 @@
+import type { AgreementRow } from './agreement'
 import type { Results } from './stats'
 import type { CalibrationSample, CalibrationSession, Participant, ScoreRow, SessionCompany } from './types'
 
@@ -21,9 +22,10 @@ export interface ReportNote {
 
 export interface ReportLot {
   sample: CalibrationSample
-  /** Cuppers who scored the lot at all. */
+  /** Cuppers who scored the lot at all: the dots on each flavor row. */
   scored_by: number
-  descriptors: { key: string; path: string[]; count: number }[]
+  /** Flavors named, most cuppers first, with who named them (ids only). */
+  descriptors: (AgreementRow & { by: string[] })[]
   /** Defect names with how many cuppers marked each; no intensities. */
   defects: { defect: string; cuppers: number }[]
   notes: ReportNote[]
@@ -58,6 +60,7 @@ export function buildReport(input: {
 }): CalibrationReport {
   const { session, companies, samples, participants, scores, results } = input
   const people = new Map(participants.map((p) => [p.id, p] as const))
+  const hostIds = new Set(participants.filter((p) => p.is_host).map((p) => p.id))
   const stats = new Map(results.samples.map((s) => [s.sample_id, s] as const))
   const note = (participantId: string, text: string | null | undefined): ReportNote | null => {
     const p = people.get(participantId)
@@ -76,7 +79,9 @@ export function buildReport(input: {
     return {
       sample,
       scored_by: st?.scored_by ?? 0,
-      descriptors: st?.descriptors ?? [],
+      descriptors: (st?.descriptors ?? [])
+        .map((d) => ({ ...d, hosts: d.by.filter((id) => hostIds.has(id)).length, me: false }))
+        .sort((a, b) => b.count - a.count || b.hosts - a.hosts || a.key.localeCompare(b.key)),
       defects: (st?.defects ?? []).map((d) => ({ defect: d.defect, cuppers: d.participants })),
       notes,
     }
@@ -106,7 +111,11 @@ export function forGuest(report: CalibrationReport, meId: string | null): Calibr
   const strip = (n: ReportNote): ReportNote => ({ ...n, name: '', is_me: meId !== null && n.participant_id === meId })
   return {
     ...report,
-    lots: report.lots.map((l) => ({ ...l, notes: l.notes.map(strip) })),
+    lots: report.lots.map((l) => ({
+      ...l,
+      notes: l.notes.map(strip),
+      descriptors: l.descriptors.map((d) => ({ ...d, me: meId !== null && d.by.includes(meId) })),
+    })),
     ranking_notes: report.ranking_notes.map(strip),
   }
 }
@@ -120,7 +129,7 @@ export function forGuest(report: CalibrationReport, meId: string | null): Calibr
  */
 export function chunkNotes<T extends { text: string }>(
   notes: T[],
-  first = { budget: 18, perLine: 64 },
+  first = { budget: 18, perLine: 48 },
   rest = { budget: 40, perLine: 56 },
 ): T[][] {
   const out: T[][] = []

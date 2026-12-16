@@ -152,13 +152,16 @@ const en = {
   samples_count: '{n} samples',
   your_average: 'Your average',
   report_cuppers: '{n} cuppers',
-  named_by_hint: 'The number is how many cuppers named it.',
   no_notes: 'No notes written.',
   ranking_comments: 'Comments on the ranking',
   no_rankings: 'No rankings yet.',
   download_report: 'Download report (PDF)',
   preparing_report: 'Preparing the report…',
   report_title: 'Calibration report',
+  named_it: 'Named it',
+  did_not_name: 'Did not',
+  also_named: 'Also named: {list}',
+  n_of_total: '{n} of {total}',
 } as const
 
 export type UiKey = keyof typeof en
@@ -313,13 +316,16 @@ const pt: Dict = {
   samples_count: '{n} amostras',
   your_average: 'Sua média',
   report_cuppers: '{n} provadores',
-  named_by_hint: 'O número indica quantos provadores citaram.',
   no_notes: 'Nenhuma observação escrita.',
   ranking_comments: 'Comentários sobre a preferência',
   no_rankings: 'Nenhuma classificação ainda.',
   download_report: 'Baixar relatório (PDF)',
   preparing_report: 'Preparando o relatório…',
   report_title: 'Relatório de calibração',
+  named_it: 'Citou',
+  did_not_name: 'Não citou',
+  also_named: 'Também citados: {list}',
+  n_of_total: '{n} de {total}',
 }
 
 const zh: Dict = {
@@ -471,13 +477,16 @@ const zh: Dict = {
   samples_count: '{n} 个样品',
   your_average: '您的平均分',
   report_cuppers: '{n} 位杯测师',
-  named_by_hint: '数字表示提到该项的杯测师人数。',
   no_notes: '没有备注。',
   ranking_comments: '关于排序的评论',
   no_rankings: '尚无排序。',
   download_report: '下载报告（PDF）',
   preparing_report: '正在生成报告…',
   report_title: '校准报告',
+  named_it: '已选择',
+  did_not_name: '未选择',
+  also_named: '其他风味：{list}',
+  n_of_total: '{n}/{total}',
 }
 
 const ja: Dict = {
@@ -629,13 +638,16 @@ const ja: Dict = {
   samples_count: '{n} サンプル',
   your_average: 'あなたの平均',
   report_cuppers: '{n} 人のカッパー',
-  named_by_hint: '数字はそれを挙げたカッパーの人数です。',
   no_notes: 'メモはありません。',
   ranking_comments: '順位についてのコメント',
   no_rankings: 'まだランキングはありません。',
   download_report: 'レポートをダウンロード（PDF）',
   preparing_report: 'レポートを作成中…',
   report_title: 'キャリブレーションレポート',
+  named_it: '挙げた',
+  did_not_name: '挙げなかった',
+  also_named: 'その他：{list}',
+  n_of_total: '{n}/{total}',
 }
 
 export const UI: Record<'en' | 'pt' | 'zh' | 'ja', Dict> = { en, pt, zh, ja }

@@ -7,6 +7,8 @@ import { defectKind, scaleValues } from '@/lib/calibration/forms'
 import type { CalibrationForm, CupLayout, ScoreRow } from '@/lib/calibration/types'
 import { CupRows } from '../cup-rows'
 import { cn } from '@/lib/utils'
+import { agreementRows } from '@/lib/calibration/agreement'
+import { AgreementList } from '../agreement-chart'
 import { SampleTabs } from '../sample-tabs'
 import { useI18n } from '../i18n-context'
 import { FlavorSunburst } from './flavor-sunburst'
@@ -550,6 +552,8 @@ export function ResultsView({ results, form, cups, layout, samples, people, mySc
   const [focus, setFocus] = useState<string | 'all'>('all')
   const focused = focus === 'all' ? null : results.samples.find((s) => s.sample_id === focus) ?? null
   const myScoreFor = (id: string) => myScores.find((s) => s.sample_id === id)
+  const hostIds = useMemo(() => new Set(people.filter((p) => p.is_host).map((p) => p.id)), [people])
+  const meId = people.find((p) => p.is_me)?.id ?? null
 
   const picks = useMemo(() => {
     if (focused) return focused.descriptors.flatMap((d) => Array.from({ length: d.count }, () => d.path))
@@ -587,7 +591,16 @@ export function ResultsView({ results, form, cups, layout, samples, people, mySc
         <Card title={i.t('flavors_found')} hint={`${focused ? label(focused.sample_id) : i.t('all_samples')} · ${i.t('flavors_hint')}`}>
           <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <FlavorSunburst picks={picks} mine={myPicks} size={mode === 'staff' ? 460 : 320} />
-            <DescriptorList items={descriptorItems} />
+            {focused ? (
+              <AgreementList
+                rows={agreementRows(focused.descriptors, hostIds, meId)}
+                total={focused.scored_by}
+                showMe={!!meId}
+                className="text-[14px]"
+              />
+            ) : (
+              <DescriptorList items={descriptorItems} />
+            )}
           </div>
         </Card>
 

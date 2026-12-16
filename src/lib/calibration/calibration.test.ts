@@ -145,7 +145,7 @@ describe('stats', () => {
     expect(s1).toMatchObject({ n: 3, mean: 20, median: 20, min: 18, max: 22, host_mean: 20, scored_by: 3 })
     expect(s1.cups[1]).toEqual({ cup: 2, flagged: 2, defects: [{ defect: 'Earthy', count: 2, mean_intensity: 3, taint: 1, fault: 1 }] })
     expect(s1.defects).toEqual([{ defect: 'Earthy', cups: 2, participants: 2, mean_intensity: 3 }])
-    expect(s1.descriptors[0]).toEqual({ key: 'Sweet>Brown Sugar>Honey', path: ['Sweet', 'Brown Sugar', 'Honey'], count: 2 })
+    expect(s1.descriptors[0]).toEqual({ key: 'Sweet>Brown Sugar>Honey', path: ['Sweet', 'Brown Sugar', 'Honey'], count: 2, by: ['g1', 'g2'] })
     expect(s1.families).toEqual([{ family: 'Sweet', count: 2 }, { family: 'Floral', count: 1 }])
     expect(s1.by_company).toEqual([{ company: 'Dunkin', n: 2, mean: 20 }, { company: 'Wolthers', n: 1, mean: 20 }])
     expect(res.samples[1].n).toBe(1) // the removed participant's 99 is ignored
@@ -257,7 +257,7 @@ describe('calibration report', () => {
     const long = Array.from({ length: 12 }, (_, k) => ({ text: 'x'.repeat(150) + k }))
     const parts = chunkNotes(long)
     expect(parts.flat()).toHaveLength(12)
-    expect(parts[0].length).toBe(4)
+    expect(parts[0].length).toBe(3)
     expect(parts.length).toBeGreaterThan(1)
     expect(chunkNotes([{ text: 'y'.repeat(5000) }])).toHaveLength(1)
   })
@@ -269,7 +269,13 @@ describe('calibration report', () => {
       session: {} as never,
       companies: [],
       cuppers: 3,
-      lots: [{ sample: {} as never, scored_by: 3, descriptors: [], defects: [], notes: [n('p1', 'Sarah', "Dunkin'"), n('p2', 'Joost', 'Ahold'), n('p3', 'Ana', 'Wolthers', true)] }],
+      lots: [{
+        sample: {} as never,
+        scored_by: 3,
+        descriptors: [{ key: 'k', path: ['Sweet', 'Honey'], count: 2, by: ['p2', 'p3'], hosts: 1, me: false }],
+        defects: [],
+        notes: [n('p1', 'Sarah', "Dunkin'"), n('p2', 'Joost', 'Ahold'), n('p3', 'Ana', 'Wolthers', true)],
+      }],
       ranking: [],
       voters: 1,
       ranking_notes: [n('p2', 'Joost', 'Ahold')],
@@ -281,6 +287,38 @@ describe('calibration report', () => {
     expect(guest.lots[0].notes.map((x) => x.company)).toEqual(["Dunkin'", 'Ahold', 'Wolthers'])
     expect(report.lots[0].notes[0].name).toBe('Sarah')
     expect(forGuest(report, null).lots[0].notes.some((x) => x.is_me)).toBe(false)
+    expect(guest.lots[0].descriptors[0].me).toBe(true)
+    expect(forGuest(report, 'p1').lots[0].descriptors[0].me).toBe(false)
+  })
+
+  it('draws one dot per cupper per flavor: reference first, then the reader, then the rest', async () => {
+    const { agreementRows, dots, splitRows, wedgeCounts, wedgeDepth, mixWhite } = await import('./agreement')
+    const { tallyByCupper } = await import('./stats')
+    const choc = ['Nutty/Cocoa', 'Cocoa', 'Chocolate']
+    const hazel = ['Nutty/Cocoa', 'Nutty', 'Hazelnut']
+    const tally = tallyByCupper([
+      { participant_id: 'a', descriptors: [choc, hazel] },
+      { participant_id: 'b', descriptors: [choc, choc] },
+      { participant_id: 'h', descriptors: [choc] },
+    ])
+    expect(tally.map((d) => [d.path[2], d.count])).toEqual([['Chocolate', 3], ['Hazelnut', 1]])
+
+    const rows = agreementRows(tally, new Set(['h']), 'b')
+    expect(rows[0]).toMatchObject({ count: 3, hosts: 1, me: true })
+    expect(dots(rows[0], 5)).toEqual(['host', 'me', 'cupper', 'none', 'none'])
+    expect(dots(rows[1], 5)).toEqual(['cupper', 'none', 'none', 'none', 'none'])
+    expect(splitRows([1, 2, 3], 2)).toEqual({ shown: [1, 2], rest: [3] })
+
+    // A family counts each cupper once, however many of its flavors they named.
+    const wedges = wedgeCounts(tally)
+    expect(wedges.get('Nutty/Cocoa')).toBe(3)
+    expect(wedges.get('Nutty/Cocoa>Nutty')).toBe(1)
+    expect(wedgeCounts([{ key: 'x', path: choc, count: 4 }, { key: 'y', path: hazel, count: 2 }]).get('Nutty/Cocoa')).toBe(6)
+
+    expect(wedgeDepth(0, 8)).toBe(0)
+    expect(wedgeDepth(1, 8)).toBeGreaterThan(0.5)
+    expect(wedgeDepth(8, 8)).toBe(1)
+    expect(mixWhite('#000000', 0.5)).toBe('#808080')
   })
 
   it('loads the Chinese and Japanese fonts only when the report needs them', async () => {
