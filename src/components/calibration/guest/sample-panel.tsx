@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import { SensoryWheelDialog } from '@/components/sensory/sensory-wheel-dialog'
+import { ScoreSheet } from '@/components/cupping/score-sheet'
 import { computeTotal, totalRange } from '@/lib/calibration/forms'
 import { quarter } from '@/lib/calibration/stats'
 import { isGraded, type Grading } from '@/lib/calibration/grading'
@@ -80,7 +81,9 @@ export function GradingInfo({ grading }: { grading: Grading }) {
 export function SamplePanel({ sample, form, cups, layout, value, onChange, readOnly }: SamplePanelProps) {
   const i = useI18n()
   const [wheelOpen, setWheelOpen] = useState(false)
+  const [sheet, setSheet] = useState<number | null>(null)
   const total = computeTotal(form, value.attributes)
+  const setAttribute = (attribute: string, v: number | null) => onChange({ ...value, attributes: { ...value.attributes, [attribute]: v } })
   const range = totalRange(form)
 
   return (
@@ -103,16 +106,26 @@ export function SamplePanel({ sample, form, cups, layout, value, onChange, readO
         }
       >
         <div className="space-y-5">
-          {form.attributes.map((a) => (
+          {form.attributes.map((a, k) => (
             <AttributeInput
               key={a.attribute}
               attribute={a}
               value={value.attributes[a.attribute] ?? null}
               disabled={readOnly}
-              onChange={(v) => onChange({ ...value, attributes: { ...value.attributes, [a.attribute]: v } })}
+              onChange={(v) => setAttribute(a.attribute, v)}
+              onOpen={readOnly ? undefined : () => setSheet(k)}
             />
           ))}
         </div>
+        <ScoreSheet
+          items={form.attributes.map((a) => ({ key: a.attribute, label: i.form(a.attribute), scale: a.scale, value: value.attributes[a.attribute] ?? null }))}
+          index={readOnly ? null : sheet}
+          onIndexChange={setSheet}
+          onChange={setAttribute}
+          format={(n) => i.num(n)}
+          word={(w) => i.form(w)}
+          text={{ done: i.t('done'), previous: i.t('previous_attribute'), next: i.t('next_attribute'), yes: i.t('yes'), no: i.t('no'), notScored: i.t('not_scored') }}
+        />
       </Section>
 
       <Section title={i.t('aromas_flavors')} aside={<span className="text-[12px] text-muted-foreground">{i.t('picks_of', { n: value.descriptors.length, cap: DESCRIPTOR_CAP })}</span>}>

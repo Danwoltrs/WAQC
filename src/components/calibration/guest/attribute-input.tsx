@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Minus, Plus } from 'lucide-react'
+import { ChevronUp, Minus, Plus } from 'lucide-react'
 import type { AttributeScaleType } from '@/types/attribute-scales'
 import type { AttributeWithScale } from '@/types/cupping-templates'
 import { scaleValues, snapScore } from '@/lib/calibration/forms'
@@ -15,6 +15,8 @@ export interface AttributeInputProps {
   value: number | null
   onChange: (v: number | null) => void
   disabled?: boolean
+  /** Tapping the name opens the attribute in the score sheet. */
+  onOpen?: () => void
 }
 
 /**
@@ -73,12 +75,26 @@ const STEP_BTN = 'grid h-11 w-11 shrink-0 place-items-center rounded-full border
  * One attribute of the form, sized for a thumb. Every scored attribute takes
  * quarter points, typed in a box or stepped with − / +: a numeric scale adds
  * a slider, a word scale keeps its words as chips for a quick pick. Yes / no
- * is a pair. Nothing is pre-filled: an untouched attribute stays unscored.
+ * is a pair. Tapping the name opens the score sheet (`onOpen`), the second
+ * way in. Nothing is pre-filled: an untouched attribute stays unscored.
  */
-export function AttributeInput({ attribute, value, onChange, disabled }: AttributeInputProps) {
+export function AttributeInput({ attribute, value, onChange, disabled, onOpen }: AttributeInputProps) {
   const i = useI18n()
   const { scale } = attribute
   const label = i.form(attribute.attribute)
+  const name = onOpen ? (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={i.t('score_attribute', { name: label })}
+      className="-my-2 inline-flex min-h-[40px] items-center gap-1 py-2 text-left text-[14px] font-semibold"
+    >
+      {label}
+      <ChevronUp aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+    </button>
+  ) : (
+    <span className="text-[14px] font-semibold">{label}</span>
+  )
 
   if (scale.type === 'wording') {
     const options = [...scale.options].sort((a, b) => a.display_order - b.display_order)
@@ -94,7 +110,7 @@ export function AttributeInput({ attribute, value, onChange, disabled }: Attribu
         <legend className="sr-only">{label}</legend>
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-[14px] font-semibold">{label}</div>
+            <div>{name}</div>
             <div className="truncate text-[12px] text-muted-foreground">{value === null ? i.t('not_scored') : word ? i.form(word) : ''}</div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -132,7 +148,7 @@ export function AttributeInput({ attribute, value, onChange, disabled }: Attribu
     const no = scale.falseValue ?? 0
     return (
       <div className="flex items-center justify-between gap-3">
-        <span className="text-[14px] font-semibold">{label}</span>
+        {name}
         <div className="inline-flex rounded-full bg-muted p-1" role="group" aria-label={label}>
           {([[i.t('yes'), yes], [i.t('no'), no]] as const).map(([text, v]) => (
             <button
@@ -162,7 +178,7 @@ export function AttributeInput({ attribute, value, onChange, disabled }: Attribu
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[14px] font-semibold">{label}</span>
+        {name}
         <ScoreBox scale={scale} value={value} onChange={onChange} label={label} disabled={disabled} />
       </div>
       <div className="flex items-center gap-2">

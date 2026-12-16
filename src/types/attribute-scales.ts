@@ -340,6 +340,30 @@ export function scoreStep(scale: AttributeScaleType): number | null {
 }
 
 /**
+ * The values a cupper can pick for an attribute, low to high: every step
+ * (see scoreStep) from the lowest to the highest value of the scale, with the
+ * scale's own values (a word scale's words) kept even when they fall between
+ * steps.
+ */
+export function scoreValues(scale: AttributeScaleType): number[] {
+  const own = getScaleValidValues(scale)
+  const step = scoreStep(scale)
+  if (step === null || own.length === 0) return [...own].sort((a, b) => a - b)
+  const round4 = (n: number) => Math.round(n * 10000) / 10000
+  const lo = Math.min(...own)
+  const hi = Math.max(...own)
+  const out = new Set(own.map(round4))
+  for (let k = 0; lo + k * step <= hi + 1e-9; k++) out.add(round4(lo + k * step))
+  return [...out].sort((a, b) => a - b)
+}
+
+/** The pickable value nearest to `v`: a typed number lands on the scale, clamped to its ends. */
+export function snapScore(scale: AttributeScaleType, v: number): number {
+  const values = scoreValues(scale)
+  return values.reduce((best, x) => (Math.abs(x - v) < Math.abs(best - v) - 1e-9 ? x : best), values[0])
+}
+
+/**
  * Validate a score against an attribute scale
  */
 export function isValidScore(score: number, scale: AttributeScaleType): boolean {

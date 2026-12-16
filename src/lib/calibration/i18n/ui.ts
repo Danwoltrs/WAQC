@@ -50,6 +50,9 @@ const en = {
   not_scored: 'Not scored',
   yes: 'Yes',
   no: 'No',
+  previous_attribute: 'Previous attribute',
+  next_attribute: 'Next attribute',
+  score_attribute: 'Score {name}',
 
   aromas_flavors: 'Aromas & flavors',
   open_wheel: 'Open the flavor wheel',
@@ -222,6 +225,9 @@ const pt: Dict = {
   not_scored: 'Sem nota',
   yes: 'Sim',
   no: 'Não',
+  previous_attribute: 'Atributo anterior',
+  next_attribute: 'Próximo atributo',
+  score_attribute: 'Pontuar {name}',
 
   aromas_flavors: 'Aromas e sabores',
   open_wheel: 'Abrir a roda de sabores',
@@ -391,6 +397,9 @@ const zh: Dict = {
   not_scored: '未评分',
   yes: '是',
   no: '否',
+  previous_attribute: '上一个属性',
+  next_attribute: '下一个属性',
+  score_attribute: '为{name}评分',
 
   aromas_flavors: '香气与风味',
   open_wheel: '打开风味轮',
@@ -560,6 +569,9 @@ const ja: Dict = {
   not_scored: '未評価',
   yes: 'はい',
   no: 'いいえ',
+  previous_attribute: '前の項目',
+  next_attribute: '次の項目',
+  score_attribute: '{name}を採点',
 
   aromas_flavors: 'アロマとフレーバー',
   open_wheel: 'フレーバーホイールを開く',

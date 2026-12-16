@@ -1,5 +1,5 @@
 import { CUPPING_ATTRIBUTE_TEMPLATES, type AttributeWithScale } from '@/types/cupping-templates'
-import { getScaleValidValues, scoreStep, type AttributeScaleType } from '@/types/attribute-scales'
+import { scoreValues, snapScore, type AttributeScaleType } from '@/types/attribute-scales'
 import {
   BRAZIL_TRADITIONAL_TAINTS_FAULTS,
   SCA_STANDARD_TAINTS_FAULTS,
@@ -16,7 +16,6 @@ import {
 } from './types'
 
 const round2 = (n: number) => Math.round(n * 100) / 100
-const round4 = (n: number) => Math.round(n * 10000) / 10000
 
 function toCalibrationDefect(d: Pick<TaintFaultDefect, 'name' | 'max_intensity' | 'increment' | 'taint_range'>): CalibrationDefect {
   const max = Number.isFinite(d.max_intensity) && d.max_intensity > 0 ? d.max_intensity : 5
@@ -133,27 +132,9 @@ export function parseForm(raw: unknown): CalibrationForm | null {
   }
 }
 
-/**
- * The values a cupper can pick for an attribute, low to high: every step
- * from the lowest to the highest value of the scale, with the scale's own
- * values (a word scale's words) kept even when they fall between steps.
- */
-export function scaleValues(scale: AttributeScaleType): number[] {
-  const own = getScaleValidValues(scale)
-  const step = scoreStep(scale)
-  if (step === null || own.length === 0) return [...own].sort((a, b) => a - b)
-  const lo = Math.min(...own)
-  const hi = Math.max(...own)
-  const out = new Set(own.map(round4))
-  for (let k = 0; lo + k * step <= hi + 1e-9; k++) out.add(round4(lo + k * step))
-  return [...out].sort((a, b) => a - b)
-}
-
-/** The pickable value nearest to `v`: typed numbers land on the scale, clamped to its ends. */
-export function snapScore(scale: AttributeScaleType, v: number): number {
-  const values = scaleValues(scale)
-  return values.reduce((best, x) => (Math.abs(x - v) < Math.abs(best - v) - 1e-9 ? x : best), values[0])
-}
+/** The values a cupper can pick for an attribute, low to high: quarter points (see scoreValues). */
+export const scaleValues = scoreValues
+export { snapScore }
 
 /** Does this attribute count toward the total? Boolean attributes (clean cup, uniformity) do not. */
 export const countsTowardTotal = (a: AttributeWithScale) => a.scale.type !== 'boolean'

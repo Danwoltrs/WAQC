@@ -19,6 +19,7 @@ import { useToast } from '@/hooks/use-toast'
 import { AttributeWithScale, STANDARD_CUPPING_TEMPLATE } from '@/types/cupping-templates'
 import { AttributeScaleType, scoreStep, validateScoreAgainstRule } from '@/types/attribute-scales'
 import { DECIMAL_TYPING, parseDecimal } from '@/lib/decimal-input'
+import { ScoreSheet } from '@/components/cupping/score-sheet'
 import {
   SampleVisibilitySettings,
   getVisibilitySettings,
@@ -215,6 +216,10 @@ function CuppingPageContent() {
 
   // Track raw input text while user is actively typing (allows "4." intermediate states)
   const [rawInputMap, setRawInputMap] = useState<Map<string, string>>(new Map())
+
+  // Attribute open in the slide-up score sheet (index into the active sample's attributes)
+  const [sheetIndex, setSheetIndex] = useState<number | null>(null)
+  useEffect(() => setSheetIndex(null), [activeSampleId])
 
   // Sample tab scrolling
 
@@ -1216,6 +1221,28 @@ function CuppingPageContent() {
             </TabsList>
           </div>
 
+          {/* Slide-up score sheet: one attribute at a time, with arrows to the next */}
+          <ScoreSheet
+            items={activeAttributes.map(({ attribute, scale, validation_rule }) => ({
+              key: attribute,
+              label: attribute,
+              hint: validation_rule
+                ? validation_rule.type === 'minimum' ? `Spec ≥${validation_rule.min_value}` : `Spec ${validation_rule.min_value}-${validation_rule.max_value}`
+                : null,
+              scale,
+              value: activeCuppingData?.attributes.find(a => a.attribute === attribute)?.value ?? null,
+            }))}
+            index={activeView === 'cupping' ? sheetIndex : null}
+            onIndexChange={setSheetIndex}
+            onChange={(attribute, v) => {
+              setRawInputMap(prev => { const m = new Map(prev); m.delete(`${activeSampleId}:${attribute}`); return m })
+              updateAttribute(activeSampleId, attribute, v)
+            }}
+            format={(n) => String(n)}
+            text={{ done: 'Done', previous: 'Previous attribute', next: 'Next attribute', yes: 'Yes', no: 'No', notScored: 'Not scored' }}
+            accentClassName="bg-primary text-primary-foreground"
+          />
+
           {/* Cupping Tab Content */}
           <TabsContent value="cupping" className="m-0 flex-1">
             {/* Sample Tabs */}
@@ -1380,7 +1407,7 @@ function CuppingPageContent() {
                         {/* Attributes Table */}
                         <table className="border-collapse">
                           <tbody>
-                            {attributes.map(({ attribute, scale, validation_rule }) => {
+                            {attributes.map(({ attribute, scale, validation_rule }, attrIndex) => {
                               const attrScore = cuppingData?.attributes.find(a => a.attribute === attribute)
                               const value = attrScore?.value ?? null
 
@@ -1406,9 +1433,14 @@ function CuppingPageContent() {
                                 return (
                                   <tr key={attribute} className="h-10">
                                     <td className="pr-4 py-1">
-                                      <span className={`text-sm font-medium whitespace-nowrap ${hasValue && !isWithinSpec ? 'text-destructive' : ''}`}>
+                                      <button
+                                        type="button"
+                                        onClick={() => setSheetIndex(attrIndex)}
+                                        title="Score in the panel"
+                                        className={`text-sm font-medium whitespace-nowrap underline decoration-dotted decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground ${hasValue && !isWithinSpec ? 'text-destructive' : ''}`}
+                                      >
                                         {attribute}
-                                      </span>
+                                      </button>
                                       {validationDisplay && (
                                         <span className="text-[10px] text-muted-foreground ml-1.5">
                                           {validationDisplay}
@@ -1496,9 +1528,14 @@ function CuppingPageContent() {
                                 return (
                                   <tr key={attribute} className="h-10">
                                     <td className="pr-4 py-1">
-                                      <span className={`text-sm font-medium whitespace-nowrap ${hasValue && !isWithinSpec ? 'text-destructive' : ''}`}>
+                                      <button
+                                        type="button"
+                                        onClick={() => setSheetIndex(attrIndex)}
+                                        title="Score in the panel"
+                                        className={`text-sm font-medium whitespace-nowrap underline decoration-dotted decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground ${hasValue && !isWithinSpec ? 'text-destructive' : ''}`}
+                                      >
                                         {attribute}
-                                      </span>
+                                      </button>
                                       {validationDisplay && (
                                         <span className="text-[10px] text-muted-foreground ml-1.5">
                                           {validationDisplay}
@@ -1603,12 +1640,14 @@ function CuppingPageContent() {
                                 return (
                                   <tr key={attribute} className="h-10">
                                     <td className="pr-4 py-1">
-                                      <label
-                                        htmlFor={`${sample.id}-${attribute}`}
-                                        className={`text-sm font-medium cursor-pointer ${hasValue && !isWithinSpec ? 'text-destructive' : ''}`}
+                                      <button
+                                        type="button"
+                                        onClick={() => setSheetIndex(attrIndex)}
+                                        title="Score in the panel"
+                                        className={`text-sm font-medium underline decoration-dotted decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground ${hasValue && !isWithinSpec ? 'text-destructive' : ''}`}
                                       >
                                         {attribute}
-                                      </label>
+                                      </button>
                                     </td>
                                     <td className="py-1">
                                       <div className="flex items-center gap-2">
