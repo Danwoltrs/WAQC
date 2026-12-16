@@ -109,6 +109,31 @@ describe('OfferSampleIntake (stocklot / type)', () => {
     expect(screen.queryByRole('button', { name: /print qr label/i })).toBeNull()
   })
 
+  // Daniel 2026-12-15: a type sample needs no seller, quality or quantity.
+  it('saves a type sample with nothing filled in', async () => {
+    render(<OfferSampleIntake sampleType="type" />)
+    const save = screen.getByRole('button', { name: /save type sample/i })
+    await waitFor(() => expect(save).not.toBeDisabled())
+    expect(screen.getByText('Seller')).toBeInTheDocument()
+    expect(screen.getByText('Quality description')).toBeInTheDocument()
+    fireEvent.click(save)
+
+    expect(await screen.findByText('TS-0042/26')).toBeInTheDocument()
+    expect(postedSample()).toMatchObject({
+      sample_category: 'other', sample_type: 'type', laboratory_id: 'lab-1', origin: 'Brazil',
+      seller_id: null, quality_name: null, quality_description: null, bag_count: null,
+    })
+  })
+
+  it('still asks a stocklot for its seller and quality', async () => {
+    render(<OfferSampleIntake sampleType="stocklot" />)
+    await screen.findAllByRole('option', { name: 'Cooxupe' })
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/laboratories'))
+    expect(screen.getByText('Seller *')).toBeInTheDocument()
+    expect(screen.getByText('Quality description *')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /save stocklot sample/i })).toBeDisabled()
+  })
+
   it('offers the QR label only when the lab cups and grades it', async () => {
     render(<OfferSampleIntake sampleType="type" />)
     await fillRequired()

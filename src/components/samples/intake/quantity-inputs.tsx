@@ -59,6 +59,7 @@ export function QuantityInputs({
   prefilled = () => false,
   layout = 'stacked',
   singleBox = false,
+  optional = false,
 }: {
   value: QuantityValue
   /** Several fields at once (a packaging change resets the per-box figures); apply in order. */
@@ -72,6 +73,8 @@ export function QuantityInputs({
   layout?: 'stacked' | 'row'
   /** A shipment sample is the sample of one container: Boxes stays 1. */
   singleBox?: boolean
+  /** A type sample: no field is required, and nothing is listed as still needed. */
+  optional?: boolean
 }) {
   const id = useId()
   const kind = value.bag_type || null
@@ -107,12 +110,12 @@ export function QuantityInputs({
   }
 
   const mtShown = mtDraft ?? (f.mtPerBox != null ? String(f.mtPerBox) : '')
-  const issues = kind ? quantityIssues(value) : []
+  const issues = kind && !optional ? quantityIssues(value) : []
 
   return (
     <div className="space-y-3">
       <div className={cn('flex flex-wrap items-end gap-x-3 gap-y-3', layout === 'row' && 'lg:flex-nowrap')}>
-        <FieldBox label="Boxes" htmlFor={`${id}-boxes`} field="container_count" required className="w-[5.5rem] flex-none">
+        <FieldBox label="Boxes" htmlFor={`${id}-boxes`} field="container_count" required={!optional} className="w-[5.5rem] flex-none">
           <Input
             id={`${id}-boxes`}
             type="number"
@@ -204,7 +207,7 @@ export function QuantityInputs({
           />
         </FieldBox>
 
-        <FieldBox label="Packaging" field="bag_type" required prefilled={prefilled('bag_type')} className="w-[11rem] flex-none">
+        <FieldBox label="Packaging" field="bag_type" required={!optional} prefilled={prefilled('bag_type')} className="w-[11rem] flex-none">
           <PackagingPicker
             value={{ bag_type: value.bag_type, bag_liner: value.bag_liner }}
             onChange={(next) => onChange(packagingChange(value, next, origin))}
@@ -213,7 +216,7 @@ export function QuantityInputs({
         </FieldBox>
 
         {kind && !equivalents && (
-          <FieldBox label="Weight" field="bag_weight" required className="w-[8.5rem] flex-none">
+          <FieldBox label="Weight" field="bag_weight" required={!optional} className="w-[8.5rem] flex-none">
             <WeightPicker
               value={value.bag_weight_kg}
               onChange={(kg) => onChange({ bag_weight_kg: kg, bags_per_box: '', mt_per_box: '' })}

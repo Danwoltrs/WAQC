@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { resolveSampleReference, formatSampleReference, sampleIdentifier, sampleLabel, sampleLabelText, type SampleReferenceSource, isLabNumber, shownCertificateNumber } from './sample-reference'
+import { resolveSampleReference, formatSampleReference, sampleIdentifier, sampleLabel, sampleLabelText, sampleShortName, type SampleReferenceSource, isLabNumber, shownCertificateNumber } from './sample-reference'
 
 const SAN = 'SAN-00612/26'
 // The rows the helpers get carry the lab number; it must never come back out.
@@ -124,5 +124,24 @@ describe('legacy lab-number certificates', () => {
     expect(shownCertificateNumber('R-SAG-011793/26')).toBe('R-SAG-011793/26')
     expect(sampleLabelText({ certificate_id: 'c', certificate_number: 'SAN-00940/26', exporter_sample_number: '032/26' })).toBe('SMP 032/26')
     expect(sampleLabelText({ certificate_id: 'c', certificate_number: 'SAN-00940/26' })).toBe('Sample')
+  })
+})
+
+// A type sample may be saved with no details at all (Daniel 2026-12-15); its
+// TS- running number, which is meant to be shown, is then its only name.
+describe('the TS- number of a type or stocklot sample', () => {
+  const bare = { sample_type: 'type', offer_number: 'TS-0042/26', ...withSan }
+
+  it('names a sample that carries nothing else', () => {
+    expect(resolveSampleReference(bare)).toEqual({ primary: 'TS-0042/26', secondary: null, isInternal: false })
+    expect(sampleIdentifier(bare)).toEqual({ tag: null, value: 'TS-0042/26' })
+    expect(sampleLabelText(bare)).toBe('TS-0042/26')
+    expect(sampleShortName(bare)).toBe('TS-0042/26')
+  })
+
+  it("gives way to the sample's own reference and to its certificate", () => {
+    expect(sampleLabelText({ ...bare, exporter_sample_number: '144/26' })).toBe('SMP 144/26')
+    expect(resolveSampleReference({ ...bare, exporter_sample_number: '144/26' }).primary).toBe('144/26')
+    expect(sampleLabelText({ ...bare, certificate_id: 'c1', certificate_number: 'BR-037415/26' })).toBe('BR-037415/26')
   })
 })

@@ -57,7 +57,7 @@ export async function GET(
     // Fetch samples
     const { data: samples, error: samplesError } = await supabase
       .from('samples')
-      .select('id, origin, quality_name, sample_type, container_nr, ico_number, exporter_sample_number')
+      .select('id, origin, quality_name, sample_type, container_nr, ico_number, exporter_sample_number, offer_number')
       .in('id', sampleIds)
 
     if (samplesError || !samples) {

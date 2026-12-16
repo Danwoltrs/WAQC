@@ -232,6 +232,8 @@ describe('SampleIntakeForm — a Step-1 contract pick', () => {
   })
 
   it('Change goes back to the contract; changing it there clears what the link filled', async () => {
+    // A PSS: a type sample needs no contract, so its Continue is never held back.
+    localStorage.setItem('sample-intake-form', JSON.stringify({ sample_type: 'pss' }))
     render(<SampleIntakeForm />)
     fireEvent.change(searchBox(), { target: { value: '42611' } })
     fireEvent.click(await screen.findByText('#42611/26', {}, { timeout: 4000 }))

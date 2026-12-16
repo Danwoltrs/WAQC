@@ -243,6 +243,7 @@ export default function SamplesPage() {
             s.ico_number?.toLowerCase().includes(searchQuery.toLowerCase()) ||
             s.container_nr?.toLowerCase().includes(searchQuery.toLowerCase()) ||
             s.exporter_sample_number?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+            s.offer_number?.toLowerCase().includes(searchQuery.toLowerCase()) ||
             s.qc_client_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
             s.quality_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
             s.certificate_number?.toLowerCase().includes(searchQuery.toLowerCase())

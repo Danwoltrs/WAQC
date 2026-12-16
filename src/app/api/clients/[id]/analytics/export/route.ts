@@ -115,7 +115,7 @@ export async function GET(
 /** The lot's own identifier with its tag ("CTR …", "ICO …", "SMP …"); never the SAN- lab number. */
 function sampleReferenceCell(sample: any): string {
   const ident = sampleIdentifier(sample)
-  return ident ? `${ident.tag} ${ident.value}` : ''
+  return ident ? [ident.tag, ident.value].filter(Boolean).join(' ') : ''
 }
 
 function generateCSV(client: any, samples: any[]): string {

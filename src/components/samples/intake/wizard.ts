@@ -35,8 +35,17 @@ export const STEP_AFTER_CONTRACT_LINK = DETAILS_STEP
 
 const blank = (v: string | null | undefined) => (v ?? '').trim() === ''
 
+/**
+ * Whether the sample's parties and quantity are needed. Not for a type sample:
+ * it is a reference lot nobody has sold or shipped, so it is taken in with its
+ * laboratory and origin alone and everything else is optional (Daniel
+ * 2026-12-15: "just let us add type samples").
+ */
+export const needsTradeDetails = (form: Pick<FormData, 'sample_type'>) => form.sample_type !== 'type'
+
 /** Seller, and the shipper when it is not the seller. */
 export function supplyChainIssues(form: FormData): string[] {
+  if (!needsTradeDetails(form)) return []
   const issues: string[] = []
   if (blank(form.seller)) issues.push('Seller')
   if (!form.same_seller_shipper && blank(form.shipper)) issues.push('Shipper')
@@ -91,7 +100,11 @@ export function stepIssues(step: number, form: FormData, rules: IntakeRules = {}
     case CONTRACT_STEP:
       return []
     case DETAILS_STEP:
-      return [...supplyChainIssues(form), ...qualityIssues(form, rules), ...quantityIssues(form)]
+      return [
+        ...supplyChainIssues(form),
+        ...qualityIssues(form, rules),
+        ...(needsTradeDetails(form) ? quantityIssues(form) : []),
+      ]
     case REVIEW_STEP:
       return [...(blank(form.arrival_date) ? ['Arrival date'] : []), ...contractRowIssues(form)]
     default:
