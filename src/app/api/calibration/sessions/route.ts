@@ -47,7 +47,7 @@ export const POST = handle('create session', async (request: NextRequest) => {
 
   const d = db()
   const form = await resolveForm(d, body.form)
-  if (!form) return fail('That cupping form could not be used', 400)
+  if (!form) return fail('That cupping form or attribute scale could not be used', 400)
 
   let session: any = null
   for (let attempt = 0; attempt < 4 && !session; attempt++) {

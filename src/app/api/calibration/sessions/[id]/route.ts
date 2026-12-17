@@ -88,7 +88,7 @@ export const PATCH = handle('update session', async (request: NextRequest, { par
   if (cups !== session.cups_per_sample) update.cups_per_sample = cups
   if ('form' in body) {
     const form = await resolveForm(d, body.form)
-    if (!form) return fail('That cupping form could not be used', 400)
+    if (!form) return fail('That cupping form or attribute scale could not be used', 400)
     update.form = form
   }
 

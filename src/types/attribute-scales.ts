@@ -16,6 +16,8 @@ export interface NumericScale {
   min: number
   max: number
   increment: number // Step size (e.g., 0.25, 0.5, 1.0)
+  /** Score in this step only, not in quarter points (a scale set for a whole calibration session). */
+  exact?: boolean
 }
 
 /**
@@ -35,6 +37,8 @@ export interface WordingScaleOption {
 export interface WordingScale {
   type: 'wording'
   options: WordingScaleOption[]
+  /** Score the words only, with no points in between (a scale set for a whole calibration session). */
+  exact?: boolean
 }
 
 /**
@@ -331,10 +335,12 @@ export const SCORE_GRAIN = 0.25
 /**
  * The step a cupper scores an attribute in: a quarter point, or the scale's
  * own step when that is finer. A scale counted per cup (sweetness 0–10 in
- * twos) keeps its own step; yes / no has none.
+ * twos) keeps its own step; yes / no has none. An exact scale keeps its own
+ * step, and an exact word scale has none: its words only.
  */
 export function scoreStep(scale: AttributeScaleType): number | null {
   if (scale.type === 'boolean') return null
+  if (scale.exact) return scale.type === 'numeric' ? scale.increment : null
   if (scale.type === 'numeric') return scale.increment > 1 ? scale.increment : Math.min(scale.increment, SCORE_GRAIN)
   return SCORE_GRAIN
 }

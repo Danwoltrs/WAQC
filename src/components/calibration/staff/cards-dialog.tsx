@@ -21,7 +21,6 @@ const FACTS: [keyof CalibrationSample, string][] = [
   ['process', 'Process'],
   ['crop_year', 'Crop'],
   ['screen', 'Screen'],
-  ['quality', 'Quality'],
 ]
 
 /** Preview and print the QR cards of every lot, with details or blind. */
@@ -49,7 +48,7 @@ export function CardsDialog({ open, onOpenChange, session, samples }: { open: bo
         for (const smp of samples) {
           const qr = await QRCode.toDataURL(guestUrl(session.code, smp.position), QR_OPTIONS)
           const facts = FACTS.map(([k, label]) => [label, smp[k]] as [string, unknown]).filter((f): f is [string, string] => typeof f[1] === 'string' && f[1].length > 0)
-          const card: CalibrationCardData = { position: smp.position, qr, name: blind ? null : smp.name, facts: blind ? [] : facts }
+          const card: CalibrationCardData = { position: smp.position, qr, name: blind ? null : smp.name, quality: blind ? null : smp.quality || null, facts: blind ? [] : facts }
           for (let n = 0; n < Number(copies); n++) cards.push(card)
         }
         const date = new Date(`${session.session_date}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })

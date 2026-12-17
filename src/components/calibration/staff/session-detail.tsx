@@ -16,6 +16,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useToast } from '@/hooks/use-toast'
+import { scaleSummary } from '@/lib/calibration/forms'
 import { isGraded, type Grading } from '@/lib/calibration/grading'
 import { LOCALE_NAMES, LOCALES, type Locale } from '@/lib/calibration/i18n'
 import type { CalibrationSample, SessionStatus } from '@/lib/calibration/types'
@@ -52,7 +53,8 @@ function gradingSummary(g: Grading | null): string | null {
   return parts.join(' · ') || 'Graded'
 }
 
-const FACT_KEYS: (keyof CalibrationSample)[] = ['origin', 'region', 'exporter', 'reference', 'variety', 'process', 'crop_year', 'screen', 'quality']
+/** Shown under the lot name; the quality sits beside it. */
+const FACT_KEYS: (keyof CalibrationSample)[] = ['origin', 'region', 'exporter', 'reference', 'variety', 'process', 'crop_year', 'screen']
 
 export function SessionDetailView({ id }: { id: string }) {
   const router = useRouter()
@@ -167,32 +169,31 @@ export function SessionDetailView({ id }: { id: string }) {
   })()
 
   return (
-    <div className="space-y-5 p-6">
+    <div className="space-y-3 px-6 py-4">
       <div>
-        <Link href="/calibration" className="mb-2 inline-flex items-center text-sm text-muted-foreground hover:text-foreground">
-          <ChevronLeft className="mr-1 h-4 w-4" />
-          Calibration
-        </Link>
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
+          <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-bold tracking-tight">{session.title}</h1>
+              <Link href="/calibration" aria-label="Back to calibration" title="Calibration" className="-ml-1.5 grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
+                <ChevronLeft className="h-5 w-5" />
+              </Link>
+              <h1 className="text-xl font-bold tracking-tight">{session.title}</h1>
               <StatusBadge status={session.status} />
               {session.blind && <Badge variant="outline">Blind</Badge>}
               <Badge variant="outline">{session.share_results ? 'Results shared' : 'Personal results'}</Badge>
             </div>
-            <p className="text-sm text-muted-foreground">
-              {new Date(`${session.session_date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}
-              {session.location && ` · ${session.location}`}
-              {` · ${session.form.name} · ${session.cups_per_sample} ${session.cups_per_sample === 1 ? 'cup' : 'cups'} per lot, ${CUP_LAYOUT_LABEL[session.cup_layout].toLowerCase()}`}
-            </p>
-            {companies.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1">
-                {companies.map((c) => (
-                  <Badge key={c.id} variant="secondary" className="font-normal">{c.name}<span className="ml-1 text-muted-foreground">{c.role}</span></Badge>
-                ))}
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+              <span>
+                {new Date(`${session.session_date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}
+                {session.location && ` · ${session.location}`}
+                {` · ${session.form.name}`}
+                {session.form.main_scale && ` on ${scaleSummary(session.form.main_scale.scale)}`}
+                {` · ${session.cups_per_sample} ${session.cups_per_sample === 1 ? 'cup' : 'cups'} per lot, ${CUP_LAYOUT_LABEL[session.cup_layout].toLowerCase()}`}
+              </span>
+              {companies.map((c) => (
+                <Badge key={c.id} variant="secondary" className="font-normal">{c.name}<span className="ml-1 text-muted-foreground">{c.role}</span></Badge>
+              ))}
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" onClick={() => setCardsOpen(true)} disabled={!samples.length}>
@@ -239,14 +240,16 @@ export function SessionDetailView({ id }: { id: string }) {
       </div>
 
       {/* the invitation: any card's QR works too */}
-      <div className="flex flex-wrap items-center gap-4 rounded-lg border bg-card p-4">
+      <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-3 py-2">
         {qr && (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={qr} alt="QR code to join" className="h-24 w-24 rounded-md bg-white p-1" />
+          <img src={qr} alt="QR code to join" className="h-16 w-16 rounded-md bg-white p-0.5" />
         )}
-        <div className="min-w-0 flex-1 space-y-1">
-          <p className="text-sm font-medium">Guest link</p>
-          <p className="truncate font-mono text-sm text-muted-foreground">{link}</p>
+        <div className="min-w-0 flex-1">
+          <p className="flex min-w-0 items-baseline gap-2 text-sm">
+            <span className="shrink-0 font-medium">Guest link</span>
+            <span className="truncate font-mono text-muted-foreground">{link}</span>
+          </p>
           <p className="text-xs text-muted-foreground">
             {session.status === 'draft'
               ? 'Guests can join once you open the session. Print the cards meanwhile.'
@@ -264,16 +267,16 @@ export function SessionDetailView({ id }: { id: string }) {
       </div>
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
-          <TabsTrigger value="lots">Lots ({samples.length})</TabsTrigger>
-          <TabsTrigger value="cuppers">Cuppers ({participants.length})</TabsTrigger>
-          <TabsTrigger value="results">Results</TabsTrigger>
-        </TabsList>
+        <div className="flex items-center justify-between gap-2">
+          <TabsList>
+            <TabsTrigger value="lots">Lots ({samples.length})</TabsTrigger>
+            <TabsTrigger value="cuppers">Cuppers ({participants.length})</TabsTrigger>
+            <TabsTrigger value="results">Results</TabsTrigger>
+          </TabsList>
+          {tab === 'lots' && <Button size="sm" onClick={() => setSampleEdit({ sample: null })}><Plus className="mr-2 h-4 w-4" />Add lot</Button>}
+        </div>
 
         <TabsContent value="lots" className="space-y-3">
-          <div className="flex justify-end">
-            <Button size="sm" onClick={() => setSampleEdit({ sample: null })}><Plus className="mr-2 h-4 w-4" />Add lot</Button>
-          </div>
           {samples.length === 0 ? (
             <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">Add the lots on the table. Each gets a number and a QR card.</div>
           ) : (
@@ -283,10 +286,13 @@ export function SessionDetailView({ id }: { id: string }) {
                 const g = gradingSummary(s.grading)
                 const ps = perSample.find((p) => p.sample_id === s.id)
                 return (
-                  <li key={s.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                  <li key={s.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
                     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold tabular-nums">{s.position}</span>
                     <div className="min-w-[220px] flex-1">
-                      <p className="font-medium">{s.name}</p>
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="font-medium">{s.name}</span>
+                        {s.quality && <Badge variant="outline" className="font-normal">{s.quality}</Badge>}
+                      </p>
                       {facts.length > 0 && <p className="text-sm text-muted-foreground">{facts.join(' · ')}</p>}
                       <p className="text-xs text-muted-foreground">{g ?? 'Not graded'}</p>
                     </div>
@@ -412,7 +418,7 @@ export function SessionDetailView({ id }: { id: string }) {
           const body: Record<string, unknown> = { ...v }
           if (d.score_count > 0) {
             delete body.form
-          } else if (v.form.source === session.form.source && v.form.source_id === session.form.source_id) {
+          } else if (v.form.source === session.form.source && v.form.source_id === session.form.source_id && JSON.stringify(v.form.main_scale) === JSON.stringify(session.form.main_scale ?? null)) {
             delete body.form // keep the frozen copy
           }
           await patch(body)
@@ -437,6 +443,7 @@ export function SessionDetailView({ id }: { id: string }) {
         open={!!gradeFor}
         onOpenChange={(o) => !o && setGradeFor(null)}
         sampleName={gradeFor ? `${gradeFor.position}. ${gradeFor.name}` : ''}
+        quality={gradeFor?.quality}
         initial={gradeFor?.grading ?? null}
         onSubmit={async (g) => {
           if (!gradeFor) return

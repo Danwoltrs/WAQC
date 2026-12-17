@@ -1,4 +1,5 @@
 import type { AttributeWithScale } from '@/types/cupping-templates'
+import type { NumericScale, WordingScale } from '@/types/attribute-scales'
 
 /** The four languages of the guest pages. */
 export const LOCALES = ['en', 'pt', 'zh', 'ja'] as const
@@ -35,6 +36,19 @@ export interface CalibrationDefect {
   taint_range: { min: number; max: number } | null
 }
 
+/** The steps a session-wide numeric scale can be scored in. */
+export const MAIN_SCALE_STEPS = [0.25, 0.5, 1] as const
+
+/**
+ * One scale chosen at setup for the whole session (1 to 7 in quarter points,
+ * or a list of words), replacing the form's own scale on the attributes that
+ * follow it. The rest keep the form's scale; yes / no attributes always do.
+ */
+export interface MainScale {
+  scale: NumericScale | WordingScale
+  attributes: string[]
+}
+
 /** The cupping form, frozen into the session when it is created. */
 export interface CalibrationForm {
   source: 'builtin' | 'quality_template'
@@ -42,6 +56,8 @@ export interface CalibrationForm {
   name: string
   attributes: AttributeWithScale[]
   defects: CalibrationDefect[]
+  /** Already applied to the attributes above; kept so the setup can show it again. */
+  main_scale?: MainScale | null
 }
 
 export interface CupDefect {

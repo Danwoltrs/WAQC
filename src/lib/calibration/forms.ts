@@ -8,10 +8,12 @@ import {
 import { sanitizePicks } from '@/lib/sensory/picks'
 import {
   DESCRIPTOR_CAP,
+  MAIN_SCALE_STEPS,
   NOTES_MAX,
   type CalibrationDefect,
   type CalibrationForm,
   type CupDefect,
+  type MainScale,
   type ScoreInput,
 } from './types'
 
@@ -116,6 +118,77 @@ function dedupeDefects(list: CalibrationDefect[]): CalibrationDefect[] {
   })
 }
 
+const MAIN_WORDS_MIN = 2
+const MAIN_WORDS_MAX = 10
+
+/**
+ * A session-wide scale as setup sent it, or null when it is not one we can
+ * cup with. Numbers: 0 to 100, in one of MAIN_SCALE_STEPS, ending on a step.
+ * Words: 2 to 10 distinct words, lowest first, valued 1, 2, 3...
+ */
+export function cleanMainScale(raw: unknown): MainScale | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const s = r.scale && typeof r.scale === 'object' ? (r.scale as Record<string, unknown>) : null
+  if (!s) return null
+  const attributes = [...new Set((Array.isArray(r.attributes) ? r.attributes : []).filter((a): a is string => typeof a === 'string' && !!a.trim()))].slice(0, 60)
+  if (s.type === 'numeric') {
+    const min = Number(s.min)
+    const max = Number(s.max)
+    const increment = Number(s.increment)
+    if (!Number.isFinite(min) || !Number.isFinite(max) || min < 0 || max > 100 || max <= min) return null
+    if (!(MAIN_SCALE_STEPS as readonly number[]).includes(increment)) return null
+    const steps = (max - min) / increment
+    if (Math.abs(steps - Math.round(steps)) > 1e-9) return null
+    return { scale: { type: 'numeric', min, max, increment, exact: true }, attributes }
+  }
+  if (s.type === 'wording') {
+    const raws = Array.isArray(s.options) ? [...s.options] : []
+    // Objects come back from a stored form: put them low to high by value.
+    if (raws.every((o) => o && typeof o === 'object')) raws.sort((a: any, b: any) => Number(a.value) - Number(b.value))
+    const seen = new Set<string>()
+    const labels: string[] = []
+    for (const o of raws) {
+      const label = (typeof o === 'string' ? o : o && typeof o === 'object' ? String((o as any).label ?? '') : '').trim().slice(0, 40)
+      if (!label || seen.has(label.toLowerCase())) continue
+      seen.add(label.toLowerCase())
+      labels.push(label)
+    }
+    if (labels.length < MAIN_WORDS_MIN || labels.length > MAIN_WORDS_MAX) return null
+    return { scale: { type: 'wording', exact: true, options: labels.map((label, k) => ({ label, value: k + 1, display_order: k })) }, attributes }
+  }
+  return null
+}
+
+/**
+ * The attributes a new main scale applies to before anyone unticks one:
+ * every scored attribute, except that a numeric scale leaves the form's word
+ * scales alone (a Bebida stays Strictly Soft to Rio). Yes / no never follows.
+ */
+export function defaultFollowers(form: Pick<CalibrationForm, 'attributes'>, type: MainScale['scale']['type']): string[] {
+  return form.attributes
+    .filter((a) => a.scale.type === 'numeric' || (type === 'wording' && a.scale.type === 'wording'))
+    .map((a) => a.attribute)
+}
+
+/** The form with its main scale on the attributes that follow it; null clears it. */
+export function applyMainScale(form: CalibrationForm, main: MainScale | null): CalibrationForm {
+  const follows = new Set(main?.attributes ?? [])
+  const attributes = form.attributes.map((a) => (main && a.scale.type !== 'boolean' && follows.has(a.attribute) ? { ...a, scale: main.scale } : a))
+  const applied = main ? form.attributes.filter((a) => a.scale.type !== 'boolean' && follows.has(a.attribute)).map((a) => a.attribute) : []
+  return { ...form, attributes, main_scale: main && applied.length ? { scale: main.scale, attributes: applied } : null }
+}
+
+const fmt = (n: number) => String(Math.round(n * 100) / 100)
+
+/** A scale in a few words: "1–7 in 0.25", "Poor to Excellent (5 words)", "Yes / no". */
+export function scaleSummary(scale: AttributeScaleType): string {
+  if (scale.type === 'numeric') return `${fmt(scale.min)}–${fmt(scale.max)} in ${fmt(scale.increment)}`
+  if (scale.type === 'boolean') return 'Yes / no'
+  const words = [...scale.options].sort((a, b) => a.value - b.value).map((o) => o.label)
+  return words.length > 1 ? `${words[0]} to ${words[words.length - 1]} (${words.length} words)` : words.join('')
+}
+
 /** Is a stored form well-formed enough to cup with? Used when reading the session's jsonb back. */
 export function parseForm(raw: unknown): CalibrationForm | null {
   if (!raw || typeof raw !== 'object') return null
@@ -129,6 +202,7 @@ export function parseForm(raw: unknown): CalibrationForm | null {
     name: String(f.name ?? ''),
     attributes,
     defects: dedupeDefects(f.defects.filter((d: any) => d && typeof d.name === 'string').map(toCalibrationDefect)),
+    ...(f.main_scale ? { main_scale: cleanMainScale(f.main_scale) } : {}),
   }
 }
 

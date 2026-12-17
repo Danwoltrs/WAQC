@@ -11,9 +11,11 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { LOCALES, LOCALE_NAMES, type Locale } from '@/lib/calibration/i18n'
 import { cupRows } from '@/lib/calibration/cups'
-import { COMPANY_ROLES, CUP_LAYOUTS, MAX_CUPS, type CalibrationSession, type CompanyRole, type CupLayout, type SessionCompany } from '@/lib/calibration/types'
+import { cleanMainScale, defaultFollowers } from '@/lib/calibration/forms'
+import { COMPANY_ROLES, CUP_LAYOUTS, MAX_CUPS, type CalibrationSession, type CompanyRole, type CupLayout, type MainScale, type SessionCompany } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
 import { staffApi, type CompanyDraft, type FormChoice } from './api'
+import { ScaleSetting, mainScaleProblem } from './scale-setting'
 
 export const CUP_LAYOUT_LABEL: Record<CupLayout, string> = {
   row: 'Sideways',
@@ -38,7 +40,7 @@ export interface SessionFormValue {
   companies: CompanyDraft[]
   cups_per_sample: number
   cup_layout: CupLayout
-  form: { source: FormChoice['source']; source_id: string }
+  form: { source: FormChoice['source']; source_id: string; main_scale: MainScale | null }
   blind: boolean
   show_grading: boolean
   share_results: boolean
@@ -54,7 +56,7 @@ export function emptySessionForm(): SessionFormValue {
     companies: [],
     cups_per_sample: 5,
     cup_layout: 'row',
-    form: { source: 'builtin', source_id: 'sca-standard' },
+    form: { source: 'builtin', source_id: 'sca-standard', main_scale: null },
     blind: false,
     show_grading: true,
     share_results: false,
@@ -71,7 +73,7 @@ export function sessionFormFrom(s: CalibrationSession, companies: SessionCompany
     companies: companies.map((c) => ({ company_id: c.company_id, name: c.name, role: c.role })),
     cups_per_sample: s.cups_per_sample,
     cup_layout: s.cup_layout,
-    form: { source: s.form.source, source_id: s.form.source_id },
+    form: { source: s.form.source, source_id: s.form.source_id, main_scale: s.form.main_scale ?? null },
     blind: s.blind,
     show_grading: s.show_grading,
     share_results: s.share_results,
@@ -231,10 +233,15 @@ export function SessionFormDialog({ open, onOpenChange, initial, mode, lockScori
       setError('Give the session a title.')
       return
     }
+    const problem = mainScaleProblem(v.form.main_scale)
+    if (problem) {
+      setError(problem)
+      return
+    }
     setBusy(true)
     setError(null)
     try {
-      await onSubmit(v)
+      await onSubmit({ ...v, form: { ...v.form, main_scale: v.form.main_scale ? cleanMainScale(v.form.main_scale) : null } })
       onOpenChange(false)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save')
@@ -243,151 +250,180 @@ export function SessionFormDialog({ open, onOpenChange, initial, mode, lockScori
     }
   }
 
+  const heading = 'text-xs font-semibold uppercase tracking-wide text-muted-foreground'
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
-        <form onSubmit={submit} className="space-y-5">
-          <DialogHeader>
+      <DialogContent className="fixed inset-0 left-0 top-0 flex h-full max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 p-0 sm:p-0">
+        <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+          <DialogHeader className="border-b px-6 py-4 pr-14">
             <DialogTitle>{mode === 'create' ? 'New calibration session' : 'Session settings'}</DialogTitle>
             <DialogDescription>
               {mode === 'create'
-                ? 'Set the table up: who is cupping, how many cups, and which form. Lots are added next.'
+                ? 'Set the table up: who is cupping, how many cups, which form and scale. Lots are added next.'
                 : 'Changes reach the guests on their next refresh.'}
             </DialogDescription>
           </DialogHeader>
 
-          <div className="grid gap-4 sm:grid-cols-[1fr_170px]">
-            <div className="space-y-1.5">
-              <Label htmlFor="cal-title">Title</Label>
-              <Input id="cal-title" value={v.title} onChange={(e) => set('title', e.target.value)} placeholder="Dunkin' x Wolthers calibration, Santos" maxLength={160} />
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="mx-auto grid max-w-7xl gap-x-12 gap-y-8 px-6 py-6 lg:grid-cols-2">
+              {/* left: who, where, and how the session behaves */}
+              <section className="space-y-5">
+                <h3 className={heading}>Session</h3>
+                <div className="grid gap-4 sm:grid-cols-[1fr_170px]">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="cal-title">Title</Label>
+                    <Input id="cal-title" value={v.title} onChange={(e) => set('title', e.target.value)} placeholder="Dunkin' x Wolthers calibration, Santos" maxLength={160} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="cal-date">Date</Label>
+                    <Input id="cal-date" type="date" value={v.session_date} onChange={(e) => set('session_date', e.target.value)} />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="cal-location">Location</Label>
+                  <Input id="cal-location" value={v.location} onChange={(e) => set('location', e.target.value)} placeholder="Santos lab" maxLength={160} />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>Companies at the table</Label>
+                  <CompanyPicker value={v.companies} onChange={(c) => set('companies', c)} />
+                </div>
+
+                <div className="space-y-3 rounded-lg border p-3">
+                  <label className="flex items-start justify-between gap-4">
+                    <span>
+                      <span className="block text-sm font-medium">Blind</span>
+                      <span className="block text-xs text-muted-foreground">Guests see sample numbers only. Lot details and grading show once you reveal the results. Print blind cards with the QR and number only.</span>
+                    </span>
+                    <Switch checked={v.blind} onCheckedChange={(b) => set('blind', b)} />
+                  </label>
+                  <label className="flex items-start justify-between gap-4">
+                    <span>
+                      <span className="block text-sm font-medium">Show grading while cupping</span>
+                      <span className="block text-xs text-muted-foreground">Guests see the green grading (moisture, screen, defects) on each lot. Ignored in blind mode until the reveal.</span>
+                    </span>
+                    <Switch checked={v.show_grading} onCheckedChange={(b) => set('show_grading', b)} />
+                  </label>
+                  <label className="flex items-start justify-between gap-4">
+                    <span>
+                      <span className="block text-sm font-medium">Share results with everyone</span>
+                      <span className="block text-xs text-muted-foreground">Only when the whole table agrees. On: guests see every cupper by name, attribute by attribute, on their phone and in their PDF. Off: a personal calibration, where each guest sees their own scores against the table and the Wolthers reference.</span>
+                    </span>
+                    <Switch checked={v.share_results} onCheckedChange={(b) => set('share_results', b)} />
+                  </label>
+                  <div className="flex items-center justify-between gap-4">
+                    <span>
+                      <span className="block text-sm font-medium">Default language</span>
+                      <span className="block text-xs text-muted-foreground">Phones open in this language; guests can switch at any time.</span>
+                    </span>
+                    <Select value={v.default_locale} onValueChange={(l) => set('default_locale', l as Locale)}>
+                      <SelectTrigger className="w-[150px]"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {LOCALES.map((l) => <SelectItem key={l} value={l}>{LOCALE_NAMES[l]}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="cal-notes">Internal notes</Label>
+                  <Textarea id="cal-notes" value={v.notes} onChange={(e) => set('notes', e.target.value)} rows={2} placeholder="Only Wolthers staff see these." maxLength={2000} />
+                </div>
+              </section>
+
+              {/* right: the cups, the form and its scale */}
+              <section className="space-y-5">
+                <h3 className={heading}>Cupping</h3>
+                <div className="grid gap-4 sm:grid-cols-[170px_1fr]">
+                  <div className="space-y-1.5">
+                    <Label>Cups per sample</Label>
+                    <div className="flex h-10 items-center gap-1">
+                      <Button type="button" variant="outline" size="icon" disabled={v.cups_per_sample <= (lockScoring ? initial.cups_per_sample : 1)} onClick={() => set('cups_per_sample', v.cups_per_sample - 1)} aria-label="Fewer cups">
+                        <Minus className="h-4 w-4" />
+                      </Button>
+                      <span className="w-10 text-center text-lg font-semibold tabular-nums">{v.cups_per_sample}</span>
+                      <Button type="button" variant="outline" size="icon" disabled={v.cups_per_sample >= MAX_CUPS} onClick={() => set('cups_per_sample', v.cups_per_sample + 1)} aria-label="More cups">
+                        <Plus className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Cupping form</Label>
+                    <Select
+                      value={formKey}
+                      disabled={lockScoring}
+                      onValueChange={(key) => {
+                        const f = forms.find((x) => `${x.source}:${x.source_id}` === key)
+                        if (!f) return
+                        const main = v.form.main_scale
+                        set('form', {
+                          source: f.source,
+                          source_id: f.source_id,
+                          // A new form brings new attributes: the scale follows its defaults.
+                          main_scale: main ? { ...main, attributes: defaultFollowers(f, main.scale.type) } : null,
+                        })
+                      }}
+                    >
+                      <SelectTrigger><SelectValue placeholder={forms.length ? 'Choose a form' : 'Loading forms…'} /></SelectTrigger>
+                      <SelectContent>
+                        {forms.filter((f) => f.source === 'builtin').map((f) => (
+                          <SelectItem key={`${f.source}:${f.source_id}`} value={`${f.source}:${f.source_id}`}>{f.name}</SelectItem>
+                        ))}
+                        {forms.some((f) => f.source === 'quality_template') && (
+                          <div className="px-2 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Quality templates</div>
+                        )}
+                        {forms.filter((f) => f.source === 'quality_template').map((f) => (
+                          <SelectItem key={`${f.source}:${f.source_id}`} value={`${f.source}:${f.source_id}`}>{f.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {chosen && chosen.defects.length > 0 && (
+                      <p className="text-xs text-muted-foreground">Cup defects: {chosen.defects.join(', ')}</p>
+                    )}
+                    {lockScoring && <p className="text-xs text-muted-foreground">Cuppers have already scored: the form and its scale are locked, and cups can only be added.</p>}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label id="cal-cup-layout">How the cups stand on the table</Label>
+                  <div role="radiogroup" aria-labelledby="cal-cup-layout" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {CUP_LAYOUTS.map((layout) => (
+                      <button
+                        key={layout}
+                        type="button"
+                        role="radio"
+                        aria-checked={v.cup_layout === layout}
+                        onClick={() => set('cup_layout', layout)}
+                        className={cn(
+                          'flex flex-col items-center gap-2 rounded-lg border p-2.5 text-sm transition-colors',
+                          v.cup_layout === layout ? 'border-foreground bg-muted font-medium' : 'hover:bg-muted/50',
+                        )}
+                      >
+                        <LayoutPreview cups={v.cups_per_sample} layout={layout} />
+                        {CUP_LAYOUT_LABEL[layout]}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted-foreground">Phones show the cups in this arrangement, numbered left to right, top to bottom. You can change it at any time.</p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>Attribute scale</Label>
+                  <p className="text-xs text-muted-foreground">One scale for the whole table, or the form&apos;s own. Tick the attributes it applies to; yes / no attributes keep theirs.</p>
+                  <ScaleSetting
+                    attributes={chosen ? chosen.attributes : null}
+                    value={v.form.main_scale}
+                    onChange={(main_scale) => set('form', { ...v.form, main_scale })}
+                    disabled={lockScoring}
+                  />
+                </div>
+              </section>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="cal-date">Date</Label>
-              <Input id="cal-date" type="date" value={v.session_date} onChange={(e) => set('session_date', e.target.value)} />
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="cal-location">Location</Label>
-            <Input id="cal-location" value={v.location} onChange={(e) => set('location', e.target.value)} placeholder="Santos lab" maxLength={160} />
           </div>
 
-          <div className="space-y-1.5">
-            <Label>Companies at the table</Label>
-            <CompanyPicker value={v.companies} onChange={(c) => set('companies', c)} />
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-[170px_1fr]">
-            <div className="space-y-1.5">
-              <Label>Cups per sample</Label>
-              <div className="flex h-10 items-center gap-1">
-                <Button type="button" variant="outline" size="icon" disabled={v.cups_per_sample <= (lockScoring ? initial.cups_per_sample : 1)} onClick={() => set('cups_per_sample', v.cups_per_sample - 1)} aria-label="Fewer cups">
-                  <Minus className="h-4 w-4" />
-                </Button>
-                <span className="w-10 text-center text-lg font-semibold tabular-nums">{v.cups_per_sample}</span>
-                <Button type="button" variant="outline" size="icon" disabled={v.cups_per_sample >= MAX_CUPS} onClick={() => set('cups_per_sample', v.cups_per_sample + 1)} aria-label="More cups">
-                  <Plus className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label>Cupping form</Label>
-              <Select
-                value={formKey}
-                disabled={lockScoring}
-                onValueChange={(key) => {
-                  const f = forms.find((x) => `${x.source}:${x.source_id}` === key)
-                  if (f) set('form', { source: f.source, source_id: f.source_id })
-                }}
-              >
-                <SelectTrigger><SelectValue placeholder={forms.length ? 'Choose a form' : 'Loading forms…'} /></SelectTrigger>
-                <SelectContent>
-                  {forms.filter((f) => f.source === 'builtin').map((f) => (
-                    <SelectItem key={`${f.source}:${f.source_id}`} value={`${f.source}:${f.source_id}`}>{f.name}</SelectItem>
-                  ))}
-                  {forms.some((f) => f.source === 'quality_template') && (
-                    <div className="px-2 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Quality templates</div>
-                  )}
-                  {forms.filter((f) => f.source === 'quality_template').map((f) => (
-                    <SelectItem key={`${f.source}:${f.source_id}`} value={`${f.source}:${f.source_id}`}>{f.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {chosen && (
-                <p className="text-xs text-muted-foreground">
-                  {chosen.attributes.join(', ')}
-                  {chosen.defects.length > 0 && ` · cup defects: ${chosen.defects.join(', ')}`}
-                </p>
-              )}
-              {lockScoring && <p className="text-xs text-muted-foreground">Cuppers have already scored: the form is locked and cups can only be added.</p>}
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label id="cal-cup-layout">How the cups stand on the table</Label>
-            <div role="radiogroup" aria-labelledby="cal-cup-layout" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {CUP_LAYOUTS.map((layout) => (
-                <button
-                  key={layout}
-                  type="button"
-                  role="radio"
-                  aria-checked={v.cup_layout === layout}
-                  onClick={() => set('cup_layout', layout)}
-                  className={cn(
-                    'flex flex-col items-center gap-2 rounded-lg border p-2.5 text-sm transition-colors',
-                    v.cup_layout === layout ? 'border-foreground bg-muted font-medium' : 'hover:bg-muted/50',
-                  )}
-                >
-                  <LayoutPreview cups={v.cups_per_sample} layout={layout} />
-                  {CUP_LAYOUT_LABEL[layout]}
-                </button>
-              ))}
-            </div>
-            <p className="text-xs text-muted-foreground">Phones show the cups in this arrangement, numbered left to right, top to bottom. You can change it at any time.</p>
-          </div>
-
-          <div className="space-y-3 rounded-lg border p-3">
-            <label className="flex items-start justify-between gap-4">
-              <span>
-                <span className="block text-sm font-medium">Blind</span>
-                <span className="block text-xs text-muted-foreground">Guests see sample numbers only. Lot details and grading show once you reveal the results. Print blind cards with the QR and number only.</span>
-              </span>
-              <Switch checked={v.blind} onCheckedChange={(b) => set('blind', b)} />
-            </label>
-            <label className="flex items-start justify-between gap-4">
-              <span>
-                <span className="block text-sm font-medium">Show grading while cupping</span>
-                <span className="block text-xs text-muted-foreground">Guests see the green grading (moisture, screen, defects) on each lot. Ignored in blind mode until the reveal.</span>
-              </span>
-              <Switch checked={v.show_grading} onCheckedChange={(b) => set('show_grading', b)} />
-            </label>
-            <label className="flex items-start justify-between gap-4">
-              <span>
-                <span className="block text-sm font-medium">Share results with everyone</span>
-                <span className="block text-xs text-muted-foreground">Only when the whole table agrees. On: guests see every cupper by name, attribute by attribute, on their phone and in their PDF. Off: a personal calibration, where each guest sees their own scores against the table and the Wolthers reference.</span>
-              </span>
-              <Switch checked={v.share_results} onCheckedChange={(b) => set('share_results', b)} />
-            </label>
-            <div className="flex items-center justify-between gap-4">
-              <span>
-                <span className="block text-sm font-medium">Default language</span>
-                <span className="block text-xs text-muted-foreground">Phones open in this language; guests can switch at any time.</span>
-              </span>
-              <Select value={v.default_locale} onValueChange={(l) => set('default_locale', l as Locale)}>
-                <SelectTrigger className="w-[150px]"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {LOCALES.map((l) => <SelectItem key={l} value={l}>{LOCALE_NAMES[l]}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="cal-notes">Internal notes</Label>
-            <Textarea id="cal-notes" value={v.notes} onChange={(e) => set('notes', e.target.value)} rows={2} placeholder="Only Wolthers staff see these." maxLength={2000} />
-          </div>
-
-          {error && <p className="text-sm text-destructive">{error}</p>}
-          <DialogFooter>
+          <DialogFooter className="static m-0 rounded-none px-6 sm:m-0 sm:px-6">
+            {error && <p className="mr-auto text-sm text-destructive">{error}</p>}
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
             <Button type="submit" disabled={busy}>{busy ? 'Saving…' : mode === 'create' ? 'Create session' : 'Save'}</Button>
           </DialogFooter>

@@ -1,6 +1,7 @@
 'use client'
 
 import type { Grading } from '@/lib/calibration/grading'
+import type { AttributeWithScale } from '@/types/cupping-templates'
 import type { Results } from '@/lib/calibration/stats'
 import type { CalibrationSample, CalibrationSession, CompanyRole, Participant, SessionCompany } from '@/lib/calibration/types'
 
@@ -49,7 +50,8 @@ export interface FormChoice {
   source: 'builtin' | 'quality_template'
   source_id: string
   name: string
-  attributes: string[]
+  /** Each attribute with the form's own scale. */
+  attributes: AttributeWithScale[]
   defects: string[]
 }
 

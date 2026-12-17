@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { NODES } from '@/lib/cva/flavor-wheel-data'
 import {
+  applyMainScale,
   builtinForm,
   builtinForms,
+  cleanMainScale,
   computeTotal,
+  defaultFollowers,
   defectKind,
   formFromQualityTemplate,
   intensityChoices,
   parseForm,
   sanitizeScore,
+  scaleSummary,
   scaleValues,
   snapScore,
   totalRange,
@@ -126,6 +130,49 @@ describe('forms', () => {
     expect(defectKind(earthy, 3)).toBe('fault')
     expect(defectKind(stinker, 1)).toBe('fault')
     expect(intensityChoices(earthy)).toEqual([1, 2, 3, 4, 5])
+  })
+
+  it('cleans a session-wide scale', () => {
+    const num = cleanMainScale({ scale: { type: 'numeric', min: 1, max: 7, increment: 0.5 }, attributes: ['Flavor', 'Flavor', 3] })!
+    expect(num.scale).toEqual({ type: 'numeric', min: 1, max: 7, increment: 0.5, exact: true })
+    expect(num.attributes).toEqual(['Flavor'])
+    expect(cleanMainScale({ scale: { type: 'numeric', min: 7, max: 1, increment: 0.5 }, attributes: [] })).toBeNull()
+    expect(cleanMainScale({ scale: { type: 'numeric', min: 1, max: 7, increment: 0.3 }, attributes: [] })).toBeNull()
+    expect(cleanMainScale({ scale: { type: 'numeric', min: 1, max: 7.1, increment: 0.5 }, attributes: [] })).toBeNull()
+
+    const w = cleanMainScale({ scale: { type: 'wording', options: ['Poor', ' ', 'poor', 'Good', 'Excellent'] }, attributes: ['Body'] })!
+    expect(w.scale.type === 'wording' && w.scale.options.map((o) => [o.label, o.value])).toEqual([['Poor', 1], ['Good', 2], ['Excellent', 3]])
+    expect(cleanMainScale({ scale: { type: 'wording', options: ['Only'] }, attributes: [] })).toBeNull()
+    // A stored scale comes back as objects and keeps its order by value.
+    expect(cleanMainScale(w)).toEqual(w)
+    expect(scaleSummary(num.scale)).toBe('1–7 in 0.5')
+    expect(scaleSummary(w.scale)).toBe('Poor to Excellent (3 words)')
+  })
+
+  it('applies the main scale to the attributes that follow it', () => {
+    const traditional = builtinForm('brazil-traditional')!
+    const bebida = traditional.attributes.find((a) => a.scale.type === 'wording')!
+    const main = cleanMainScale({ scale: { type: 'numeric', min: 1, max: 7, increment: 0.5 }, attributes: [] })!
+    const followers = defaultFollowers(traditional, 'numeric')
+    expect(followers).not.toContain(bebida.attribute)
+    expect(defaultFollowers(traditional, 'wording')).toContain(bebida.attribute)
+
+    const applied = applyMainScale(traditional, { ...main, attributes: [...followers, 'Not on the form'] })
+    expect(applied.main_scale?.attributes).toEqual(followers)
+    expect(applied.attributes.find((a) => a.attribute === bebida.attribute)!.scale).toEqual(bebida.scale)
+    const first = applied.attributes.find((a) => a.attribute === followers[0])!
+    // Exact: halves only, not quarter points.
+    expect(scaleValues(first.scale)).toEqual([1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7])
+    expect(sanitizeScore(applied, 5, { attributes: { [first.attribute]: 3.25 } }).ok).toBe(false)
+    expect(sanitizeScore(applied, 5, { attributes: { [first.attribute]: 3.5 } }).ok).toBe(true)
+    // Stored and read back, the scale survives.
+    expect(parseForm(JSON.parse(JSON.stringify(applied)))!.main_scale).toEqual(applied.main_scale)
+    expect(applyMainScale(traditional, null).main_scale).toBeNull()
+
+    const words = cleanMainScale({ scale: { type: 'wording', options: ['Poor', 'Good', 'Excellent'] }, attributes: [bebida.attribute] })!
+    const w = applyMainScale(traditional, words)
+    // Words only, nothing in between.
+    expect(scaleValues(w.attributes.find((a) => a.attribute === bebida.attribute)!.scale)).toEqual([1, 2, 3])
   })
 })
 

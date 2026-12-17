@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -16,7 +17,8 @@ import { calculatePrimaryDefects, calculateSecondaryDefects } from '@/types/defe
 export type SampleText = Pick<CalibrationSample, 'name' | 'origin' | 'region' | 'exporter' | 'reference' | 'variety' | 'process' | 'crop_year' | 'screen' | 'quality' | 'notes'>
 
 const FIELDS: { key: keyof SampleText; label: string; placeholder?: string; wide?: boolean }[] = [
-  { key: 'name', label: 'Lot name', placeholder: 'Cerrado NY2 17/18 fine cup', wide: true },
+  { key: 'name', label: 'Lot name', placeholder: 'Cerrado NY2 17/18 fine cup' },
+  { key: 'quality', label: 'Quality', placeholder: 'NY2 fine cup' },
   { key: 'origin', label: 'Origin', placeholder: 'Brazil' },
   { key: 'region', label: 'Region', placeholder: 'Cerrado Mineiro' },
   { key: 'exporter', label: 'Exporter', placeholder: 'Exporter name' },
@@ -25,7 +27,6 @@ const FIELDS: { key: keyof SampleText; label: string; placeholder?: string; wide
   { key: 'process', label: 'Process', placeholder: 'Natural' },
   { key: 'crop_year', label: 'Crop', placeholder: '25/26' },
   { key: 'screen', label: 'Screen', placeholder: '17/18' },
-  { key: 'quality', label: 'Quality', placeholder: 'NY2 fine cup', wide: true },
 ]
 
 export const emptySampleText = (): SampleText => ({
@@ -121,11 +122,12 @@ const toNum = (s: string): number | null => (s.trim() === '' ? null : Number(s.r
  * equivalents are worked out from the chosen defect template as you type.
  */
 export function GradingDialog({
-  open, onOpenChange, sampleName, initial, onSubmit,
+  open, onOpenChange, sampleName, quality, initial, onSubmit,
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
   sampleName: string
+  quality?: string | null
   initial: Grading | null
   onSubmit: (g: Grading) => Promise<void>
 }) {
@@ -168,8 +170,11 @@ export function GradingDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Green grading · {sampleName}</DialogTitle>
-          <DialogDescription>Grade beforehand, or at the table with the guests watching. They see it when grading is shown, or at the reveal.</DialogDescription>
+          <DialogTitle className="flex flex-wrap items-center gap-x-2 gap-y-1 pr-6">
+            <span>Green grading · {sampleName}</span>
+            {quality && <Badge variant="outline" className="font-normal">{quality}</Badge>}
+          </DialogTitle>
+          <DialogDescription>Guests see it when grading is shown, or at the reveal.</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-5">

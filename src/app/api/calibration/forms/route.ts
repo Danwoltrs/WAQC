@@ -28,7 +28,7 @@ export const GET = handle('list forms', async () => {
     source: f!.source,
     source_id: f!.source_id,
     name: f!.name,
-    attributes: f!.attributes.map((a) => a.attribute),
+    attributes: f!.attributes.map((a) => ({ attribute: a.attribute, scale: a.scale })),
     defects: f!.defects.map((d) => d.name),
   }))
   return json({ forms })
