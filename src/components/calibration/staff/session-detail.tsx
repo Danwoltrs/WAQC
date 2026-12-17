@@ -172,7 +172,7 @@ export function SessionDetailView({ id }: { id: string }) {
     <div className="space-y-3 px-6 py-4">
       <div>
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
+          <div className="min-w-[320px] flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <Link href="/calibration" aria-label="Back to calibration" title="Calibration" className="-ml-1.5 grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
                 <ChevronLeft className="h-5 w-5" />
@@ -195,7 +195,7 @@ export function SessionDetailView({ id }: { id: string }) {
               ))}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
             <Button variant="outline" onClick={() => setCardsOpen(true)} disabled={!samples.length}>
               <Printer className="mr-2 h-4 w-4" />
               Print cards
