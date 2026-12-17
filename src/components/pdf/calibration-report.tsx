@@ -10,15 +10,15 @@ import { defectBars, isGraded, screenBars, type Grading } from '@/lib/calibratio
 import { NODES, VIEW, arcPathD } from '@/lib/cva/flavor-wheel-data'
 import type { CalibrationReport, ReportLot, ReportNote, ReportPerson } from '@/lib/calibration/report'
 import type { CalibrationSample, CupLayout } from '@/lib/calibration/types'
-import { CUP_CLEAN, CUP_CLEAN_EDGE, CUP_REJECTED, cupLabel, cupMapGeometry } from '@/lib/calibration/cup-map'
+import { CUP_CLEAN, CUP_CLEAN_EDGE, CUP_REJECTED, cupMapGeometry, cupParts } from '@/lib/calibration/cup-map'
 
 /**
  * The calibration report as a PDF: what the TV shows, slide for page, in the
  * reader's language. A cover with the table; per lot a page of aromas and
- * flavors, the cups as they stood with what each was rejected for, then every
- * note, and a page of attributes (the table's radar in a personal
- * calibration, every cupper against the reference when the table agreed to
- * share) with the green grading when Wolthers graded the lot; then the
+ * flavors, the cups as they stood with what each was rejected for and at what
+ * intensity, then every note, and a page of attributes (the table's radar in
+ * a personal calibration, every cupper against the reference when the table
+ * agreed to share) with the green grading when Wolthers graded the lot; then the
  * preferred lots with the ranking comments. A guest's copy of a personal
  * calibration names companies only and marks the reader's own notes.
  */
@@ -154,7 +154,7 @@ const CUP_UNIT = 1.9
 
 function CupMapView({ lot, layout, locale }: { lot: ReportLot; layout: CupLayout; locale: Locale }) {
   const g = cupMapGeometry(
-    lot.cups.map((c) => ({ cup: c.cup, flagged: c.flagged, label: cupLabel(c.defects, (d) => defectTerm(locale, d)) })),
+    lot.cups.map((c) => ({ cup: c.cup, flagged: c.flagged, parts: cupParts(c.defects, (d) => defectTerm(locale, d)) })),
     layout,
   )
   const k = Math.min(CUP_UNIT, CW / g.width)
@@ -179,7 +179,7 @@ function CupMapView({ lot, layout, locale }: { lot: ReportLot; layout: CupLayout
         {g.callouts.map((c) => <Circle key={`d${c.cup}`} cx={c.dot[0]} cy={c.dot[1]} r={0.75} fill={MUTED} />)}
       </Svg>
       {/* Svg text does not render: the counts and the labels are laid over the drawing. */}
-      {g.cups.filter((c) => c.flagged > 1).map((c) => (
+      {g.cups.filter((c) => c.flagged > 0).map((c) => (
         <Text
           key={`n${c.cup}`}
           style={{ position: 'absolute', left: (c.x - g.r) * k, top: c.y * k - count * 0.6, width: g.r * 2 * k, fontSize: count, lineHeight: 1.2, fontWeight: 700, color: '#ffffff', textAlign: 'center' }}
@@ -187,14 +187,31 @@ function CupMapView({ lot, layout, locale }: { lot: ReportLot; layout: CupLayout
           {c.flagged}
         </Text>
       ))}
-      {g.callouts.map((c) => (
-        <Text
-          key={`t${c.cup}`}
-          style={{ position: 'absolute', left: c.text[0] * k, top: c.text[1] * k - label * 0.6, width: Math.min(CW, W + 40) - c.text[0] * k, fontSize: label, lineHeight: 1.2, color: INK }}
-        >
-          {c.label}
-        </Text>
-      ))}
+      {g.callouts.flatMap((c) =>
+        c.lines.map((l, n) => (
+          <Text
+            key={`t${c.cup}:${n}`}
+            style={{ position: 'absolute', left: l.x * k, top: l.y * k - label * 0.6, width: Math.min(CW, W + 40) - l.x * k, fontSize: label, lineHeight: 1.2, color: INK }}
+          >
+            {l.part.name}
+            <Text style={{ fontWeight: 700, color: CUP_REJECTED }}>{` ${l.part.intensities.join(' ')}`}</Text>
+          </Text>
+        )),
+      )}
+    </View>
+  )
+}
+
+/** What the numbers on the cup map are: cuppers on the cup, intensity by the word. */
+function CupKey({ locale }: { locale: Locale }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 5 }}>
+      <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: CUP_REJECTED, alignItems: 'center', justifyContent: 'center', marginRight: 3 }}>
+        <Text style={{ fontSize: 6.5, fontWeight: 700, color: '#ffffff', lineHeight: 1 }}>2</Text>
+      </View>
+      <Text style={{ fontSize: 7.5, color: MUTED, marginRight: 12 }}>{t(locale, 'cuppers')}</Text>
+      <Text style={{ fontSize: 7.5, fontWeight: 700, color: CUP_REJECTED, marginRight: 3 }}>4</Text>
+      <Text style={{ fontSize: 7.5, color: MUTED }}>{t(locale, 'intensity')}</Text>
     </View>
   )
 }
@@ -393,6 +410,7 @@ function LotPage({ lot, layout, locale, showNames, showLots, logo, page, session
 
       <Section title={t(locale, 'defects_found')} locale={locale}>
         <CupMapView lot={lot} layout={layout} locale={locale} />
+        {lot.cups.some((c) => c.flagged > 0) && <CupKey locale={locale} />}
       </Section>
 
       <Section title={t(locale, 'notes')} locale={locale}>

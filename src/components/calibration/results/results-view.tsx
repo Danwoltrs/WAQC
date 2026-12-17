@@ -331,7 +331,7 @@ function CupHeat({ stats, form, layout, myScore }: { stats: SampleStats; form: C
   const mine = useMemo(() => new Set(myScore?.cup_defects.map((d) => d.cup) ?? []), [myScore])
   return (
     <div className="space-y-4">
-      <CupMap cups={stats.cups} layout={layout} unit="0.27em" mine={mine} className="mx-auto" />
+      <CupMap cups={stats.cups} layout={layout} unit="0.27em" mine={mine} className="flex flex-col items-center" />
       {stats.defects.length > 0 && (
         <ul className="space-y-1.5 text-[13px]">
           {stats.defects.map((d) => {

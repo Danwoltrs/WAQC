@@ -7,7 +7,9 @@ import type { CupLayout } from './types'
  * Pure geometry in units of a 10-unit cup, shared by the screens (SVG) and
  * the PDF. Callouts of the upper rows go above the cups, the rest below, so
  * a curve never runs through another row; each stack starts just right of
- * its rightmost rejected cup and the curves nest without crossing.
+ * its rightmost rejected cup and the curves nest without crossing. Every
+ * rejected cup carries how many cuppers rejected it; its label lists every
+ * word used on the cup, one per line, with each cupper's intensity.
  */
 
 /** A clean cup (with a darker outline to hold it on white) and a rejected one. */
@@ -15,23 +17,31 @@ export const CUP_CLEAN = '#86bf63'
 export const CUP_CLEAN_EDGE = '#4f8a3a'
 export const CUP_REJECTED = '#c0392b'
 
+/** One defect word named on a cup, with every cupper's intensity. */
+export interface CupMapPart {
+  name: string
+  intensities: number[]
+}
+
 export interface CupMapCup {
   cup: number
   /** Cuppers who rejected this cup. */
   flagged: number
-  /** The defects named, ready to print; empty for a clean cup. */
-  label: string
+  /** What it was rejected for; empty for a clean cup. */
+  parts: CupMapPart[]
 }
 
 export interface CupMapCallout {
   cup: number
+  parts: CupMapPart[]
+  /** The parts as plain text, for screen readers and sizing. */
   label: string
   above: boolean
   /** Cubic curve from the cup's edge to the dot. */
   path: string
   dot: [number, number]
-  /** Left end of the label, on its middle line. */
-  text: [number, number]
+  /** One line per word, top to bottom: its left end on its middle line. The dot sits on the line nearest the cup. */
+  lines: { part: CupMapPart; x: number; y: number }[]
 }
 
 export interface CupMapGeometry {
@@ -46,6 +56,8 @@ export interface CupMapGeometry {
 const D = 10
 const GAP = 3.5
 const LINE = 7
+/** Between the words of one cup. */
+const SUB = 5.6
 const FIRST = 7.5
 const FONT = 4.4
 const DOT_DX = 4
@@ -57,17 +69,19 @@ export function labelWidth(label: string, font = FONT): number {
   let w = 0
   for (const ch of label) {
     const c = ch.codePointAt(0) ?? 0
-    w += c >= 0x2e80 ? 1 : /[A-Z]/.test(ch) ? 0.66 : /[ilj.,'()|]/.test(ch) ? 0.3 : 0.56
+    w += c >= 0x2e80 ? 1 : /[A-Z]/.test(ch) ? 0.66 : /[0-9]/.test(ch) ? 0.62 : /[ilj.,'()|·]/.test(ch) ? 0.3 : 0.56
   }
   return w * font
 }
 
-/**
- * What a rejected cup was rejected for: the defect names, and with more than
- * one defect on the cup, how many cuppers named each.
- */
-export function cupLabel(defects: { defect: string; count: number }[], name: (defect: string) => string): string {
-  return defects.map((d) => (defects.length > 1 && d.count > 1 ? `${name(d.defect)} ×${d.count}` : name(d.defect))).join(', ')
+/** What a rejected cup was rejected for: every word named, with each cupper's intensity. */
+export function cupParts(defects: { defect: string; intensities: number[] }[], name: (defect: string) => string): CupMapPart[] {
+  return defects.map((d) => ({ name: name(d.defect), intensities: d.intensities }))
+}
+
+/** "Phenol (rio) 4 5 6 · Fermented 3": the words, then their intensities. */
+export function partsText(parts: CupMapPart[]): string {
+  return parts.map((p) => [p.name, ...p.intensities].join(' ')).join(' · ')
 }
 
 export function cupMapGeometry(cups: CupMapCup[], layout: CupLayout): CupMapGeometry {
@@ -87,7 +101,7 @@ export function cupMapGeometry(cups: CupMapCup[], layout: CupLayout): CupMapGeom
       x: (blockW - rowW) / 2 + j * (D + GAP) + r,
       y: k * (D + GAP) + r,
       flagged: byCup.get(cup)?.flagged ?? 0,
-      label: byCup.get(cup)?.label ?? '',
+      parts: byCup.get(cup)?.parts ?? [],
     }))
   })
 
@@ -97,33 +111,46 @@ export function cupMapGeometry(cups: CupMapCup[], layout: CupLayout): CupMapGeom
     placed
       .filter((c) => c.flagged > 0 && (c.row < upper) === above)
       .sort((a, b) => b.x - a.x || (above ? a.y - b.y : b.y - a.y))
-  const aboveCups = stack(true)
-  const belowCups = stack(false)
-  const top = aboveCups.length ? FIRST + (aboveCups.length - 1) * LINE + FONT * 0.65 : 0
-  const bottom = belowCups.length ? FIRST + (belowCups.length - 1) * LINE + FONT * 0.65 : 0
-  const ox = PAD
-  const oy = PAD + top
 
-  let right = blockW
-  const callouts: CupMapCallout[] = []
-  for (const [above, marked] of [[true, aboveCups], [false, belowCups]] as const) {
+  // Lay each stack out in block units first: the dot's line, then the word lines.
+  // A cup's words stack under one curve; the next cup's block follows a LINE on.
+  type Laid = { c: (typeof placed)[number]; above: boolean; dotY: number; ys: number[]; dotX: number }
+  const laid: Laid[] = []
+  for (const above of [true, false]) {
+    const marked = stack(above)
     if (!marked.length) continue
     const dotX = marked[0].x + DOT_DX
-    marked.forEach((c, k) => {
-      const sy = above ? c.y - r : c.y + r
-      const ly = above ? -FIRST - k * LINE : blockH + FIRST + k * LINE
-      const P = (x: number, y: number) => `${f(x + ox)} ${f(y + oy)}`
-      callouts.push({
-        cup: c.cup,
-        label: c.label,
-        above,
-        path: `M${P(c.x, sy)} C${P(c.x, sy + (ly - sy) * 0.8)} ${P(c.x + (dotX - c.x) * 0.3, ly)} ${P(dotX, ly)}`,
-        dot: [f(dotX + ox), f(ly + oy)],
-        text: [f(dotX + TEXT_DX + ox), f(ly + oy)],
-      })
-      right = Math.max(right, dotX + TEXT_DX + labelWidth(c.label))
-    })
+    let cursor = above ? -FIRST : blockH + FIRST
+    for (const c of marked) {
+      const n = Math.max(1, c.parts.length)
+      // above, the line nearest the cups is the last one; below, the first
+      const ys = Array.from({ length: n }, (_, j) => (above ? cursor - (n - 1 - j) * SUB : cursor + j * SUB))
+      laid.push({ c, above, dotY: cursor, ys, dotX })
+      cursor = above ? cursor - (n - 1) * SUB - LINE : cursor + (n - 1) * SUB + LINE
+    }
   }
+  const ys = laid.flatMap((l) => l.ys)
+  const top = ys.length && Math.min(...ys) < 0 ? -Math.min(...ys) + FONT * 0.65 : 0
+  const bottom = ys.length && Math.max(...ys) > blockH ? Math.max(...ys) - blockH + FONT * 0.65 : 0
+  const ox = PAD
+  const oy = PAD + top
+  const P = (x: number, y: number) => `${f(x + ox)} ${f(y + oy)}`
+
+  let right = blockW
+  const callouts: CupMapCallout[] = laid.map(({ c, above, dotY, ys: lineYs, dotX }) => {
+    const sy = above ? c.y - r : c.y + r
+    const textX = dotX + TEXT_DX
+    for (const p of c.parts) right = Math.max(right, textX + labelWidth(partsText([p])))
+    return {
+      cup: c.cup,
+      parts: c.parts,
+      label: partsText(c.parts),
+      above,
+      path: `M${P(c.x, sy)} C${P(c.x, sy + (dotY - sy) * 0.8)} ${P(c.x + (dotX - c.x) * 0.3, dotY)} ${P(dotX, dotY)}`,
+      dot: [f(dotX + ox), f(dotY + oy)],
+      lines: c.parts.map((part, j) => ({ part, x: f(textX + ox), y: f(lineYs[j] + oy) })),
+    }
+  })
 
   return {
     width: f(right + PAD * 2),

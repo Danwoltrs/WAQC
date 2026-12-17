@@ -10,9 +10,9 @@ import type { CalibrationSample, CalibrationSession, Participant, ScoreRow, Sess
  * cuppers named each), every cupper's own notes, the attributes (the table's
  * radar in a personal calibration, every cupper against the reference when
  * the table agreed to share) and the green grading when Wolthers graded the
- * lot, and the cups as they stood with the defects each was rejected for;
- * then the preferred lots with the comments left on the ranking. No defect
- * intensities.
+ * lot, and the cups as they stood with the defects each was rejected for and
+ * at what intensity; then the preferred lots with the comments left on the
+ * ranking.
  */
 
 export interface ReportNote {
@@ -44,10 +44,10 @@ export interface ReportLot {
   descriptors: (AgreementRow & { by: string[] })[]
   /** The form's scored attributes, every cupper's value (ids only). */
   attributes: AttributeRow[]
-  /** Defect names with how many cuppers marked each; no intensities. */
+  /** Defect names with how many cuppers marked each. */
   defects: { defect: string; cuppers: number }[]
-  /** Every cup in table order: how many cuppers rejected it, and for what (no intensities). */
-  cups: { cup: number; flagged: number; defects: { defect: string; count: number }[] }[]
+  /** Every cup in table order: how many cuppers rejected it, for what, and each cupper's intensity. */
+  cups: { cup: number; flagged: number; defects: { defect: string; count: number; intensities: number[] }[] }[]
   notes: ReportNote[]
 }
 
@@ -107,7 +107,7 @@ export function buildReport(input: {
       attributes: attributeRows(session.form, st?.attributes ?? [], hostIds, null),
       defects: (st?.defects ?? []).map((d) => ({ defect: d.defect, cuppers: d.participants })),
       cups: st?.cups.length
-        ? st.cups.map((c) => ({ cup: c.cup, flagged: c.flagged, defects: c.defects.map((d) => ({ defect: d.defect, count: d.count })) }))
+        ? st.cups.map((c) => ({ cup: c.cup, flagged: c.flagged, defects: c.defects.map((d) => ({ defect: d.defect, count: d.count, intensities: d.intensities })) }))
         : Array.from({ length: session.cups_per_sample }, (_, k) => ({ cup: k + 1, flagged: 0, defects: [] })),
       notes,
     }

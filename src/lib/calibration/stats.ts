@@ -18,7 +18,8 @@ export interface CupTally {
   cup: number
   /** Participants who marked a defect on this cup. */
   flagged: number
-  defects: { defect: string; count: number; mean_intensity: number; taint: number; fault: number }[]
+  /** Per defect named on the cup: every cupper's intensity, lowest first. */
+  defects: { defect: string; count: number; intensities: number[]; mean_intensity: number; taint: number; fault: number }[]
 }
 
 export interface SampleStats {
@@ -190,6 +191,7 @@ export function buildResults(input: ResultsInput): Results {
             .map(([defect, intensities]) => ({
               defect,
               count: intensities.length,
+              intensities: [...intensities].sort((a, b) => a - b),
               mean_intensity: mean(intensities) ?? 0,
               taint: intensities.filter((x) => defectKind(defectDef.get(defect), x) === 'taint').length,
               fault: intensities.filter((x) => defectKind(defectDef.get(defect), x) === 'fault').length,

@@ -302,7 +302,7 @@ function Fit({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const o = outer.current
     const n = inner.current
-    if (o && n && n.scrollHeight > o.clientHeight + 1 && scale > 0.7) setScale((s) => Math.max(0.7, Math.round((s - 0.05) * 100) / 100))
+    if (o && n && n.offsetTop - o.offsetTop + n.scrollHeight > o.clientHeight + 1 && scale > 0.7) setScale((s) => Math.max(0.7, Math.round((s - 0.05) * 100) / 100))
   }, [scale, children])
   useEffect(() => {
     const o = outer.current

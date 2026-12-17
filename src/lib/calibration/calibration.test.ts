@@ -170,7 +170,7 @@ describe('stats', () => {
     expect(res.samples.map((s) => s.sample_id)).toEqual(['s1', 's2'])
     const s1 = res.samples[0]
     expect(s1).toMatchObject({ n: 3, mean: 20, median: 20, min: 18, max: 22, host_mean: 20, scored_by: 3 })
-    expect(s1.cups[1]).toEqual({ cup: 2, flagged: 2, defects: [{ defect: 'Earthy', count: 2, mean_intensity: 3, taint: 1, fault: 1 }] })
+    expect(s1.cups[1]).toEqual({ cup: 2, flagged: 2, defects: [{ defect: 'Earthy', count: 2, intensities: [2, 4], mean_intensity: 3, taint: 1, fault: 1 }] })
     // two cuppers on the same cup: one cup, two cuppers
     expect(s1.defects).toEqual([{ defect: 'Earthy', cups: 1, participants: 2, mean_intensity: 3 }])
     expect(s1.descriptors[0]).toEqual({ key: 'Sweet>Brown Sugar>Honey', path: ['Sweet', 'Brown Sugar', 'Honey'], count: 2, by: ['g1', 'g2'] })
@@ -275,7 +275,7 @@ describe('cupRows', () => {
 
 describe('cup map', () => {
   const cups = (n: number, marks: Record<number, [number, string]> = {}) =>
-    Array.from({ length: n }, (_, k) => ({ cup: k + 1, flagged: marks[k + 1]?.[0] ?? 0, label: marks[k + 1]?.[1] ?? '' }))
+    Array.from({ length: n }, (_, k) => ({ cup: k + 1, flagged: marks[k + 1]?.[0] ?? 0, parts: marks[k + 1] ? [{ name: marks[k + 1][1], intensities: [3] }] : [] }))
 
   it('draws clean cups with no callouts', async () => {
     const { cupMapGeometry } = await import('./cup-map')
@@ -299,10 +299,11 @@ describe('cup map', () => {
     expect(first.dot[0]).toBeGreaterThan(g.cups[4].x)
     for (const c of g.callouts) {
       expect(c.path.startsWith('M')).toBe(true)
-      expect(c.text[0]).toBeGreaterThan(c.dot[0])
-      expect(c.text[1]).toBeLessThan(g.height)
+      expect(c.lines[0].x).toBeGreaterThan(c.dot[0])
+      expect(c.lines[0].y).toBe(c.dot[1])
+      expect(c.lines[0].y).toBeLessThan(g.height)
     }
-    expect(g.width).toBeGreaterThan(g.callouts[0].text[0])
+    expect(g.width).toBeGreaterThan(g.callouts[0].lines[0].x)
   })
 
   it('sends the top row of two rows above and the bottom row below', async () => {
@@ -313,15 +314,30 @@ describe('cup map', () => {
     expect(byCup.get(6)!.above).toBe(false)
     const topCup = g.cups.find((c) => c.cup === 1)!
     expect(byCup.get(1)!.dot[1]).toBeLessThan(topCup.y)
-    expect(Math.min(...g.callouts.map((c) => c.text[1]))).toBeGreaterThan(0)
+    expect(Math.min(...g.callouts.flatMap((c) => c.lines.map((l) => l.y)))).toBeGreaterThan(0)
   })
 
-  it('draws an upright line sideways and names several defects with their counts', async () => {
-    const { cupLabel, cupMapGeometry } = await import('./cup-map')
+  it('draws an upright line sideways and names every word with each intensity', async () => {
+    const { cupParts, cupMapGeometry, partsText } = await import('./cup-map')
     expect(new Set(cupMapGeometry(cups(4), 'column').cups.map((c) => c.y)).size).toBe(1)
     const name = (d: string) => d.toUpperCase()
-    expect(cupLabel([{ defect: 'rio', count: 2 }], name)).toBe('RIO')
-    expect(cupLabel([{ defect: 'rio', count: 2 }, { defect: 'harsh', count: 1 }], name)).toBe('RIO ×2, HARSH')
+    const parts = cupParts([{ defect: 'rio', intensities: [4, 5, 6] }, { defect: 'fermented', intensities: [3] }], name)
+    expect(parts).toEqual([{ name: 'RIO', intensities: [4, 5, 6] }, { name: 'FERMENTED', intensities: [3] }])
+    expect(partsText(parts)).toBe('RIO 4 5 6 · FERMENTED 3')
+    // one word per line under the same curve; the next cup's block starts below the last word
+    const g = cupMapGeometry([{ cup: 1, flagged: 4, parts }, { cup: 2, flagged: 1, parts: [{ name: 'HARSH', intensities: [2] }] }, { cup: 3, flagged: 0, parts: [] }], 'row')
+    const [harsh, rio] = g.callouts
+    expect(rio.label).toBe('RIO 4 5 6 · FERMENTED 3')
+    expect(rio.lines.map((l) => l.part.name)).toEqual(['RIO', 'FERMENTED'])
+    expect(rio.lines[1].y).toBeGreaterThan(rio.lines[0].y)
+    expect(rio.lines[0].y).toBeGreaterThan(harsh.lines[0].y)
+    expect(g.height).toBeGreaterThan(rio.lines[1].y)
+
+    // above the cups, the word nearest the cups carries the dot and the first word is on top
+    const up = cupMapGeometry([{ cup: 1, flagged: 2, parts }, { cup: 2, flagged: 0, parts: [] }, { cup: 3, flagged: 0, parts: [] }], 'two_rows').callouts[0]
+    expect(up.above).toBe(true)
+    expect(up.lines[0].y).toBeLessThan(up.lines[1].y)
+    expect(up.lines[1].y).toBe(up.dot[1])
   })
 })
 
