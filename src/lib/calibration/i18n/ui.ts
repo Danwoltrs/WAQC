@@ -69,7 +69,6 @@ const en = {
   save_failed: 'Not saved yet, retrying',
   read_only: 'Read only',
 
-  sample_info: 'Sample information',
   origin: 'Origin',
   region: 'Region',
   exporter: 'Exporter',
@@ -244,7 +243,6 @@ const pt: Dict = {
   save_failed: 'Ainda não salvo, tentando de novo',
   read_only: 'Somente leitura',
 
-  sample_info: 'Informações da amostra',
   origin: 'Origem',
   region: 'Região',
   exporter: 'Exportador',
@@ -416,7 +414,6 @@ const zh: Dict = {
   save_failed: '尚未保存，正在重试',
   read_only: '只读',
 
-  sample_info: '样品信息',
   origin: '产地',
   region: '产区',
   exporter: '出口商',
@@ -588,7 +585,6 @@ const ja: Dict = {
   save_failed: 'まだ保存されていません。再試行中',
   read_only: '閲覧のみ',
 
-  sample_info: 'サンプル情報',
   origin: '生産国',
   region: '地域',
   exporter: '輸出業者',

@@ -53,8 +53,9 @@ export function SampleInfo({ sample }: { sample: GuestSample }) {
   ]
   const shown = rows.filter(([, v]) => v)
   if (!shown.length && !sample.notes) return null
+  // The lot's description, straight under its name at the top of the page
   return (
-    <Section title={i.t('sample_info')}>
+    <section className="pb-2">
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-[13px]">
         {shown.map(([k, v]) => (
           <div key={k} className="min-w-0">
@@ -64,7 +65,7 @@ export function SampleInfo({ sample }: { sample: GuestSample }) {
         ))}
       </dl>
       {sample.notes && <p className="mt-3 text-[13px] text-muted-foreground">{sample.notes}</p>}
-    </Section>
+    </section>
   )
 }
 

@@ -18,9 +18,10 @@ export interface SampleTab {
 /**
  * The lots as a row of tabs under a hairline, the active one underlined, as
  * on the lab's own cupping screens. Scrolls sideways when the lots outgrow
- * the phone; `idPrefix` gives each tab an id to scroll it into view.
+ * the phone; `idPrefix` gives each tab an id to scroll it into view. With
+ * `fill` the tabs share the width evenly, down to a thumb's width each.
  */
-export function SampleTabs({ tabs, active, onSelect, label, idPrefix, className, innerClassName }: {
+export function SampleTabs({ tabs, active, onSelect, label, idPrefix, className, innerClassName, fill }: {
   tabs: SampleTab[]
   active: string
   onSelect: (id: string) => void
@@ -28,6 +29,7 @@ export function SampleTabs({ tabs, active, onSelect, label, idPrefix, className,
   idPrefix?: string
   className?: string
   innerClassName?: string
+  fill?: boolean
 }) {
   return (
     <nav aria-label={label} className={cn('sample-tabs-scroll overflow-x-auto border-b-[0.5px] border-border', className)}>
@@ -44,6 +46,7 @@ export function SampleTabs({ tabs, active, onSelect, label, idPrefix, className,
               onClick={() => onSelect(tab.id)}
               className={cn(
                 'relative flex h-11 max-w-[200px] shrink-0 items-center gap-1.5 px-3 text-[13px] transition-colors',
+                fill && 'min-w-[44px] max-w-none flex-1 justify-center',
                 on ? 'text-[#333333] dark:text-foreground' : 'text-muted-foreground hover:text-foreground',
               )}
             >

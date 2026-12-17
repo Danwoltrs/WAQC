@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { BarChart3, Check, ChevronLeft, ChevronRight, ListOrdered, Coffee, UserRound } from 'lucide-react'
+import { BarChart3, Check, ListOrdered, Coffee, UserRound } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { computeTotal, isComplete } from '@/lib/calibration/forms'
 import { LOCALE_TAGS, type Locale } from '@/lib/calibration/i18n'
@@ -363,9 +363,6 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
       </div>
     )
   } else if (active && form) {
-    const idx = samples.indexOf(active)
-    const prev = samples[idx - 1]
-    const next = samples[idx + 1]
     const st = saveState[active.id]
     docked = true
     body = (
@@ -373,8 +370,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
         <div className="flex items-end justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[12px] font-medium uppercase tracking-wide text-muted-foreground">
-              {i.t('sample_n', { n: active.position })}
-              {active.hidden && ` · ${i.t('blind_sample')}`}
+              {active.hidden ? i.t('blind_sample') : i.t('sample_n', { n: active.position })}
             </p>
             <h2 className="truncate text-[22px] font-semibold leading-tight">{sampleTitle(active, i.t)}</h2>
           </div>
@@ -392,25 +388,6 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
           onChange={(v) => changeScore(active.id, v)}
           readOnly={readOnly}
         />
-        <div className="flex gap-2 pt-1">
-          {prev ? (
-            <button type="button" onClick={() => { setActiveId(prev.id); window.scrollTo({ top: 0 }) }} className="flex h-12 min-w-0 flex-1 items-center gap-1.5 rounded-full border-[0.5px] border-border bg-card px-4 text-[14px] font-medium">
-              <ChevronLeft className="h-4 w-4 shrink-0" />
-              <span className="truncate">{sampleTitle(prev, i.t)}</span>
-            </button>
-          ) : <span className="flex-1" />}
-          {next ? (
-            <button type="button" onClick={() => { setActiveId(next.id); window.scrollTo({ top: 0 }) }} className="flex h-12 min-w-0 flex-1 items-center justify-end gap-1.5 rounded-full bg-foreground px-4 text-[14px] font-medium text-background">
-              <span className="truncate">{sampleTitle(next, i.t)}</span>
-              <ChevronRight className="h-4 w-4 shrink-0" />
-            </button>
-          ) : (
-            <button type="button" onClick={() => { setTab('ranking'); window.scrollTo({ top: 0 }) }} className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-full bg-foreground px-4 text-[14px] font-medium text-background">
-              <ListOrdered className="h-4 w-4" />
-              {i.t('ranking_title')}
-            </button>
-          )}
-        </div>
       </div>
     )
   } else {
@@ -454,13 +431,13 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
               label={i.t('tab_samples')}
               idPrefix="cal-tab-"
               active={activeId}
-              onSelect={setActiveId}
+              onSelect={(id) => { setActiveId(id); window.scrollTo({ top: 0 }) }}
+              fill
               className="border-b-0"
               innerClassName="mx-auto max-w-[760px] px-1"
               tabs={samples.map((s) => ({
                 id: s.id,
                 number: s.position,
-                name: s.hidden ? null : s.name,
                 done: !!drafts[s.id] && isComplete(form, drafts[s.id].attributes),
                 doneLabel: i.t('saved'),
               }))}
