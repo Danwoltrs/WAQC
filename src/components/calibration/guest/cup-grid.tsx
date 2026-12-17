@@ -33,6 +33,7 @@ const tint = (kind: DefectKind) => (kind === 'fault' ? FAULT : TAINT)
 
 /** A line of the cup panel: a form defect, or one the cupper added with its kind. */
 type DefectRow = { name: string; label: string; def?: CalibrationDefect; kind?: DefectKind }
+type Cell = { type: 'defect'; row: DefectRow } | { type: 'add'; span: number }
 
 /** How long the chosen intensity stays in view before the panel slides away. */
 const CLOSE_AFTER_MS = 350
@@ -71,7 +72,7 @@ const ASSUMED_WIDTH = 358
 export function CupGrid({ cups, layout, defects, value, onChange, disabled, added = [] }: CupGridProps) {
   const i = useI18n()
   const [open, setOpen] = useState<number | null>(null)
-  // The defect row showing its intensities; the "add a defect" row and what is typed in it
+  // The defect showing its intensities; the "add a defect" cell and what is typed in it
   const [expanded, setExpanded] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [draft, setDraft] = useState<AddedDefect>({ name: '', kind: 'taint' })
@@ -124,6 +125,17 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled, adde
     ...defects.map((d) => ({ name: d.name, label: i.defect(d.name), def: d })),
     ...[...own].map(([name, kind]) => ({ name, label: name, kind })),
   ]
+
+  // Three to a line; "add a defect" fills what is left of the last one
+  const cells: Cell[] = [...defectRows.map((row) => ({ type: 'defect' as const, row })), { type: 'add', span: 3 - (defectRows.length % 3) }]
+  const gridRows: Cell[][] = []
+  let used = 3
+  for (const c of cells) {
+    const span = c.type === 'add' ? c.span : 1
+    if (used + span > 3) { gridRows.push([]); used = 0 }
+    gridRows[gridRows.length - 1].push(c)
+    used += span
+  }
 
   /** Save the cup, then let the panel slide away so the cup shows its colour. */
   const mark = (cup: number, next: CupDefect) => {
@@ -221,96 +233,112 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled, adde
           <BottomSheetDescription className="sr-only">{i.t('cups_hint')}</BottomSheetDescription>
           {shown !== null && (
             <div className="space-y-3">
-              <ul className="divide-y-[0.5px] divide-border overflow-hidden rounded-[12px] border-[0.5px] border-border">
-                {defectRows.map((r) => {
-                  const isOpen = expanded === r.name && !adding
-                  const marked = current?.defect === r.name ? current : null
-                  const markedKind = marked ? markKind(r.def, marked) : null
+              <div className="overflow-hidden rounded-[12px] border-[0.5px] border-border">
+                {gridRows.map((cellsInRow, ri) => {
+                  const openRow = cellsInRow.find((c): c is Extract<Cell, { type: 'defect' }> => c.type === 'defect' && expanded === c.row.name && !adding)?.row
+                  const addHere = adding && cellsInRow.some((c) => c.type === 'add')
                   return (
-                    <li key={r.name}>
-                      <button
-                        type="button"
-                        aria-expanded={isOpen}
-                        onClick={() => { cancelClose(); setAdding(false); setExpanded(isOpen ? null : r.name) }}
-                        className={cn('flex min-h-[44px] w-full items-center gap-2 px-3 text-left', isOpen && 'bg-muted/60')}
-                      >
-                        <span className="min-w-0 flex-1 truncate text-[14px]">{r.label}</span>
-                        {marked && markedKind ? (
-                          <span className="shrink-0 rounded-full px-2 py-0.5 text-[12px] font-semibold tabular-nums text-white" style={{ background: tint(markedKind) }}>
-                            {marked.intensity} · {kindName(markedKind)}
-                          </span>
-                        ) : r.kind ? (
-                          <span className="shrink-0 text-[11px] text-muted-foreground">{kindName(r.kind)}</span>
-                        ) : null}
-                      </button>
-                      {isOpen && (
-                        <div className="px-3 pb-3 pt-1">
+                    <div key={ri} className={cn(ri > 0 && 'border-t-[0.5px] border-border')}>
+                      <div className="grid grid-cols-3 divide-x-[0.5px] divide-border">
+                        {cellsInRow.map((c) => {
+                          if (c.type === 'add') {
+                            return (
+                              <button
+                                key="+add"
+                                type="button"
+                                aria-expanded={adding}
+                                onClick={() => { cancelClose(); setExpanded(null); setAdding((a) => !a) }}
+                                className={cn('flex min-h-[48px] items-center gap-1.5 px-2.5 text-left text-[13px] font-medium leading-tight', adding && 'bg-muted/70')}
+                                style={{ gridColumn: `span ${c.span} / span ${c.span}` }}
+                              >
+                                <Plus className="h-4 w-4 shrink-0" aria-hidden />
+                                <span className="min-w-0">{i.t('add_defect')}</span>
+                              </button>
+                            )
+                          }
+                          const r = c.row
+                          const isOpen = openRow?.name === r.name
+                          const marked = current?.defect === r.name ? current : null
+                          const markedKind = marked ? markKind(r.def, marked) : null
+                          return (
+                            <button
+                              key={r.name}
+                              type="button"
+                              aria-expanded={isOpen}
+                              aria-label={marked && markedKind ? `${r.label}: ${marked.intensity}, ${kindName(markedKind)}` : r.kind ? `${r.label}, ${kindName(r.kind)}` : r.label}
+                              onClick={() => { cancelClose(); setAdding(false); setExpanded(isOpen ? null : r.name) }}
+                              className={cn('flex min-h-[48px] items-center gap-1.5 px-2.5 text-left', isOpen && 'bg-muted/70')}
+                              style={markedKind && !isOpen ? { background: `${tint(markedKind)}14` } : undefined}
+                            >
+                              {r.kind && !marked && <span className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: tint(r.kind) }} aria-hidden />}
+                              <span className="line-clamp-2 min-w-0 flex-1 break-words text-[13px] leading-tight">{r.label}</span>
+                              {marked && markedKind && (
+                                <span className="grid h-6 min-w-6 shrink-0 place-items-center rounded-full px-1.5 text-[12px] font-semibold tabular-nums text-white" style={{ background: tint(markedKind) }} aria-hidden>
+                                  {marked.intensity}
+                                </span>
+                              )}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      {openRow && (
+                        <div className="border-t-[0.5px] border-border bg-muted/70 px-3 pb-3 pt-2">
+                          <p className="mb-1.5 text-[12px] text-muted-foreground">{openRow.label}</p>
                           <IntensityStrip
-                            label={`${r.label}: ${i.t('intensity')}`}
-                            max={r.def ? intensityChoices(r.def).length : addedMax}
-                            kindOf={(n) => (r.def ? defectKind(r.def, n) : r.kind ?? 'fault')}
-                            value={marked?.intensity ?? null}
-                            onPick={(n) => choose(shown, r, n)}
+                            label={`${openRow.label}: ${i.t('intensity')}`}
+                            max={openRow.def ? intensityChoices(openRow.def).length : addedMax}
+                            kindOf={(n) => (openRow.def ? defectKind(openRow.def, n) : openRow.kind ?? 'fault')}
+                            value={current?.defect === openRow.name ? current.intensity : null}
+                            onPick={(n) => choose(shown, openRow, n)}
                           />
                         </div>
                       )}
-                    </li>
+                      {addHere && (
+                        <div className="space-y-2.5 border-t-[0.5px] border-border bg-muted/70 p-3">
+                          <input
+                            autoFocus
+                            value={draft.name}
+                            onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+                            maxLength={DEFECT_NAME_MAX}
+                            placeholder={i.t('defect_name')}
+                            aria-label={i.t('defect_name')}
+                            className="h-10 w-full rounded-[10px] border-[0.5px] border-border bg-background px-3 text-[16px] outline-none focus:ring-2 focus:ring-[var(--cal-you)]/40"
+                          />
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div role="radiogroup" aria-label={`${i.t('taint')} / ${i.t('fault')}`} className="flex rounded-full border-[0.5px] border-border bg-background p-0.5">
+                              {(['taint', 'fault'] as const).map((k) => {
+                                const on = draft.kind === k
+                                return (
+                                  <button
+                                    key={k}
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={on}
+                                    onClick={() => setDraft((d) => ({ ...d, kind: k }))}
+                                    className={cn('h-8 rounded-full px-3 text-[13px] font-medium', on ? 'text-white' : 'text-muted-foreground')}
+                                    style={on ? { background: tint(k) } : undefined}
+                                  >
+                                    {kindName(k)}
+                                  </button>
+                                )
+                              })}
+                            </div>
+                            <span className="text-[12px] text-muted-foreground">{i.t('pick_intensity')}</span>
+                          </div>
+                          <IntensityStrip
+                            label={`${draftName ?? i.t('add_defect')}: ${i.t('intensity')}`}
+                            max={addedMax}
+                            kindOf={() => draft.kind}
+                            value={null}
+                            disabled={!draftName}
+                            onPick={(n) => addAndChoose(shown, n)}
+                          />
+                        </div>
+                      )}
+                    </div>
                   )
                 })}
-                <li>
-                  {!adding ? (
-                    <button
-                      type="button"
-                      onClick={() => { cancelClose(); setExpanded(null); setAdding(true) }}
-                      className="flex min-h-[44px] w-full items-center gap-2 px-3 text-left text-[14px] font-medium"
-                    >
-                      <Plus className="h-4 w-4" aria-hidden />
-                      {i.t('add_defect')}
-                    </button>
-                  ) : (
-                    <div className="space-y-2.5 bg-muted/60 p-3">
-                      <input
-                        autoFocus
-                        value={draft.name}
-                        onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
-                        maxLength={DEFECT_NAME_MAX}
-                        placeholder={i.t('defect_name')}
-                        aria-label={i.t('defect_name')}
-                        className="h-10 w-full rounded-[10px] border-[0.5px] border-border bg-background px-3 text-[16px] outline-none focus:ring-2 focus:ring-[var(--cal-you)]/40"
-                      />
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div role="radiogroup" aria-label={`${i.t('taint')} / ${i.t('fault')}`} className="flex rounded-full border-[0.5px] border-border bg-background p-0.5">
-                          {(['taint', 'fault'] as const).map((k) => {
-                            const on = draft.kind === k
-                            return (
-                              <button
-                                key={k}
-                                type="button"
-                                role="radio"
-                                aria-checked={on}
-                                onClick={() => setDraft((d) => ({ ...d, kind: k }))}
-                                className={cn('h-8 rounded-full px-3 text-[13px] font-medium', on ? 'text-white' : 'text-muted-foreground')}
-                                style={on ? { background: tint(k) } : undefined}
-                              >
-                                {kindName(k)}
-                              </button>
-                            )
-                          })}
-                        </div>
-                        <span className="text-[12px] text-muted-foreground">{i.t('pick_intensity')}</span>
-                      </div>
-                      <IntensityStrip
-                        label={`${draftName ?? i.t('add_defect')}: ${i.t('intensity')}`}
-                        max={addedMax}
-                        kindOf={() => draft.kind}
-                        value={null}
-                        disabled={!draftName}
-                        onPick={(n) => addAndChoose(shown, n)}
-                      />
-                    </div>
-                  )}
-                </li>
-              </ul>
+              </div>
               <div className="flex gap-2">
                 <button type="button" onClick={() => { set(shown, null); close() }} disabled={!current} className="h-10 flex-1 rounded-full border-[0.5px] border-border text-[14px] disabled:opacity-40">
                   {i.t('clear_cup')}
