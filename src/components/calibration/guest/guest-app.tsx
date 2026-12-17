@@ -16,7 +16,7 @@ import { AccountPanel } from './account-panel'
 import { ApiError, api, clearToken, getToken, initialLocale, savedLocale, saveLocale, setToken } from './client'
 import { RankingPanel, sampleTitle } from './ranking-panel'
 import { SamplePanel, type GuestSample } from './sample-panel'
-import { Brand, LanguageSelect, Notice } from './shell'
+import { Brand, LanguageSelect, Notice, useWide } from './shell'
 
 export interface GuestSessionView {
   code: string
@@ -82,6 +82,7 @@ const revealed = (s: SessionStatus) => s === 'revealed' || s === 'closed'
 
 export function GuestApp({ code, initialPosition }: { code: string; initialPosition: number | null }) {
   const [locale, setLocale] = useState<Locale>('en')
+  const wide = useWide()
   const localeChosen = useRef(false)
   const i = useMemo(() => makeI18n(locale), [locale])
 
@@ -411,6 +412,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
           value={drafts[active.id] ?? emptyScore(form)}
           onChange={(v) => changeScore(active.id, v)}
           readOnly={readOnly}
+          wide={wide}
         />
       </div>
     )
@@ -419,12 +421,14 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
   }
 
   const inSession = !!data && !!me && status !== 'draft'
+  // The score page takes the desktop's width; ranking and results read best narrower
+  const wideMain = wide && docked
 
   return (
     <CalibrationI18nProvider locale={locale}>
       <div
         className="min-h-dvh bg-background text-foreground"
-        style={{ '--cal-dock': inSession ? 'calc(60px + env(safe-area-inset-bottom))' : '0px' } as React.CSSProperties}
+        style={{ '--cal-dock': inSession && !wide ? 'calc(60px + env(safe-area-inset-bottom))' : '0px' } as React.CSSProperties}
       >
         <div aria-live="polite" className="pointer-events-none fixed inset-x-0 top-[max(10px,env(safe-area-inset-top))] z-40 flex justify-center px-4">
           {joined && (
@@ -436,7 +440,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
         </div>
 
         <header className="sticky top-0 z-20 border-b-[0.5px] border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-          <div className="mx-auto flex max-w-[760px] items-center gap-2 px-4 pt-[max(10px,env(safe-area-inset-top))] pb-2">
+          <div className={cn('mx-auto flex items-center gap-2 px-4 pt-[max(10px,env(safe-area-inset-top))] pb-2', wide ? 'max-w-[1000px] gap-4 px-6' : 'max-w-[760px]')}>
             <Brand />
             <div className="min-w-0 flex-1">
               {data && !joining && (
@@ -451,6 +455,13 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
                 </p>
               )}
             </div>
+            {wide && inSession && (
+              <nav aria-label={i.t('tab_samples')} className="flex shrink-0 items-center gap-1 rounded-full bg-muted p-1">
+                <TopTab on={tab === 'samples'} onClick={() => setTab('samples')} icon={<Coffee className="h-4 w-4" />} label={i.t('tab_samples')} />
+                <TopTab on={tab === 'ranking'} onClick={() => setTab('ranking')} icon={<ListOrdered className="h-4 w-4" />} label={i.t('tab_ranking')} />
+                {showResults && <TopTab on={tab === 'results'} onClick={() => setTab('results')} icon={<BarChart3 className="h-4 w-4" />} label={i.t('tab_results')} dot={!seenRevealed} />}
+              </nav>
+            )}
             <LanguageSelect value={locale} onChange={changeLocale} />
             {inSession && (
               <button type="button" onClick={() => setAccountOpen(true)} aria-label={i.t('account_title')} className="relative grid h-9 w-9 shrink-0 place-items-center rounded-full border-[0.5px] border-border bg-card">
@@ -465,9 +476,9 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
               idPrefix="cal-tab-"
               active={activeId}
               onSelect={(id) => { setActiveId(id); window.scrollTo({ top: 0 }) }}
-              fill
+              fill={!wide}
               className="border-b-0"
-              innerClassName="mx-auto max-w-[760px] px-1"
+              innerClassName={wide ? 'mx-auto max-w-[1000px] px-4' : 'mx-auto max-w-[760px] px-1'}
               tabs={samples.map((s) => ({
                 id: s.id,
                 number: s.position,
@@ -479,14 +490,22 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
         </header>
 
         {status === 'closed' && me && (
-          <div className="mx-auto max-w-[760px] px-4 pt-3">
+          <div className={cn('mx-auto px-4 pt-3', wideMain ? 'max-w-[1000px] px-6' : 'max-w-[760px]')}>
             <p className="rounded-[12px] bg-muted px-3 py-2 text-[13px] text-muted-foreground">{i.t('session_closed')}</p>
           </div>
         )}
 
-        <main className={cn('mx-auto max-w-[760px] px-4 pt-4', docked && inSession ? 'pb-[calc(140px+env(safe-area-inset-bottom))]' : inSession ? 'pb-[calc(88px+env(safe-area-inset-bottom))]' : 'pb-10')}>{body}</main>
+        <main
+          className={cn(
+            'mx-auto px-4 pt-4',
+            wideMain ? 'max-w-[1000px] px-6 pt-6' : 'max-w-[760px]',
+            wide || !inSession ? 'pb-12' : docked ? 'pb-[calc(140px+env(safe-area-inset-bottom))]' : 'pb-[calc(88px+env(safe-area-inset-bottom))]',
+          )}
+        >
+          {body}
+        </main>
 
-        {inSession && (
+        {inSession && !wide && (
           <nav className="fixed inset-x-0 bottom-0 z-20 border-t-[0.5px] border-border bg-background pb-[env(safe-area-inset-bottom)]">
             <div className="mx-auto grid max-w-[760px]" style={{ gridTemplateColumns: `repeat(${showResults ? 3 : 2}, minmax(0, 1fr))` }}>
               <TabButton on={tab === 'samples'} onClick={() => setTab('samples')} icon={<Coffee className="h-5 w-5" />} label={i.t('tab_samples')} />
@@ -505,6 +524,22 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
         </Dialog>
       </div>
     </CalibrationI18nProvider>
+  )
+}
+
+/** A tab of the desktop header, in place of the phone's bottom bar. */
+function TopTab({ on, onClick, icon, label, dot }: { on: boolean; onClick: () => void; icon: React.ReactNode; label: string; dot?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={on ? 'page' : undefined}
+      className={cn('relative flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium transition-colors', on ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+    >
+      {icon}
+      <span>{label}</span>
+      {dot && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[var(--cal-you)]" />}
+    </button>
   )
 }
 

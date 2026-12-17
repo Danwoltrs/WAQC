@@ -1,16 +1,27 @@
-import { applyMainScale, builtinForm, cleanMainScale, formFromQualityTemplate } from './forms'
-import { COMPANY_ROLES, type CalibrationForm, type CompanyRole } from './types'
+import { applyScales, builtinForm, cleanScale, cleanScales, formFromQualityTemplate } from './forms'
+import { COMPANY_ROLES, type CalibrationForm, type CompanyRole, type ScaleChoice } from './types'
 import { cleanText, type Db } from './server'
+
+/** The scales a setup sent: one per attribute, or the old single scale for a list of attributes. */
+function requestedScales(r: Record<string, unknown>): ScaleChoice[] | null {
+  if (r.scales != null) return cleanScales(r.scales)
+  const main = r.main_scale
+  if (main == null) return []
+  const m = typeof main === 'object' ? (main as Record<string, unknown>) : {}
+  const scale = cleanScale(m.scale)
+  if (!scale || !Array.isArray(m.attributes)) return null
+  return m.attributes.filter((a): a is string => typeof a === 'string' && !!a.trim()).map((attribute) => ({ attribute, scale }))
+}
 
 /**
  * The cupping form a request names: a built-in form or a quality template,
- * frozen now, with the session's main scale applied when it has one. Null
- * when the form cannot be found or the scale is not one we can cup with.
+ * frozen now, with the scales set at setup applied. Null when the form
+ * cannot be found or a scale is not one we can cup with.
  */
 export async function resolveForm(d: Db, raw: unknown): Promise<CalibrationForm | null> {
   const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
-  const main = r.main_scale == null ? null : cleanMainScale(r.main_scale)
-  if (r.main_scale != null && !main) return null
+  const scales = requestedScales(r)
+  if (!scales) return null
   const id = typeof r.source_id === 'string' ? r.source_id : ''
   let form: CalibrationForm | null
   if (r.source === 'quality_template') {
@@ -21,7 +32,7 @@ export async function resolveForm(d: Db, raw: unknown): Promise<CalibrationForm 
   } else {
     form = builtinForm(id || 'sca-standard')
   }
-  return form ? applyMainScale(form, main) : null
+  return form ? applyScales(form, scales) : null
 }
 
 export function cleanCompanies(raw: unknown): { company_id: string | null; name: string; role: CompanyRole; display_order: number }[] {

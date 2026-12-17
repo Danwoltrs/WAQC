@@ -48,6 +48,12 @@ export const FORM_TERMS: Record<string, Tr> = {
   fair: ['Regular', '一般', '普通'],
   'below average': ['Abaixo da média', '低于平均', '平均以下'],
   poor: ['Fraco', '差', '劣る'],
+  // Intensity words of the ready-made scales.
+  'very low': ['Muito baixa', '很低', 'とても低い'],
+  low: ['Baixa', '低', '低い'],
+  medium: ['Média', '中等', '中程度'],
+  high: ['Alta', '高', '高い'],
+  'very high': ['Muito alta', '很高', 'とても高い'],
   // Green and roast aspect, as the aspect templates word them.
   fine: ['Fino', '精细', 'ファイン'],
   'good to fine': ['Bom a fino', '良好至精细', '良好〜ファイン'],

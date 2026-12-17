@@ -36,17 +36,19 @@ export interface CalibrationDefect {
   taint_range: { min: number; max: number } | null
 }
 
-/** The steps a session-wide numeric scale can be scored in. */
-export const MAIN_SCALE_STEPS = [0.25, 0.5, 1] as const
+/** The steps a scale set at setup can be scored in: whole points, halves, quarters. */
+export const SCALE_STEPS = [1, 0.5, 0.25] as const
+
+/** A scale set at setup: numbers in one of SCALE_STEPS, or a list of words. */
+export type ChosenScale = NumericScale | WordingScale
 
 /**
- * One scale chosen at setup for the whole session (1 to 7 in quarter points,
- * or a list of words), replacing the form's own scale on the attributes that
- * follow it. The rest keep the form's scale; yes / no attributes always do.
+ * One attribute's scale as set at setup (1 to 7 in quarter points, or a list
+ * of words), in place of the form's own. Yes / no attributes keep theirs.
  */
-export interface MainScale {
-  scale: NumericScale | WordingScale
-  attributes: string[]
+export interface ScaleChoice {
+  attribute: string
+  scale: ChosenScale
 }
 
 /** The cupping form, frozen into the session when it is created. */
@@ -56,8 +58,8 @@ export interface CalibrationForm {
   name: string
   attributes: AttributeWithScale[]
   defects: CalibrationDefect[]
-  /** Already applied to the attributes above; kept so the setup can show it again. */
-  main_scale?: MainScale | null
+  /** The scales set at setup, already applied to the attributes above; kept so the setup can show them again. */
+  scales?: ScaleChoice[] | null
 }
 
 export interface CupDefect {

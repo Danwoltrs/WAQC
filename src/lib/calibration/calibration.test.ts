@@ -1,18 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { NODES } from '@/lib/cva/flavor-wheel-data'
 import {
-  applyMainScale,
+  applyScales,
   builtinForm,
   builtinForms,
-  cleanMainScale,
+  cleanScale,
+  cleanScales,
   computeTotal,
-  defaultFollowers,
   defectKind,
   formFromQualityTemplate,
   intensityChoices,
   parseForm,
+  presetTargets,
   sanitizeScore,
   scaleSummary,
+  scalesNote,
   scaleValues,
   snapScore,
   totalRange,
@@ -25,6 +27,7 @@ import { UI } from './i18n/ui'
 import { defectTerm, formTerm, t, wheelTerm } from './i18n'
 import type { AttributeScaleType } from '@/types/attribute-scales'
 import type { CalibrationForm, ScoreRow } from './types'
+import { SCALE_PRESETS } from './scale-presets'
 
 const sca = builtinForm('sca-standard')!
 
@@ -132,47 +135,67 @@ describe('forms', () => {
     expect(intensityChoices(earthy)).toEqual([1, 2, 3, 4, 5])
   })
 
-  it('cleans a session-wide scale', () => {
-    const num = cleanMainScale({ scale: { type: 'numeric', min: 1, max: 7, increment: 0.5 }, attributes: ['Flavor', 'Flavor', 3] })!
-    expect(num.scale).toEqual({ type: 'numeric', min: 1, max: 7, increment: 0.5, exact: true })
-    expect(num.attributes).toEqual(['Flavor'])
-    expect(cleanMainScale({ scale: { type: 'numeric', min: 7, max: 1, increment: 0.5 }, attributes: [] })).toBeNull()
-    expect(cleanMainScale({ scale: { type: 'numeric', min: 1, max: 7, increment: 0.3 }, attributes: [] })).toBeNull()
-    expect(cleanMainScale({ scale: { type: 'numeric', min: 1, max: 7.1, increment: 0.5 }, attributes: [] })).toBeNull()
+  it('cleans a scale set at setup', () => {
+    const num = cleanScale({ type: 'numeric', min: 1, max: 7, increment: 0.5 })!
+    expect(num).toEqual({ type: 'numeric', min: 1, max: 7, increment: 0.5, exact: true })
+    expect(cleanScale({ type: 'numeric', min: 1, max: 5, increment: 1 })).toEqual({ type: 'numeric', min: 1, max: 5, increment: 1, exact: true })
+    expect(cleanScale({ type: 'numeric', min: 7, max: 1, increment: 0.5 })).toBeNull()
+    expect(cleanScale({ type: 'numeric', min: 1, max: 7, increment: 0.3 })).toBeNull()
+    expect(cleanScale({ type: 'numeric', min: 1, max: 7.1, increment: 0.5 })).toBeNull()
 
-    const w = cleanMainScale({ scale: { type: 'wording', options: ['Poor', ' ', 'poor', 'Good', 'Excellent'] }, attributes: ['Body'] })!
-    expect(w.scale.type === 'wording' && w.scale.options.map((o) => [o.label, o.value])).toEqual([['Poor', 1], ['Good', 2], ['Excellent', 3]])
-    expect(cleanMainScale({ scale: { type: 'wording', options: ['Only'] }, attributes: [] })).toBeNull()
+    const w = cleanScale({ type: 'wording', options: ['Poor', ' ', 'poor', 'Good', 'Excellent'] })!
+    expect(w.type === 'wording' && w.options.map((o) => [o.label, o.value])).toEqual([['Poor', 1], ['Good', 2], ['Excellent', 3]])
+    expect(cleanScale({ type: 'wording', options: ['Only'] })).toBeNull()
     // A stored scale comes back as objects and keeps its order by value.
-    expect(cleanMainScale(w)).toEqual(w)
-    expect(scaleSummary(num.scale)).toBe('1–7 in 0.5')
-    expect(scaleSummary(w.scale)).toBe('Poor to Excellent (3 words)')
+    expect(cleanScale(w)).toEqual(w)
+    expect(scaleSummary(num)).toBe('1–7 in 0.5')
+    expect(scaleSummary(cleanScale({ type: 'numeric', min: 1, max: 5, increment: 1 })!)).toBe('1–5 in whole points')
+    expect(scaleSummary(w)).toBe('Poor to Excellent (3 words)')
+    // The form's own half-point scale is scored in quarters, and says so.
+    expect(scaleSummary({ type: 'numeric', min: 1, max: 7, increment: 0.5 })).toBe('1–7 in 0.25')
+
+    // One per attribute, the last one wins; one bad scale refuses the lot.
+    expect(cleanScales(null)).toEqual([])
+    expect(cleanScales([{ attribute: 'Flavor', scale: num }, { attribute: 'Flavor', scale: w }])).toEqual([{ attribute: 'Flavor', scale: w }])
+    expect(cleanScales([{ attribute: 'Flavor', scale: num }, { attribute: 'Body', scale: { type: 'numeric', min: 1, max: 7, increment: 0.3 } }])).toBeNull()
+    expect(cleanScales('nope')).toBeNull()
+    // Every ready-made scale is one the server takes as it is.
+    for (const p of SCALE_PRESETS) expect(cleanScale(p.scale)).toEqual(p.scale)
   })
 
-  it('applies the main scale to the attributes that follow it', () => {
+  it('applies the scales set at setup to their attributes', () => {
     const traditional = builtinForm('brazil-traditional')!
     const bebida = traditional.attributes.find((a) => a.scale.type === 'wording')!
-    const main = cleanMainScale({ scale: { type: 'numeric', min: 1, max: 7, increment: 0.5 }, attributes: [] })!
-    const followers = defaultFollowers(traditional, 'numeric')
-    expect(followers).not.toContain(bebida.attribute)
-    expect(defaultFollowers(traditional, 'wording')).toContain(bebida.attribute)
+    const num = cleanScale({ type: 'numeric', min: 1, max: 7, increment: 0.5 })!
+    const targets = presetTargets(traditional, 'numeric')
+    expect(targets).not.toContain(bebida.attribute)
+    expect(presetTargets(traditional, 'wording')).toContain(bebida.attribute)
 
-    const applied = applyMainScale(traditional, { ...main, attributes: [...followers, 'Not on the form'] })
-    expect(applied.main_scale?.attributes).toEqual(followers)
+    const applied = applyScales(traditional, [...targets, 'Not on the form'].map((attribute) => ({ attribute, scale: num })))
+    expect(applied.scales?.map((c) => c.attribute)).toEqual(targets)
     expect(applied.attributes.find((a) => a.attribute === bebida.attribute)!.scale).toEqual(bebida.scale)
-    const first = applied.attributes.find((a) => a.attribute === followers[0])!
+    const first = applied.attributes.find((a) => a.attribute === targets[0])!
     // Exact: halves only, not quarter points.
     expect(scaleValues(first.scale)).toEqual([1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7])
     expect(sanitizeScore(applied, 5, { attributes: { [first.attribute]: 3.25 } }).ok).toBe(false)
     expect(sanitizeScore(applied, 5, { attributes: { [first.attribute]: 3.5 } }).ok).toBe(true)
-    // Stored and read back, the scale survives.
-    expect(parseForm(JSON.parse(JSON.stringify(applied)))!.main_scale).toEqual(applied.main_scale)
-    expect(applyMainScale(traditional, null).main_scale).toBeNull()
+    // Stored and read back, the scales survive.
+    expect(parseForm(JSON.parse(JSON.stringify(applied)))!.scales).toEqual(applied.scales)
+    expect(applyScales(traditional, []).scales).toBeNull()
+    expect(scalesNote(applied)).toBe('on 1–7 in 0.5')
 
-    const words = cleanMainScale({ scale: { type: 'wording', options: ['Poor', 'Good', 'Excellent'] }, attributes: [bebida.attribute] })!
-    const w = applyMainScale(traditional, words)
+    // Each attribute its own: Flavor in whole points, Bebida in words.
+    const words = cleanScale({ type: 'wording', options: ['Poor', 'Good', 'Excellent'] })!
+    const whole = cleanScale({ type: 'numeric', min: 1, max: 5, increment: 1 })!
+    const mixed = applyScales(traditional, [{ attribute: bebida.attribute, scale: words }, { attribute: 'Flavor', scale: whole }])
     // Words only, nothing in between.
-    expect(scaleValues(w.attributes.find((a) => a.attribute === bebida.attribute)!.scale)).toEqual([1, 2, 3])
+    expect(scaleValues(mixed.attributes.find((a) => a.attribute === bebida.attribute)!.scale)).toEqual([1, 2, 3])
+    expect(scaleValues(mixed.attributes.find((a) => a.attribute === 'Flavor')!.scale)).toEqual([1, 2, 3, 4, 5])
+    expect(scalesNote(mixed)).toBe('on scales set for the session')
+
+    // A session from before kept one scale for a list of attributes.
+    const old = { ...JSON.parse(JSON.stringify(traditional)), main_scale: { scale: num, attributes: ['Flavor', 'Body'] } }
+    expect(parseForm(old)!.scales).toEqual([{ attribute: 'Flavor', scale: num }, { attribute: 'Body', scale: num }])
   })
 })
 

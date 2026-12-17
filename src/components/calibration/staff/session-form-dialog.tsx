@@ -11,11 +11,10 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { LOCALES, LOCALE_NAMES, type Locale } from '@/lib/calibration/i18n'
 import { cupRows } from '@/lib/calibration/cups'
-import { cleanMainScale, defaultFollowers } from '@/lib/calibration/forms'
-import { COMPANY_ROLES, CUP_LAYOUTS, MAX_CUPS, type CalibrationSession, type CompanyRole, type CupLayout, type MainScale, type SessionCompany } from '@/lib/calibration/types'
+import { COMPANY_ROLES, CUP_LAYOUTS, MAX_CUPS, type CalibrationSession, type CompanyRole, type CupLayout, type ScaleChoice, type SessionCompany } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
 import { staffApi, type CompanyDraft, type FormChoice } from './api'
-import { ScaleSetting, mainScaleProblem } from './scale-setting'
+import { ScaleSetting, carryScales, scalesProblem, scalesToSend } from './scale-setting'
 
 export const CUP_LAYOUT_LABEL: Record<CupLayout, string> = {
   row: 'Sideways',
@@ -40,7 +39,7 @@ export interface SessionFormValue {
   companies: CompanyDraft[]
   cups_per_sample: number
   cup_layout: CupLayout
-  form: { source: FormChoice['source']; source_id: string; main_scale: MainScale | null }
+  form: { source: FormChoice['source']; source_id: string; scales: ScaleChoice[] }
   blind: boolean
   show_grading: boolean
   share_results: boolean
@@ -56,7 +55,7 @@ export function emptySessionForm(): SessionFormValue {
     companies: [],
     cups_per_sample: 5,
     cup_layout: 'row',
-    form: { source: 'builtin', source_id: 'sca-standard', main_scale: null },
+    form: { source: 'builtin', source_id: 'sca-standard', scales: [] },
     blind: false,
     show_grading: true,
     share_results: false,
@@ -73,7 +72,7 @@ export function sessionFormFrom(s: CalibrationSession, companies: SessionCompany
     companies: companies.map((c) => ({ company_id: c.company_id, name: c.name, role: c.role })),
     cups_per_sample: s.cups_per_sample,
     cup_layout: s.cup_layout,
-    form: { source: s.form.source, source_id: s.form.source_id, main_scale: s.form.main_scale ?? null },
+    form: { source: s.form.source, source_id: s.form.source_id, scales: s.form.scales ?? [] },
     blind: s.blind,
     show_grading: s.show_grading,
     share_results: s.share_results,
@@ -233,7 +232,7 @@ export function SessionFormDialog({ open, onOpenChange, initial, mode, lockScori
       setError('Give the session a title.')
       return
     }
-    const problem = mainScaleProblem(v.form.main_scale)
+    const problem = scalesProblem(v.form.scales)
     if (problem) {
       setError(problem)
       return
@@ -241,7 +240,7 @@ export function SessionFormDialog({ open, onOpenChange, initial, mode, lockScori
     setBusy(true)
     setError(null)
     try {
-      await onSubmit({ ...v, form: { ...v.form, main_scale: v.form.main_scale ? cleanMainScale(v.form.main_scale) : null } })
+      await onSubmit({ ...v, form: { ...v.form, scales: scalesToSend(v.form.scales, chosen?.attributes) } })
       onOpenChange(false)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save')
@@ -356,12 +355,11 @@ export function SessionFormDialog({ open, onOpenChange, initial, mode, lockScori
                       onValueChange={(key) => {
                         const f = forms.find((x) => `${x.source}:${x.source_id}` === key)
                         if (!f) return
-                        const main = v.form.main_scale
                         set('form', {
                           source: f.source,
                           source_id: f.source_id,
-                          // A new form brings new attributes: the scale follows its defaults.
-                          main_scale: main ? { ...main, attributes: defaultFollowers(f, main.scale.type) } : null,
+                          // A new form brings new attributes: scales set for the whole form move over.
+                          scales: carryScales(v.form.scales, chosen?.attributes, f.attributes),
                         })
                       }}
                     >
@@ -409,12 +407,12 @@ export function SessionFormDialog({ open, onOpenChange, initial, mode, lockScori
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label>Attribute scale</Label>
-                  <p className="text-xs text-muted-foreground">One scale for the whole table, or the form&apos;s own. Tick the attributes it applies to; yes / no attributes keep theirs.</p>
+                  <Label>Scales</Label>
+                  <p className="text-xs text-muted-foreground">Each attribute starts on the form&apos;s scale. Pick a ready-made one for the whole form, or open an attribute to set its own numbers and step, or words.</p>
                   <ScaleSetting
                     attributes={chosen ? chosen.attributes : null}
-                    value={v.form.main_scale}
-                    onChange={(main_scale) => set('form', { ...v.form, main_scale })}
+                    value={v.form.scales}
+                    onChange={(scales) => set('form', { ...v.form, scales })}
                     disabled={lockScoring}
                   />
                 </div>

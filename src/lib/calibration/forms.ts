@@ -1,5 +1,5 @@
 import { CUPPING_ATTRIBUTE_TEMPLATES, type AttributeWithScale } from '@/types/cupping-templates'
-import { scoreValues, snapScore, type AttributeScaleType } from '@/types/attribute-scales'
+import { scoreStep, scoreValues, snapScore, type AttributeScaleType, type WordingScale } from '@/types/attribute-scales'
 import {
   BRAZIL_TRADITIONAL_TAINTS_FAULTS,
   SCA_STANDARD_TAINTS_FAULTS,
@@ -8,12 +8,13 @@ import {
 import { sanitizePicks } from '@/lib/sensory/picks'
 import {
   DESCRIPTOR_CAP,
-  MAIN_SCALE_STEPS,
   NOTES_MAX,
+  SCALE_STEPS,
   type CalibrationDefect,
   type CalibrationForm,
+  type ChosenScale,
   type CupDefect,
-  type MainScale,
+  type ScaleChoice,
   type ScoreInput,
 } from './types'
 
@@ -118,29 +119,27 @@ function dedupeDefects(list: CalibrationDefect[]): CalibrationDefect[] {
   })
 }
 
-const MAIN_WORDS_MIN = 2
-const MAIN_WORDS_MAX = 10
+const WORDS_MIN = 2
+const WORDS_MAX = 10
+const MAX_SCALE_VALUES = 401
 
 /**
- * A session-wide scale as setup sent it, or null when it is not one we can
- * cup with. Numbers: 0 to 100, in one of MAIN_SCALE_STEPS, ending on a step.
+ * A scale set at setup as the browser sent it, or null when it is not one we
+ * can cup with. Numbers: 0 to 100, in one of SCALE_STEPS, ending on a step.
  * Words: 2 to 10 distinct words, lowest first, valued 1, 2, 3...
  */
-export function cleanMainScale(raw: unknown): MainScale | null {
+export function cleanScale(raw: unknown): ChosenScale | null {
   if (!raw || typeof raw !== 'object') return null
-  const r = raw as Record<string, unknown>
-  const s = r.scale && typeof r.scale === 'object' ? (r.scale as Record<string, unknown>) : null
-  if (!s) return null
-  const attributes = [...new Set((Array.isArray(r.attributes) ? r.attributes : []).filter((a): a is string => typeof a === 'string' && !!a.trim()))].slice(0, 60)
+  const s = raw as Record<string, unknown>
   if (s.type === 'numeric') {
     const min = Number(s.min)
     const max = Number(s.max)
     const increment = Number(s.increment)
     if (!Number.isFinite(min) || !Number.isFinite(max) || min < 0 || max > 100 || max <= min) return null
-    if (!(MAIN_SCALE_STEPS as readonly number[]).includes(increment)) return null
+    if (!(SCALE_STEPS as readonly number[]).includes(increment)) return null
     const steps = (max - min) / increment
-    if (Math.abs(steps - Math.round(steps)) > 1e-9) return null
-    return { scale: { type: 'numeric', min, max, increment, exact: true }, attributes }
+    if (Math.abs(steps - Math.round(steps)) > 1e-9 || steps + 1 > MAX_SCALE_VALUES) return null
+    return { type: 'numeric', min, max, increment, exact: true }
   }
   if (s.type === 'wording') {
     const raws = Array.isArray(s.options) ? [...s.options] : []
@@ -154,39 +153,101 @@ export function cleanMainScale(raw: unknown): MainScale | null {
       seen.add(label.toLowerCase())
       labels.push(label)
     }
-    if (labels.length < MAIN_WORDS_MIN || labels.length > MAIN_WORDS_MAX) return null
-    return { scale: { type: 'wording', exact: true, options: labels.map((label, k) => ({ label, value: k + 1, display_order: k })) }, attributes }
+    if (labels.length < WORDS_MIN || labels.length > WORDS_MAX) return null
+    return { type: 'wording', exact: true, options: labels.map((label, k) => ({ label, value: k + 1, display_order: k })) }
   }
   return null
 }
 
 /**
- * The attributes a new main scale applies to before anyone unticks one:
- * every scored attribute, except that a numeric scale leaves the form's word
- * scales alone (a Bebida stays Strictly Soft to Rio). Yes / no never follows.
+ * The scales a setup sent, one per attribute (the last one wins), or null
+ * when any of them is not one we can cup with.
  */
-export function defaultFollowers(form: Pick<CalibrationForm, 'attributes'>, type: MainScale['scale']['type']): string[] {
+export function cleanScales(raw: unknown): ScaleChoice[] | null {
+  if (raw == null) return []
+  if (!Array.isArray(raw)) return null
+  const byName = new Map<string, ChosenScale>()
+  for (const item of raw.slice(0, 60)) {
+    const r = item && typeof item === 'object' ? (item as Record<string, unknown>) : null
+    const attribute = r && typeof r.attribute === 'string' ? r.attribute.trim() : ''
+    const scale = r ? cleanScale(r.scale) : null
+    if (!attribute || !scale) return null
+    byName.set(attribute, scale)
+  }
+  return [...byName].map(([attribute, scale]) => ({ attribute, scale }))
+}
+
+/**
+ * The attributes a ready-made scale for the whole form lands on: every
+ * scored attribute, except that a numeric scale leaves the form's word
+ * scales alone (a Bebida stays Strictly Soft to Rio). Yes / no never changes.
+ */
+export function presetTargets(form: Pick<CalibrationForm, 'attributes'>, type: ChosenScale['type']): string[] {
   return form.attributes
     .filter((a) => a.scale.type === 'numeric' || (type === 'wording' && a.scale.type === 'wording'))
     .map((a) => a.attribute)
 }
 
-/** The form with its main scale on the attributes that follow it; null clears it. */
-export function applyMainScale(form: CalibrationForm, main: MainScale | null): CalibrationForm {
-  const follows = new Set(main?.attributes ?? [])
-  const attributes = form.attributes.map((a) => (main && a.scale.type !== 'boolean' && follows.has(a.attribute) ? { ...a, scale: main.scale } : a))
-  const applied = main ? form.attributes.filter((a) => a.scale.type !== 'boolean' && follows.has(a.attribute)).map((a) => a.attribute) : []
-  return { ...form, attributes, main_scale: main && applied.length ? { scale: main.scale, attributes: applied } : null }
+/** The form with the scales set at setup on their attributes; none keeps the form's own. */
+export function applyScales(form: CalibrationForm, scales: ScaleChoice[]): CalibrationForm {
+  const byName = new Map(scales.map((c) => [c.attribute, c.scale] as const))
+  const applied: ScaleChoice[] = []
+  const attributes = form.attributes.map((a) => {
+    const scale = a.scale.type === 'boolean' ? undefined : byName.get(a.attribute)
+    if (!scale) return a
+    applied.push({ attribute: a.attribute, scale })
+    return { ...a, scale }
+  })
+  return { ...form, attributes, scales: applied.length ? applied : null }
+}
+
+/** Two scales that score the same: same numbers and step, or the same words. */
+export function sameScale(a: AttributeScaleType, b: AttributeScaleType): boolean {
+  if (a.type !== b.type || !!(a as { exact?: boolean }).exact !== !!(b as { exact?: boolean }).exact) return false
+  if (a.type === 'numeric' && b.type === 'numeric') return a.min === b.min && a.max === b.max && a.increment === b.increment
+  if (a.type === 'wording' && b.type === 'wording') {
+    const words = (s: WordingScale) => [...s.options].sort((x, y) => x.value - y.value).map((o) => `${o.label}:${o.value}`).join('|')
+    return words(a) === words(b)
+  }
+  return a.type === 'boolean'
 }
 
 const fmt = (n: number) => String(Math.round(n * 100) / 100)
 
-/** A scale in a few words: "1–7 in 0.25", "Poor to Excellent (5 words)", "Yes / no". */
+/**
+ * A scale in a few words, by the step a cupper actually scores in:
+ * "1–7 in 0.25", "1–5 in whole points", "Poor to Excellent (5 words)", "Yes / no".
+ */
 export function scaleSummary(scale: AttributeScaleType): string {
-  if (scale.type === 'numeric') return `${fmt(scale.min)}–${fmt(scale.max)} in ${fmt(scale.increment)}`
   if (scale.type === 'boolean') return 'Yes / no'
+  if (scale.type === 'numeric') {
+    const step = scoreStep(scale) ?? scale.increment
+    return `${fmt(scale.min)}–${fmt(scale.max)} ${step === 1 ? 'in whole points' : `in ${fmt(step)}`}`
+  }
   const words = [...scale.options].sort((a, b) => a.value - b.value).map((o) => o.label)
   return words.length > 1 ? `${words[0]} to ${words[words.length - 1]} (${words.length} words)` : words.join('')
+}
+
+/** What the setup changed, for the session header: "on 1–7 in 0.25", "on its own scales", or null. */
+export function scalesNote(form: Pick<CalibrationForm, 'scales'>): string | null {
+  const list = form.scales ?? []
+  if (!list.length) return null
+  return list.every((c) => sameScale(c.scale, list[0].scale)) ? `on ${scaleSummary(list[0].scale)}` : 'on scales set for the session'
+}
+
+/** A stored form's scales, read from the old single scale (`main_scale`) too. */
+function storedScales(f: Record<string, any>): ScaleChoice[] | null {
+  if (Array.isArray(f.scales)) {
+    const list = cleanScales(f.scales)
+    return list && list.length ? list : null
+  }
+  const main = f.main_scale
+  if (main && typeof main === 'object' && Array.isArray(main.attributes)) {
+    const scale = cleanScale(main.scale)
+    const names = main.attributes.filter((a: unknown): a is string => typeof a === 'string' && !!a.trim())
+    return scale && names.length ? names.map((attribute: string) => ({ attribute, scale })) : null
+  }
+  return null
 }
 
 /** Is a stored form well-formed enough to cup with? Used when reading the session's jsonb back. */
@@ -202,7 +263,7 @@ export function parseForm(raw: unknown): CalibrationForm | null {
     name: String(f.name ?? ''),
     attributes,
     defects: dedupeDefects(f.defects.filter((d: any) => d && typeof d.name === 'string').map(toCalibrationDefect)),
-    ...(f.main_scale ? { main_scale: cleanMainScale(f.main_scale) } : {}),
+    ...(f.scales || f.main_scale ? { scales: storedScales(f) } : {}),
   }
 }
 

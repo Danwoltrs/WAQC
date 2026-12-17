@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Globe } from 'lucide-react'
 import { LOCALES, LOCALE_NAMES, LOCALE_TAGS, type Locale } from '@/lib/calibration/i18n'
 import { useI18n } from '../i18n-context'
@@ -20,6 +20,19 @@ export function useGuestLocale(): [Locale, (l: Locale) => void] {
       saveLocale(l)
     },
   ]
+}
+
+const WIDE = '(min-width: 1024px)'
+
+function subscribeWide(cb: () => void) {
+  const mq = window.matchMedia(WIDE)
+  mq.addEventListener('change', cb)
+  return () => mq.removeEventListener('change', cb)
+}
+
+/** A desktop-wide screen: the guest pages switch to the lab's table layout. */
+export function useWide(): boolean {
+  return useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches, () => false)
 }
 
 /** Native select: the phone's own picker is the easiest thing to tap. */

@@ -4,7 +4,9 @@ import { Fragment } from 'react'
 import {
   canRadar, deviationStep, labelLines, radarGrid, radarPath, radarRows, radarXY, scalePos, valueRange, type AttributeRow,
 } from '@/lib/calibration/attributes'
+import { scaleValues } from '@/lib/calibration/forms'
 import { defectBars, isGraded, screenBars, type Grading } from '@/lib/calibration/grading'
+import type { CalibrationForm } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
 import { useI18n } from './i18n-context'
 
@@ -66,6 +68,70 @@ function Radar({ rows }: { rows: AttributeRow[] }) {
         return (
           <text key={`l${k}`} x={x} y={first} textAnchor={anchor} fontSize={LABEL} className="fill-muted-foreground">
             {lines.map((l, j) => <tspan key={j} x={x} dy={j ? LABEL * 1.15 : 0}>{l}</tspan>)}
+          </text>
+        )
+      })}
+    </svg>
+  )
+}
+
+/* ---------- while cupping: your own scores ---------- */
+
+const MW = 400
+const MH = 300
+const MR = 104
+const MCX = MW / 2
+const MCY = 152
+
+/**
+ * Your scores on the lot as you give them, for the wide screen beside the
+ * attribute table: one shape in your colour, a dot on each attribute scored,
+ * an unscored one resting at the centre. Each axis is named with your score.
+ * Only attributes on the form's main scale take an axis (see radarRows).
+ */
+export function ScoreRadar({ form, scores, className }: { form: Pick<CalibrationForm, 'attributes'>; scores: Record<string, number | null>; className?: string }) {
+  const i = useI18n()
+  const rows: AttributeRow[] = radarRows(
+    form.attributes
+      .filter((a) => a.scale.type !== 'boolean')
+      .map((a) => {
+        const v = scaleValues(a.scale)
+        const me = scores[a.attribute]
+        return { attribute: a.attribute, scale: a.scale, lo: v[0] ?? 0, hi: v[v.length - 1] ?? 1, mean: null, host: null, me: typeof me === 'number' ? me : null, values: [] }
+      }),
+  )
+  const n = rows.length
+  if (n < 3) return null
+  const grid = radarGrid(n, MR, MCX, MCY)
+  const any = rows.some((r) => r.me !== null)
+  const shape = any ? radarPath(rows, (r) => r.me ?? r.lo, MR, MCX, MCY) : null
+  return (
+    <svg viewBox={`0 0 ${MW} ${MH}`} className={cn('block h-auto w-full', className)} role="img" aria-label={i.t('attribute_profile')}>
+      {grid.rings.map((d, k) => <path key={k} d={d} fill="none" stroke="hsl(var(--border))" strokeWidth={1} />)}
+      {grid.spokes.map(([x, y], k) => <line key={`s${k}`} x1={MCX} y1={MCY} x2={x} y2={y} stroke="hsl(var(--border))" strokeWidth={1} />)}
+      {shape && <path d={shape} fill="var(--cal-you)" fillOpacity={0.12} stroke="var(--cal-you)" strokeWidth={2} strokeLinejoin="round" />}
+      {rows.map((r, k) => {
+        if (r.me === null) return null
+        const [x, y] = radarXY(k, n, scalePos(r, r.me), MR, MCX, MCY)
+        return (
+          <circle key={`v${k}`} cx={x} cy={y} r={4} fill="var(--cal-you)" stroke="hsl(var(--background))" strokeWidth={2}>
+            <title>{`${i.form(r.attribute)}: ${i.num(r.me)}`}</title>
+          </circle>
+        )
+      })}
+      {rows.map((r, k) => {
+        const [x, y] = radarXY(k, n, 1, MR + 10, MCX, MCY)
+        const dx = x - MCX
+        const lines = labelLines(i.form(r.attribute))
+        const all = r.me === null ? lines : [...lines, i.num(r.me)]
+        const mid = Math.abs(dx) < MR * 0.3
+        const anchor = mid ? 'middle' : dx > 0 ? 'start' : 'end'
+        const first = mid ? (y < MCY ? y - 4 - (all.length - 1) * LABEL * 1.2 : y + LABEL) : y + LABEL * 0.35 - ((all.length - 1) * LABEL * 1.2) / 2
+        return (
+          <text key={`l${k}`} x={x} y={first} textAnchor={anchor} fontSize={LABEL}>
+            {all.map((l, j) => (
+              <tspan key={j} x={x} dy={j ? LABEL * 1.2 : 0} className={r.me !== null && j === all.length - 1 ? 'fill-foreground font-semibold' : 'fill-muted-foreground'}>{l}</tspan>
+            ))}
           </text>
         )
       })}

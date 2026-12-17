@@ -16,7 +16,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useToast } from '@/hooks/use-toast'
-import { scaleSummary } from '@/lib/calibration/forms'
+import { scalesNote } from '@/lib/calibration/forms'
 import { isGraded, type Grading } from '@/lib/calibration/grading'
 import { LOCALE_NAMES, LOCALES, type Locale } from '@/lib/calibration/i18n'
 import type { CalibrationSample, SessionStatus } from '@/lib/calibration/types'
@@ -187,7 +187,7 @@ export function SessionDetailView({ id }: { id: string }) {
                 {new Date(`${session.session_date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}
                 {session.location && ` · ${session.location}`}
                 {` · ${session.form.name}`}
-                {session.form.main_scale && ` on ${scaleSummary(session.form.main_scale.scale)}`}
+                {scalesNote(session.form) && ` ${scalesNote(session.form)}`}
                 {` · ${session.cups_per_sample} ${session.cups_per_sample === 1 ? 'cup' : 'cups'} per lot, ${CUP_LAYOUT_LABEL[session.cup_layout].toLowerCase()}`}
               </span>
               {companies.map((c) => (
@@ -418,7 +418,7 @@ export function SessionDetailView({ id }: { id: string }) {
           const body: Record<string, unknown> = { ...v }
           if (d.score_count > 0) {
             delete body.form
-          } else if (v.form.source === session.form.source && v.form.source_id === session.form.source_id && JSON.stringify(v.form.main_scale) === JSON.stringify(session.form.main_scale ?? null)) {
+          } else if (v.form.source === session.form.source && v.form.source_id === session.form.source_id && JSON.stringify(v.form.scales) === JSON.stringify(session.form.scales ?? [])) {
             delete body.form // keep the frozen copy
           }
           await patch(body)
