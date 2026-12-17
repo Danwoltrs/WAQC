@@ -37,6 +37,7 @@ const en = {
   cup_n: 'Cup {n}',
   clean: 'Clean',
   defect: 'Defect',
+  defects: 'Defects',
   intensity: 'Intensity',
   taint: 'Taint',
   fault: 'Fault',
@@ -55,7 +56,6 @@ const en = {
   score_attribute: 'Score {name}',
 
   aromas_flavors: 'Aromas & flavors',
-  open_wheel: 'Open the flavor wheel',
   add_descriptors: 'Add aromas and flavors',
   picks_of: '{n} of {cap}',
   whole_wheel: 'Whole wheel',
@@ -212,6 +212,7 @@ const pt: Dict = {
   cup_n: 'Copo {n}',
   clean: 'Limpa',
   defect: 'Defeito',
+  defects: 'Defeitos',
   intensity: 'Intensidade',
   taint: 'Taint',
   fault: 'Fault',
@@ -230,7 +231,6 @@ const pt: Dict = {
   score_attribute: 'Pontuar {name}',
 
   aromas_flavors: 'Aromas e sabores',
-  open_wheel: 'Abrir a roda de sabores',
   add_descriptors: 'Adicionar aromas e sabores',
   picks_of: '{n} de {cap}',
   whole_wheel: 'Roda inteira',
@@ -384,6 +384,7 @@ const zh: Dict = {
   cup_n: '第 {n} 杯',
   clean: '干净',
   defect: '瑕疵',
+  defects: '瑕疵',
   intensity: '强度',
   taint: '轻微 (Taint)',
   fault: '严重 (Fault)',
@@ -402,7 +403,6 @@ const zh: Dict = {
   score_attribute: '为{name}评分',
 
   aromas_flavors: '香气与风味',
-  open_wheel: '打开风味轮',
   add_descriptors: '添加香气与风味',
   picks_of: '{n} / {cap}',
   whole_wheel: '整个风味轮',
@@ -556,6 +556,7 @@ const ja: Dict = {
   cup_n: 'カップ {n}',
   clean: 'クリーン',
   defect: '欠点',
+  defects: '欠点',
   intensity: '強度',
   taint: '軽度 (テイント)',
   fault: '重度 (フォルト)',
@@ -574,7 +575,6 @@ const ja: Dict = {
   score_attribute: '{name}を採点',
 
   aromas_flavors: 'アロマとフレーバー',
-  open_wheel: 'フレーバーホイールを開く',
   add_descriptors: 'アロマとフレーバーを追加',
   picks_of: '{n} / {cap}',
   whole_wheel: 'ホイール全体',

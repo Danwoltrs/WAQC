@@ -1,7 +1,6 @@
 'use client'
 
 import { useState } from 'react'
-import { Sparkles } from 'lucide-react'
 import { SensoryWheelDialog } from '@/components/sensory/sensory-wheel-dialog'
 import { ScoreSheet } from '@/components/cupping/score-sheet'
 import { computeTotal, totalRange } from '@/lib/calibration/forms'
@@ -126,11 +125,11 @@ export function SamplePanel({ sample, form, cups, layout, value, onChange, readO
         />
       </Section>
 
-      <CupDrawer label={i.t('cups')} summary={<CupDots cups={cups} defects={form.defects} value={value.cup_defects} />}>
+      <CupDrawer label={i.t('defects')} summary={<CupDots cups={cups} defects={form.defects} value={value.cup_defects} />}>
         <CupGrid cups={cups} layout={layout} defects={form.defects} value={value.cup_defects} onChange={(cup_defects) => onChange({ ...value, cup_defects })} disabled={readOnly} />
       </CupDrawer>
 
-      <Section title={i.t('aromas_flavors')} aside={<span className="text-[12px] text-muted-foreground">{i.t('picks_of', { n: value.descriptors.length, cap: DESCRIPTOR_CAP })}</span>}>
+      <section className="py-2">
         {value.descriptors.length > 0 && (
           <div className="mb-3 flex flex-wrap gap-1.5">
             {value.descriptors.map((p) => (
@@ -141,10 +140,10 @@ export function SamplePanel({ sample, form, cups, layout, value, onChange, readO
         <button
           type="button"
           onClick={() => setWheelOpen(true)}
-          className="flex h-12 w-full items-center justify-center gap-2 rounded-full border-[0.5px] border-border bg-background text-[14px] font-medium"
+          className="relative flex h-12 w-full items-center justify-center rounded-full border-[0.5px] border-border bg-background text-[14px] font-medium"
         >
-          <Sparkles className="h-4 w-4 text-[#556b2f]" />
-          {value.descriptors.length ? i.t('open_wheel') : i.t('add_descriptors')}
+          {i.t('aromas_flavors')}
+          <span className="absolute right-5 text-[12px] font-normal tabular-nums text-muted-foreground">{i.t('picks_of', { n: value.descriptors.length, cap: DESCRIPTOR_CAP })}</span>
         </button>
         <SensoryWheelDialog
           open={wheelOpen}
@@ -168,7 +167,7 @@ export function SamplePanel({ sample, form, cups, layout, value, onChange, readO
           }}
           onSave={(descriptors) => onChange({ ...value, descriptors })}
         />
-      </Section>
+      </section>
 
       <Section title={i.t('notes')}>
         <textarea
