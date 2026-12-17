@@ -370,7 +370,7 @@ export function SessionFormDialog({ open, onOpenChange, initial, mode, lockScori
             <div className="flex items-center justify-between gap-4">
               <span>
                 <span className="block text-sm font-medium">Default language</span>
-                <span className="block text-xs text-muted-foreground">Each phone starts in its own language when we have it; guests can switch at any time.</span>
+                <span className="block text-xs text-muted-foreground">Phones open in this language; guests can switch at any time.</span>
               </span>
               <Select value={v.default_locale} onValueChange={(l) => set('default_locale', l as Locale)}>
                 <SelectTrigger className="w-[150px]"><SelectValue /></SelectTrigger>
