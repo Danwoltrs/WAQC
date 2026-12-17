@@ -384,6 +384,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
           sample={active}
           form={form}
           cups={data.session.cups_per_sample}
+          layout={data.session.cup_layout}
           value={drafts[active.id] ?? emptyScore(form)}
           onChange={(v) => changeScore(active.id, v)}
           readOnly={readOnly}

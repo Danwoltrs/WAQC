@@ -2,13 +2,16 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { BottomSheet, BottomSheetContent, BottomSheetDescription, BottomSheetTitle } from '@/components/ui/bottom-sheet'
+import { cupRows } from '@/lib/calibration/cups'
 import { defectKind, intensityChoices } from '@/lib/calibration/forms'
-import type { CalibrationDefect, CupDefect } from '@/lib/calibration/types'
+import type { CalibrationDefect, CupDefect, CupLayout } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
 import { useI18n } from '../i18n-context'
 
 export interface CupGridProps {
   cups: number
+  /** How the cups stand on the table; the phone mirrors it. */
+  layout: CupLayout
   defects: CalibrationDefect[]
   value: CupDefect[]
   onChange: (v: CupDefect[]) => void
@@ -21,14 +24,19 @@ const TAINT = '#d97706'
 /** How long the chosen intensity stays in view before the panel slides away. */
 const CLOSE_AFTER_MS = 350
 
+/** One table row of cups: joined tabs in a rounded strip. */
+const STRIP = 'flex overflow-hidden rounded-xl border-[0.5px] border-border bg-background'
+
 /**
- * Every cup of the lot as a tab in one row, up to twelve across a phone. A
- * clean cup shows its number; a marked cup is filled (amber for a taint, red
- * for a fault) and carries its number, the defect's initials and the
- * intensity, so the state never rests on colour alone. Tapping a tab opens
- * the defect panel.
+ * The cups of the lot as tabs, laid out as they stand on the table: one row
+ * sideways, two rows, one upright column or a triangle. Each table row is a
+ * strip of joined tabs, all tabs the same size, the widest row sharing the
+ * width. A clean cup shows its number; a marked cup is filled (amber for a
+ * taint, red for a fault) and carries its number, the defect's initials and
+ * the intensity, so the state never rests on colour alone. Tapping a tab
+ * opens the defect panel.
  */
-export function CupGrid({ cups, defects, value, onChange, disabled }: CupGridProps) {
+export function CupGrid({ cups, layout, defects, value, onChange, disabled }: CupGridProps) {
   const i = useI18n()
   const [open, setOpen] = useState<number | null>(null)
   // The defect type tapped in the panel, held until an intensity is picked
@@ -91,41 +99,61 @@ export function CupGrid({ cups, defects, value, onChange, disabled }: CupGridPro
     close()
   }
 
+  const rows = cupRows(cups, layout)
+  const widest = Math.max(1, ...rows.map((r) => r.length))
+  // Every tab the same size: the widest row fills the width, up to a cap
+  const size = { width: `min(76px, calc((100cqw - 2px) / ${widest}))`, height: 48 }
+  const upright = layout === 'column'
+
+  const tab = (cup: number, divider: string | false) => {
+    const d = byCup.get(cup)
+    const kind = d ? defectKind(defOf.get(d.defect), d.intensity) : null
+    const color = kind === 'fault' ? FAULT : kind === 'taint' ? TAINT : undefined
+    return (
+      <button
+        key={cup}
+        type="button"
+        disabled={disabled}
+        onClick={() => openCup(cup)}
+        aria-label={`${i.t('cup_n', { n: cup })}: ${d ? `${i.defect(d.defect)} ${d.intensity}` : i.t('clean')}`}
+        aria-current={open === cup || undefined}
+        className={cn(
+          'flex shrink-0 flex-col items-center justify-center leading-none transition-colors disabled:opacity-60',
+          divider,
+          d ? 'text-white' : 'text-muted-foreground active:bg-muted',
+          open === cup && 'shadow-[inset_0_0_0_2px_hsl(var(--foreground))]',
+        )}
+        style={{ ...size, background: color }}
+      >
+        {d ? (
+          <>
+            <span className="text-[9px] tabular-nums opacity-85">{cup}</span>
+            <span className="mt-[3px] text-[10px] font-semibold">{initials(d.defect)}</span>
+            <span className="mt-[2px] text-[14px] font-semibold tabular-nums">{d.intensity}</span>
+          </>
+        ) : (
+          <span className="text-[15px] font-semibold tabular-nums">{cup}</span>
+        )}
+      </button>
+    )
+  }
+
   return (
     <div>
-      <div role="group" aria-label={i.t('cups')} className="flex w-full overflow-hidden rounded-xl border-[0.5px] border-border bg-background">
-        {Array.from({ length: cups }, (_, k) => k + 1).map((cup) => {
-          const d = byCup.get(cup)
-          const kind = d ? defectKind(defOf.get(d.defect), d.intensity) : null
-          const color = kind === 'fault' ? FAULT : kind === 'taint' ? TAINT : undefined
-          return (
-            <button
-              key={cup}
-              type="button"
-              disabled={disabled}
-              onClick={() => openCup(cup)}
-              aria-label={`${i.t('cup_n', { n: cup })}: ${d ? `${i.defect(d.defect)} ${d.intensity}` : i.t('clean')}`}
-              aria-current={open === cup || undefined}
-              className={cn(
-                'flex h-[52px] min-w-0 flex-1 flex-col items-center justify-center leading-none transition-colors disabled:opacity-60',
-                cup > 1 && 'border-l-[0.5px] border-border',
-                d ? 'text-white' : 'text-muted-foreground active:bg-muted',
-                open === cup && 'shadow-[inset_0_0_0_2px_hsl(var(--foreground))]',
-              )}
-              style={d ? { background: color } : undefined}
-            >
-              {d ? (
-                <>
-                  <span className="text-[9px] tabular-nums opacity-85">{cup}</span>
-                  <span className="mt-[3px] text-[10px] font-semibold">{initials(d.defect)}</span>
-                  <span className="mt-[2px] text-[14px] font-semibold tabular-nums">{d.intensity}</span>
-                </>
-              ) : (
-                <span className="text-[15px] font-semibold tabular-nums">{cup}</span>
-              )}
-            </button>
-          )
-        })}
+      <div role="group" aria-label={i.t('cups')} data-layout={layout} className="[container-type:inline-size]">
+        {upright ? (
+          <div className={cn(STRIP, 'mx-auto w-max flex-col')}>
+            {rows.map(([cup], k) => tab(cup, k > 0 && 'border-t-[0.5px] border-border'))}
+          </div>
+        ) : (
+          <div className="flex flex-col items-center gap-1.5">
+            {rows.map((row) => (
+              <div key={row[0]} className={STRIP}>
+                {row.map((cup, k) => tab(cup, k > 0 && 'border-l-[0.5px] border-border'))}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <BottomSheet open={open !== null} onOpenChange={(o) => !o && done()}>

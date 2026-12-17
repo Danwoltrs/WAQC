@@ -7,7 +7,7 @@ import { ScoreSheet } from '@/components/cupping/score-sheet'
 import { computeTotal, totalRange } from '@/lib/calibration/forms'
 import { quarter } from '@/lib/calibration/stats'
 import { isGraded, type Grading } from '@/lib/calibration/grading'
-import { DESCRIPTOR_CAP, type CalibrationForm, type CalibrationSample, type ScoreInput } from '@/lib/calibration/types'
+import { DESCRIPTOR_CAP, type CalibrationForm, type CalibrationSample, type CupLayout, type ScoreInput } from '@/lib/calibration/types'
 import { useI18n } from '../i18n-context'
 import { GradingChart } from '../attribute-charts'
 import { AttributeInput } from './attribute-input'
@@ -21,6 +21,7 @@ export interface SamplePanelProps {
   sample: GuestSample
   form: CalibrationForm
   cups: number
+  layout: CupLayout
   value: ScoreInput
   onChange: (next: ScoreInput) => void
   readOnly: boolean
@@ -77,7 +78,7 @@ export function GradingInfo({ grading }: { grading: Grading }) {
   )
 }
 
-export function SamplePanel({ sample, form, cups, value, onChange, readOnly }: SamplePanelProps) {
+export function SamplePanel({ sample, form, cups, layout, value, onChange, readOnly }: SamplePanelProps) {
   const i = useI18n()
   const [wheelOpen, setWheelOpen] = useState(false)
   const [sheet, setSheet] = useState<number | null>(null)
@@ -125,7 +126,7 @@ export function SamplePanel({ sample, form, cups, value, onChange, readOnly }: S
       </Section>
 
       <Section title={i.t('cups')} aside={<span className="text-[12px] text-muted-foreground">{i.t('cups_hint')}</span>}>
-        <CupGrid cups={cups} defects={form.defects} value={value.cup_defects} onChange={(cup_defects) => onChange({ ...value, cup_defects })} disabled={readOnly} />
+        <CupGrid cups={cups} layout={layout} defects={form.defects} value={value.cup_defects} onChange={(cup_defects) => onChange({ ...value, cup_defects })} disabled={readOnly} />
       </Section>
 
       <Section title={i.t('aromas_flavors')} aside={<span className="text-[12px] text-muted-foreground">{i.t('picks_of', { n: value.descriptors.length, cap: DESCRIPTOR_CAP })}</span>}>
