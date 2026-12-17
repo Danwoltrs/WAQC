@@ -66,15 +66,6 @@ export function wheelLeaf(locale: Locale, path: string[]): string {
   return wheelTerm(locale, path[path.length - 1] ?? '')
 }
 
-/** First supported language in the browser's list; English otherwise. */
-export function detectLocale(languages: readonly string[] | undefined, fallback: Locale = 'en'): Locale {
-  for (const raw of languages ?? []) {
-    const base = raw.toLowerCase().split('-')[0]
-    if (isLocale(base)) return base
-  }
-  return fallback
-}
-
 /** A number in the reader's language, at most `digits` decimals. */
 export function formatNumber(locale: Locale, n: number | null | undefined, digits = 2): string {
   if (n === null || n === undefined || !Number.isFinite(n)) return '–'

@@ -6,7 +6,7 @@ import { LOCALES, LOCALE_NAMES, LOCALE_TAGS, type Locale } from '@/lib/calibrati
 import { useI18n } from '../i18n-context'
 import { initialLocale, saveLocale } from './client'
 
-/** The guest's language: saved choice, else the phone's, else English. */
+/** The guest's language: their saved choice, else English. */
 export function useGuestLocale(): [Locale, (l: Locale) => void] {
   const [locale, set] = useState<Locale>('en')
   useEffect(() => set(initialLocale()), [])

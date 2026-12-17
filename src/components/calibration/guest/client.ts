@@ -1,6 +1,6 @@
 'use client'
 
-import { detectLocale, isLocale, type Locale } from '@/lib/calibration/i18n'
+import { isLocale, type Locale } from '@/lib/calibration/i18n'
 
 /**
  * The phone's side of a guest seat: the bearer token per session code, kept
@@ -54,14 +54,13 @@ export function saveLocale(locale: Locale): void {
   store()?.setItem(LOCALE_KEY, locale)
 }
 
-/** The saved language, else the browser's, else the session's default. */
+/**
+ * The language the cupper picked on this phone, else the session's default,
+ * which is English unless the host set another. The phone's own language is
+ * not used: the pages open in English until the cupper picks one.
+ */
 export function initialLocale(fallback: Locale = 'en'): Locale {
-  const saved = savedLocale()
-  if (saved) return saved
-  if (typeof navigator === 'undefined') return fallback
-  const langs = navigator.languages?.length ? navigator.languages : [navigator.language]
-  const detected = detectLocale(langs, 'en')
-  return detected === 'en' && fallback !== 'en' && !langs.some((l) => l?.toLowerCase().startsWith('en')) ? fallback : detected
+  return savedLocale() ?? fallback
 }
 
 export class ApiError extends Error {

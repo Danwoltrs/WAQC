@@ -18,7 +18,7 @@ import { emptyGrading, isGraded, sanitizeGrading, screenAtOrAbove } from './grad
 import { bearerToken, hashToken, newSessionCode, newToken, normalizeCode } from './tokens'
 import { FORM_TERMS, WHEEL_TERMS } from './i18n/terms'
 import { UI } from './i18n/ui'
-import { defectTerm, detectLocale, formTerm, t, wheelTerm } from './i18n'
+import { defectTerm, formTerm, t, wheelTerm } from './i18n'
 import type { AttributeScaleType } from '@/types/attribute-scales'
 import type { CalibrationForm, ScoreRow } from './types'
 
@@ -255,8 +255,6 @@ describe('i18n', () => {
     expect(wheelTerm('pt', 'Blueberry')).toBe('Blueberry')
     expect(t('pt', 'taint')).toBe('Taint')
     expect(t('pt', 'sample_n', { n: 3 })).toBe('Amostra 3')
-    expect(detectLocale(['fr-FR', 'ja-JP'])).toBe('ja')
-    expect(detectLocale(['de'])).toBe('en')
   })
 })
 
