@@ -38,7 +38,7 @@ export interface SampleStats {
   cups: CupTally[]
   /** Participants who scored this lot at all (any attribute, defect or descriptor). */
   scored_by: number
-  /** Per defect over all cups: cups marked, participants who marked it, mean intensity. */
+  /** Per defect over all cups: distinct cups marked, participants who marked it, mean intensity. */
   defects: { defect: string; cups: number; participants: number; mean_intensity: number }[]
   /** Flavors named on this lot: `count` cuppers, `by` their ids. */
   descriptors: { key: string; path: string[]; count: number; by: string[] }[]
@@ -198,11 +198,11 @@ export function buildResults(input: ResultsInput): Results {
         }
       })
 
-      const defectAgg = new Map<string, { cups: number; participants: Set<string>; intensities: number[] }>()
+      const defectAgg = new Map<string, { cups: Set<number>; participants: Set<string>; intensities: number[] }>()
       for (const r of rows) {
         for (const d of r.cup_defects) {
-          const e = defectAgg.get(d.defect) ?? { cups: 0, participants: new Set<string>(), intensities: [] }
-          e.cups += 1
+          const e = defectAgg.get(d.defect) ?? { cups: new Set<number>(), participants: new Set<string>(), intensities: [] }
+          e.cups.add(d.cup)
           e.participants.add(r.participant_id)
           e.intensities.push(d.intensity)
           defectAgg.set(d.defect, e)
@@ -234,8 +234,8 @@ export function buildResults(input: ResultsInput): Results {
         cups: cupTallies,
         scored_by: rows.filter(hasAnything).length,
         defects: [...defectAgg.entries()]
-          .map(([defect, e]) => ({ defect, cups: e.cups, participants: e.participants.size, mean_intensity: mean(e.intensities) ?? 0 }))
-          .sort((a, b) => b.cups - a.cups || a.defect.localeCompare(b.defect)),
+          .map(([defect, e]) => ({ defect, cups: e.cups.size, participants: e.participants.size, mean_intensity: mean(e.intensities) ?? 0 }))
+          .sort((a, b) => b.participants - a.participants || b.cups - a.cups || a.defect.localeCompare(b.defect)),
         descriptors: tallyByCupper(rows),
         families: [...countBy(descriptors, (p) => p[0]).entries()].map(([family, count]) => ({ family, count })).sort((a, b) => b.count - a.count),
         by_company: [...companies.entries()].map(([company, xs]) => ({ company, n: xs.length, mean: mean(xs) })).sort((a, b) => a.company.localeCompare(b.company)),

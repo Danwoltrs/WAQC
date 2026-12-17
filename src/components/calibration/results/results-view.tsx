@@ -7,7 +7,7 @@ import { defectKind } from '@/lib/calibration/forms'
 import { attributeRows } from '@/lib/calibration/attributes'
 import { isGraded, type Grading } from '@/lib/calibration/grading'
 import type { CalibrationForm, CupLayout, ScoreRow } from '@/lib/calibration/types'
-import { CupRows } from '../cup-rows'
+import { CupMap } from '../cup-map'
 import { cn } from '@/lib/utils'
 import { agreementRows } from '@/lib/calibration/agreement'
 import { AgreementList } from '../agreement-chart'
@@ -37,7 +37,6 @@ export interface ResultsPerson {
 export interface ResultsViewProps {
   results: Results
   form: CalibrationForm
-  cups: number
   /** How the cups stand on the table; the cup chart mirrors it. */
   layout: CupLayout
   samples: ResultsSample[]
@@ -325,33 +324,15 @@ function CalibrationSummary({ results, people, mode }: Pick<ResultsViewProps, 'r
   )
 }
 
-/** The cups of one lot: how many cuppers marked each, and with what. */
-function CupHeat({ stats, form, layout, n, myScore }: { stats: SampleStats; form: CalibrationForm; layout: CupLayout; n: number; myScore?: ScoreRow }) {
+/** The cups of one lot as they stood, what each was rejected for, then the detail per defect. */
+function CupHeat({ stats, form, layout, myScore }: { stats: SampleStats; form: CalibrationForm; layout: CupLayout; myScore?: ScoreRow }) {
   const i = useI18n()
   const defOf = new Map(form.defects.map((d) => [d.name, d] as const))
-  const byCup = new Map(stats.cups.map((c) => [c.cup, c] as const))
+  const mine = useMemo(() => new Set(myScore?.cup_defects.map((d) => d.cup) ?? []), [myScore])
   return (
     <div className="space-y-4">
-      <CupRows cups={stats.cups.length} layout={layout} gap={8} min={44} max={64}>
-        {(cup) => {
-          const c = byCup.get(cup)!
-          const share = n ? c.flagged / n : 0
-          const mine = myScore?.cup_defects.find((d) => d.cup === c.cup)
-          return (
-            <div
-              className={cn('flex h-full w-full flex-col items-center justify-center rounded-full text-[12px] tabular-nums', mine && 'ring-[3px] ring-[var(--cal-you)]')}
-              style={{ background: c.flagged ? `rgba(239, 68, 68, ${0.15 + 0.75 * share})` : undefined, border: c.flagged ? undefined : '1.5px solid hsl(var(--border))' }}
-              title={c.defects.map((d) => `${i.defect(d.defect)} ×${d.count}`).join(', ')}
-            >
-              <span className="text-[10px] opacity-70">{i.t('cup_n', { n: c.cup })}</span>
-              <span className={cn('text-[16px] font-semibold', share > 0.5 && 'text-white')}>{c.flagged}</span>
-            </div>
-          )
-        }}
-      </CupRows>
-      {stats.defects.length === 0 ? (
-        <p className="text-[13px] text-muted-foreground">{i.t('no_defects')}</p>
-      ) : (
+      <CupMap cups={stats.cups} layout={layout} unit="0.27em" mine={mine} className="mx-auto" />
+      {stats.defects.length > 0 && (
         <ul className="space-y-1.5 text-[13px]">
           {stats.defects.map((d) => {
             const def = defOf.get(d.defect)
@@ -521,7 +502,7 @@ function StaffMatrix({ results, samples, people }: Pick<ResultsViewProps, 'resul
   )
 }
 
-export function ResultsView({ results, form, cups, layout, samples, people, myScores = [], mode, shared = false }: ResultsViewProps) {
+export function ResultsView({ results, form, layout, samples, people, myScores = [], mode, shared = false }: ResultsViewProps) {
   const i = useI18n()
   const [focus, setFocus] = useState<string | 'all'>('all')
   const focused = focus === 'all' ? null : results.samples.find((s) => s.sample_id === focus) ?? null
@@ -593,7 +574,7 @@ export function ResultsView({ results, form, cups, layout, samples, people, mySc
             </Card>
             <div className={cn('grid gap-3 sm:gap-4', graded && 'lg:grid-cols-2')}>
               <Card title={i.t('defects_found')} hint={`${label(focused.sample_id)} · ${i.t('cuppers')}: ${focused.scored_by}`}>
-                <CupHeat stats={focused} form={form} layout={layout} n={focused.scored_by} myScore={myScoreFor(focused.sample_id)} />
+                <CupHeat stats={focused} form={form} layout={layout} myScore={myScoreFor(focused.sample_id)} />
               </Card>
               {graded && (
                 <Card title={i.t('green_grading')} hint={`${label(focused.sample_id)} · Wolthers`}>
@@ -604,20 +585,21 @@ export function ResultsView({ results, form, cups, layout, samples, people, mySc
           </>
         ) : (
           <Card title={i.t('defects_found')}>
-            {results.samples.every((s) => s.defects.length === 0) ? (
-              <p className="text-[13px] text-muted-foreground">{i.t('no_defects')}</p>
-            ) : (
-              <ul className="space-y-2 text-[13px]">
-                {results.samples.filter((s) => s.defects.length).map((s) => (
-                  <li key={s.sample_id} className="flex flex-wrap items-baseline justify-between gap-x-3">
-                    <button type="button" onClick={() => setFocus(s.sample_id)} className="font-medium underline-offset-2 hover:underline">{label(s.sample_id)}</button>
-                    <span className="text-muted-foreground">
-                      {s.defects.map((d) => `${i.defect(d.defect)} (${d.cups})`).join(', ')} · {i.t('cups_flagged')}: {s.cups.filter((c) => c.flagged > 0).length}/{cups}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <ul className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+              {results.samples.map((s) => (
+                <li key={s.sample_id} className="min-w-0 space-y-2">
+                  <button type="button" onClick={() => setFocus(s.sample_id)} className="block max-w-full truncate text-[13px] font-medium underline-offset-2 hover:underline">
+                    {label(s.sample_id)}
+                  </button>
+                  <CupMap
+                    cups={s.cups}
+                    layout={layout}
+                    unit="0.22em"
+                    mine={new Set(myScoreFor(s.sample_id)?.cup_defects.map((d) => d.cup) ?? [])}
+                  />
+                </li>
+              ))}
+            </ul>
           </Card>
         )}
 

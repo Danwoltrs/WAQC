@@ -534,7 +534,6 @@ function StaffResultsPanel({ id, live, status }: { id: string; live: boolean; st
           mode="staff"
           results={r.results}
           form={r.session.form}
-          cups={r.session.cups_per_sample}
           layout={r.session.cup_layout}
           samples={r.samples.map((s) => ({ id: s.id, position: s.position, name: s.name, grading: s.grading }))}
           people={people}

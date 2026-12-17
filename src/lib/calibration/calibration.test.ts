@@ -171,7 +171,8 @@ describe('stats', () => {
     const s1 = res.samples[0]
     expect(s1).toMatchObject({ n: 3, mean: 20, median: 20, min: 18, max: 22, host_mean: 20, scored_by: 3 })
     expect(s1.cups[1]).toEqual({ cup: 2, flagged: 2, defects: [{ defect: 'Earthy', count: 2, mean_intensity: 3, taint: 1, fault: 1 }] })
-    expect(s1.defects).toEqual([{ defect: 'Earthy', cups: 2, participants: 2, mean_intensity: 3 }])
+    // two cuppers on the same cup: one cup, two cuppers
+    expect(s1.defects).toEqual([{ defect: 'Earthy', cups: 1, participants: 2, mean_intensity: 3 }])
     expect(s1.descriptors[0]).toEqual({ key: 'Sweet>Brown Sugar>Honey', path: ['Sweet', 'Brown Sugar', 'Honey'], count: 2, by: ['g1', 'g2'] })
     expect(s1.families).toEqual([{ family: 'Sweet', count: 2 }, { family: 'Floral', count: 1 }])
     expect(s1.by_company).toEqual([{ company: 'Dunkin', n: 2, mean: 20 }, { company: 'Wolthers', n: 1, mean: 20 }])
@@ -272,6 +273,58 @@ describe('cupRows', () => {
   })
 })
 
+describe('cup map', () => {
+  const cups = (n: number, marks: Record<number, [number, string]> = {}) =>
+    Array.from({ length: n }, (_, k) => ({ cup: k + 1, flagged: marks[k + 1]?.[0] ?? 0, label: marks[k + 1]?.[1] ?? '' }))
+
+  it('draws clean cups with no callouts', async () => {
+    const { cupMapGeometry } = await import('./cup-map')
+    const g = cupMapGeometry(cups(5), 'row')
+    expect(g.cups.map((c) => c.cup)).toEqual([1, 2, 3, 4, 5])
+    expect(g.callouts).toEqual([])
+    expect(new Set(g.cups.map((c) => c.y)).size).toBe(1)
+  })
+
+  it('stacks the callouts under a row, nearest cup on top, all inside the drawing', async () => {
+    const { cupMapGeometry } = await import('./cup-map')
+    const g = cupMapGeometry(cups(6, { 2: [3, 'Phenol (rio)'], 5: [1, 'Harsh'] }), 'row')
+    expect(g.callouts.map((c) => c.cup)).toEqual([5, 2])
+    const [first, second] = g.callouts
+    const cupY = g.cups[0].y
+    expect(first.above).toBe(false)
+    expect(first.dot[1]).toBeGreaterThan(cupY)
+    expect(second.dot[1]).toBeGreaterThan(first.dot[1])
+    // one column of labels, starting just right of the rightmost rejected cup
+    expect(first.dot[0]).toBe(second.dot[0])
+    expect(first.dot[0]).toBeGreaterThan(g.cups[4].x)
+    for (const c of g.callouts) {
+      expect(c.path.startsWith('M')).toBe(true)
+      expect(c.text[0]).toBeGreaterThan(c.dot[0])
+      expect(c.text[1]).toBeLessThan(g.height)
+    }
+    expect(g.width).toBeGreaterThan(g.callouts[0].text[0])
+  })
+
+  it('sends the top row of two rows above and the bottom row below', async () => {
+    const { cupMapGeometry } = await import('./cup-map')
+    const g = cupMapGeometry(cups(6, { 1: [1, 'Woody'], 6: [2, 'Earthy'] }), 'two_rows')
+    const byCup = new Map(g.callouts.map((c) => [c.cup, c] as const))
+    expect(byCup.get(1)!.above).toBe(true)
+    expect(byCup.get(6)!.above).toBe(false)
+    const topCup = g.cups.find((c) => c.cup === 1)!
+    expect(byCup.get(1)!.dot[1]).toBeLessThan(topCup.y)
+    expect(Math.min(...g.callouts.map((c) => c.text[1]))).toBeGreaterThan(0)
+  })
+
+  it('draws an upright line sideways and names several defects with their counts', async () => {
+    const { cupLabel, cupMapGeometry } = await import('./cup-map')
+    expect(new Set(cupMapGeometry(cups(4), 'column').cups.map((c) => c.y)).size).toBe(1)
+    const name = (d: string) => d.toUpperCase()
+    expect(cupLabel([{ defect: 'rio', count: 2 }], name)).toBe('RIO')
+    expect(cupLabel([{ defect: 'rio', count: 2 }, { defect: 'harsh', count: 1 }], name)).toBe('RIO ×2, HARSH')
+  })
+})
+
 describe('calibration report', () => {
   it('orders notes guests first by company, the Wolthers reference last, and splits them over slides', async () => {
     const { noteOrder, chunkNotes } = await import('./report')
@@ -314,6 +367,7 @@ describe('calibration report', () => {
           values: [{ v: 7, who: 'cupper' as const, by: 'p2' }, { v: 8, who: 'host' as const, by: 'p3' }],
         }],
         defects: [],
+        cups: [{ cup: 1, flagged: 0, defects: [] }],
         notes: [n('p1', 'Sarah', "Dunkin'"), n('p2', 'Joost', 'Ahold'), n('p3', 'Ana', 'Wolthers', true)],
       }],
       ranking: [],

@@ -9,12 +9,13 @@ import {
 import { defectBars, isGraded, screenBars, type Grading } from '@/lib/calibration/grading'
 import { NODES, VIEW, arcPathD } from '@/lib/cva/flavor-wheel-data'
 import type { CalibrationReport, ReportLot, ReportNote, ReportPerson } from '@/lib/calibration/report'
-import type { CalibrationSample } from '@/lib/calibration/types'
+import type { CalibrationSample, CupLayout } from '@/lib/calibration/types'
+import { CUP_CLEAN, CUP_CLEAN_EDGE, CUP_REJECTED, cupLabel, cupMapGeometry } from '@/lib/calibration/cup-map'
 
 /**
  * The calibration report as a PDF: what the TV shows, slide for page, in the
  * reader's language. A cover with the table; per lot a page of aromas and
- * flavors and defects by name with how many cuppers named each, then every
+ * flavors, the cups as they stood with what each was rejected for, then every
  * note, and a page of attributes (the table's radar in a personal
  * calibration, every cupper against the reference when the table agreed to
  * share) with the green grading when Wolthers graded the lot; then the
@@ -86,11 +87,8 @@ const s = StyleSheet.create({
   facts: { fontSize: 9, color: MUTED, marginTop: 4, lineHeight: 1.4 },
   section: { marginBottom: 16 },
   sectionTitle: { fontSize: 7.5, fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase', color: MUTED, marginBottom: 7 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap' },
   chip: { flexDirection: 'row', alignItems: 'center', backgroundColor: CHIP, borderRadius: 9, paddingVertical: 2.5, paddingLeft: 7, paddingRight: 3, marginRight: 4, marginBottom: 4 },
-  chipDot: { width: 6, height: 6, borderRadius: 3, marginRight: 4 },
   chipLabel: { fontSize: 9, fontWeight: 700, lineHeight: 1.2 },
-  chipCount: { fontSize: 7.5, color: MUTED, backgroundColor: '#ffffff', borderRadius: 6, minWidth: 14, paddingHorizontal: 3, marginLeft: 4, textAlign: 'center', lineHeight: 1.3 },
   hint: { fontSize: 7.5, color: MUTED, marginTop: 3, lineHeight: 1.4 },
   flavors: { flexDirection: 'row', alignItems: 'flex-start' },
   hub: { position: 'absolute', left: 0, right: 0, top: WHEEL_HUB_TOP, alignItems: 'center' },
@@ -149,12 +147,54 @@ function Footer({ title }: { title: string }) {
   )
 }
 
-function Chip({ label, count, color }: { label: string; count: number; color?: string }) {
+/* ---------- cups: as they stood, rejected ones called out ---------- */
+
+/** Points per unit of the cup map: a 19 pt cup, 8.4 pt labels. */
+const CUP_UNIT = 1.9
+
+function CupMapView({ lot, layout, locale }: { lot: ReportLot; layout: CupLayout; locale: Locale }) {
+  const g = cupMapGeometry(
+    lot.cups.map((c) => ({ cup: c.cup, flagged: c.flagged, label: cupLabel(c.defects, (d) => defectTerm(locale, d)) })),
+    layout,
+  )
+  const k = Math.min(CUP_UNIT, CW / g.width)
+  const W = g.width * k
+  const label = g.font * k
+  const count = g.r * 1.05 * k
   return (
-    <View style={s.chip} wrap={false}>
-      {color && <View style={[s.chipDot, { backgroundColor: color }]} />}
-      <Text style={s.chipLabel}>{label}</Text>
-      <Text style={s.chipCount}>{count}</Text>
+    <View style={{ width: W, height: g.height * k, position: 'relative' }} wrap={false}>
+      <Svg width={W} height={g.height * k} viewBox={`0 0 ${g.width} ${g.height}`}>
+        {g.callouts.map((c) => <Path key={`l${c.cup}`} d={c.path} fill="none" stroke={MUTED} strokeWidth={0.3} strokeLinecap="round" />)}
+        {g.cups.map((c) => (
+          <Circle
+            key={c.cup}
+            cx={c.x}
+            cy={c.y}
+            r={c.flagged ? g.r : g.r - 0.3}
+            fill={c.flagged ? CUP_REJECTED : CUP_CLEAN}
+            stroke={c.flagged ? CUP_REJECTED : CUP_CLEAN_EDGE}
+            strokeWidth={c.flagged ? 0 : 0.6}
+          />
+        ))}
+        {g.callouts.map((c) => <Circle key={`d${c.cup}`} cx={c.dot[0]} cy={c.dot[1]} r={0.75} fill={MUTED} />)}
+      </Svg>
+      {/* Svg text does not render: the counts and the labels are laid over the drawing. */}
+      {g.cups.filter((c) => c.flagged > 1).map((c) => (
+        <Text
+          key={`n${c.cup}`}
+          style={{ position: 'absolute', left: (c.x - g.r) * k, top: c.y * k - count * 0.6, width: g.r * 2 * k, fontSize: count, lineHeight: 1.2, fontWeight: 700, color: '#ffffff', textAlign: 'center' }}
+        >
+          {c.flagged}
+        </Text>
+      ))}
+      {g.callouts.map((c) => (
+        <Text
+          key={`t${c.cup}`}
+          style={{ position: 'absolute', left: c.text[0] * k, top: c.text[1] * k - label * 0.6, width: Math.min(CW, W + 40) - c.text[0] * k, fontSize: label, lineHeight: 1.2, color: INK }}
+        >
+          {c.label}
+        </Text>
+      ))}
     </View>
   )
 }
@@ -317,8 +357,8 @@ function CoverPage({ report, locale, showLots, logo, page }: { report: Calibrati
   )
 }
 
-function LotPage({ lot, locale, showNames, showLots, logo, page, sessionTitle }: {
-  lot: ReportLot; locale: Locale; showNames: boolean; showLots: boolean; logo: string | null; page: Style; sessionTitle: string
+function LotPage({ lot, layout, locale, showNames, showLots, logo, page, sessionTitle }: {
+  lot: ReportLot; layout: CupLayout; locale: Locale; showNames: boolean; showLots: boolean; logo: string | null; page: Style; sessionTitle: string
 }) {
   const sample = lot.sample
   const title = lotTitle(locale, sample, showLots)
@@ -352,13 +392,7 @@ function LotPage({ lot, locale, showNames, showLots, logo, page, sessionTitle }:
       </Section>
 
       <Section title={t(locale, 'defects_found')} locale={locale}>
-        {lot.defects.length === 0 ? (
-          <Text style={s.empty}>{t(locale, 'no_defects')}</Text>
-        ) : (
-          <View style={s.chips}>
-            {lot.defects.map((d) => <Chip key={d.defect} label={defectTerm(locale, d.defect)} count={d.cuppers} />)}
-          </View>
-        )}
+        <CupMapView lot={lot} layout={layout} locale={locale} />
       </Section>
 
       <Section title={t(locale, 'notes')} locale={locale}>
@@ -753,7 +787,7 @@ export function CalibrationReportDocument({ report, locale, fontFamily, showName
       <CoverPage report={report} locale={locale} showLots={showLots} logo={logo} page={page} />
       {report.lots.map((lot) => (
         <React.Fragment key={lot.sample.id}>
-          <LotPage lot={lot} locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} sessionTitle={report.session.title} />
+          <LotPage lot={lot} layout={report.session.cup_layout} locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} sessionTitle={report.session.title} />
           {hasAttributesPage(lot, showLots) && (
             <AttributesPage lot={lot} report={report} locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} />
           )}

@@ -4,11 +4,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ChevronLeft, ChevronRight, Download, Loader2, Maximize2, Minimize2 } from 'lucide-react'
 import { LOCALE_TAGS, LOCALES, LOCALE_NAMES, isLocale, type Locale } from '@/lib/calibration/i18n'
 import { chunkNotes, type CalibrationReport, type ReportLot, type ReportNote } from '@/lib/calibration/report'
-import type { CalibrationSample } from '@/lib/calibration/types'
+import type { CalibrationSample, CupLayout } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
 import { isGraded } from '@/lib/calibration/grading'
 import { AgreementList, AgreementWheel } from '../agreement-chart'
 import { AttributeGrid, AttributeRadar, GradingChart } from '../attribute-charts'
+import { CupMap } from '../cup-map'
 import { downloadPdf } from '../download-report'
 import { CalibrationI18nProvider, useI18n } from '../i18n-context'
 import { staffApi } from '../staff/api'
@@ -32,9 +33,10 @@ const REFRESH_MS = 20_000
 const IDLE_MS = 2500
 
 /**
- * Per lot: flavors, defects and notes (the notes run on as they need), then
- * the attributes, then the green grading when Wolthers graded the lot. The
- * grading stays off while the lot names are hidden, as on the guests' phones.
+ * Per lot: flavors, the cups with what they were rejected for, and notes (the
+ * notes run on as they need), then the attributes, then the green grading
+ * when Wolthers graded the lot. The grading stays off while the lot names
+ * are hidden, as on the guests' phones.
  */
 function slidesFor(report: CalibrationReport, showLots: boolean): Slide[] {
   const out: Slide[] = [{ key: 'title', kind: 'title' }]
@@ -231,7 +233,7 @@ function SlideView({ slide, report, showNames, showLots }: { slide: Slide; repor
   if (slide.kind === 'ranking') return <RankingSlide report={report} showNames={showNames} showLots={showLots} />
   if (slide.kind === 'attributes') return <AttributesSlide slide={slide} report={report} showNames={showNames} showLots={showLots} />
   if (slide.kind === 'grading') return <GradingSlide slide={slide} showLots={showLots} />
-  return <LotSlide slide={slide} showNames={showNames} showLots={showLots} />
+  return <LotSlide slide={slide} layout={report.session.cup_layout} showNames={showNames} showLots={showLots} />
 }
 
 const heading = 'text-[0.62em] font-semibold uppercase tracking-[0.08em] text-muted-foreground'
@@ -316,7 +318,7 @@ function Fit({ children }: { children: ReactNode }) {
   )
 }
 
-function LotSlide({ slide, showNames, showLots }: { slide: Extract<Slide, { kind: 'lot' }>; showNames: boolean; showLots: boolean }) {
+function LotSlide({ slide, layout, showNames, showLots }: { slide: Extract<Slide, { kind: 'lot' }>; layout: CupLayout; showNames: boolean; showLots: boolean }) {
   const i = useI18n()
   const { lot, notes, part, parts } = slide
   const s = lot.sample
@@ -356,15 +358,7 @@ function LotSlide({ slide, showNames, showLots }: { slide: Extract<Slide, { kind
               </section>
               <section>
                 <h3 className={cn(heading, 'mb-[0.8em]')}>{i.t('defects_found')}</h3>
-                {lot.defects.length === 0 ? (
-                  <p className="text-muted-foreground">{i.t('no_defects')}</p>
-                ) : (
-                  <div className="flex flex-wrap gap-[0.4em]">
-                    {lot.defects.map((d) => (
-                      <Chip key={d.defect} label={i.defect(d.defect)} count={d.cuppers} />
-                    ))}
-                  </div>
-                )}
+                <CupMap cups={lot.cups} layout={layout} unit="0.2em" />
               </section>
             </div>
             {notesBlock}
@@ -408,17 +402,6 @@ function GradingSlide({ slide, showLots }: { slide: Extract<Slide, { kind: 'grad
         <GradingChart grading={s.grading} className="text-[1.15em]" />
       </Fit>
     </>
-  )
-}
-
-/** A defect by name, with how many cuppers marked it. */
-function Chip({ label, count, color }: { label: string; count: number; color?: string }) {
-  return (
-    <span className={cn('inline-flex items-center gap-[0.4em] rounded-full bg-muted py-[0.25em] pr-[0.35em] text-[0.85em]', color ? 'pl-[0.55em]' : 'pl-[0.8em]')}>
-      {color && <span className="h-[0.6em] w-[0.6em] shrink-0 rounded-full" style={{ background: color }} aria-hidden />}
-      <span className="font-medium">{label}</span>
-      <span className="min-w-[1.5em] rounded-full bg-background px-[0.4em] text-center text-[0.8em] tabular-nums text-muted-foreground">{count}</span>
-    </span>
   )
 }
 

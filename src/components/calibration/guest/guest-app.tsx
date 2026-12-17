@@ -341,7 +341,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
     body = (
       <div className="space-y-3">
         <Notice body={i.t('session_closed')} />
-        <ResultsTab results={results} form={data.session.form} cups={data.session.cups_per_sample} layout={data.session.cup_layout} shared={data.session.share_results} myScores={[]} onLoad={loadResults} />
+        <ResultsTab results={results} form={data.session.form} layout={data.session.cup_layout} shared={data.session.share_results} myScores={[]} onLoad={loadResults} />
       </div>
     )
   } else if (tab === 'ranking') {
@@ -380,7 +380,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
           errorLabel={i.t('error_generic')}
           fallbackName={`calibration-report-${locale}.pdf`}
         />
-        <ResultsTab results={results} form={data.session.form} cups={data.session.cups_per_sample} layout={data.session.cup_layout} shared={data.session.share_results} myScores={myScores} onLoad={loadResults} />
+        <ResultsTab results={results} form={data.session.form} layout={data.session.cup_layout} shared={data.session.share_results} myScores={myScores} onLoad={loadResults} />
         {!data.account && (
           <section className="py-2">
             <AccountPanel account={null} code={code} />
@@ -518,7 +518,7 @@ function TabButton({ on, onClick, icon, label, dot }: { on: boolean; onClick: ()
   )
 }
 
-function ResultsTab({ results, form, cups, layout, shared, myScores, onLoad }: { results: GuestResults | null; form: CalibrationForm; cups: number; layout: CupLayout; shared: boolean; myScores: ScoreRow[]; onLoad: () => void }) {
+function ResultsTab({ results, form, layout, shared, myScores, onLoad }: { results: GuestResults | null; form: CalibrationForm; layout: CupLayout; shared: boolean; myScores: ScoreRow[]; onLoad: () => void }) {
   const i = useI18n()
   useEffect(() => {
     if (!results) onLoad()
@@ -529,7 +529,6 @@ function ResultsTab({ results, form, cups, layout, shared, myScores, onLoad }: {
       mode="guest"
       results={results.results}
       form={form}
-      cups={cups}
       layout={layout}
       samples={results.samples.map((s) => ({ id: s.id, position: s.position, name: s.name, hidden: s.hidden, grading: s.grading }))}
       people={results.participants.map((p) => ({ id: p.id, name: p.name ?? null, company: p.company, is_host: p.is_host, is_me: p.is_me }))}
