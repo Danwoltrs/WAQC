@@ -369,9 +369,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
       <div className="space-y-3">
         <div className="flex items-end justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[12px] font-medium uppercase tracking-wide text-muted-foreground">
-              {active.hidden ? i.t('blind_sample') : i.t('sample_n', { n: active.position })}
-            </p>
+            {active.hidden && <p className="text-[12px] font-medium uppercase tracking-wide text-muted-foreground">{i.t('blind_sample')}</p>}
             <h2 className="truncate text-[22px] font-semibold leading-tight">{sampleTitle(active, i.t)}</h2>
           </div>
           <span className={cn('shrink-0 text-[12px]', st === 'error' ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground')} aria-live="polite">
