@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { computeTotal, isComplete } from '@/lib/calibration/forms'
 import { LOCALE_TAGS, type Locale } from '@/lib/calibration/i18n'
 import type { Results } from '@/lib/calibration/stats'
-import type { CalibrationForm, CompanyRole, CupLayout, Participant, ScoreInput, ScoreRow, SessionStatus } from '@/lib/calibration/types'
+import type { CalibrationForm, CompanyRole, CupLayout, DefectKind, Participant, ScoreInput, ScoreRow, SessionStatus } from '@/lib/calibration/types'
 import { findTableCompany } from '@/lib/calibration/table-companies'
 import { isValidEmail } from '@/lib/html'
 import { cn } from '@/lib/utils'
@@ -337,6 +337,13 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
     await load()
   }
 
+  // Defects this cupper added on any lot (only those carry a kind), offered on every lot
+  const addedDefects = useMemo(() => {
+    const out = new Map<string, DefectKind>()
+    for (const d of Object.values(drafts)) for (const m of d.cup_defects) if (m.kind && !out.has(m.defect)) out.set(m.defect, m.kind)
+    return [...out].map(([name, kind]) => ({ name, kind }))
+  }, [drafts])
+
   // ---- render ----
   const form = data?.session.form
   const me = data?.me ?? null
@@ -433,6 +440,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
           onChange={(v) => changeScore(active.id, v)}
           readOnly={readOnly}
           wide={wide}
+          addedDefects={addedDefects}
         />
       </div>
     )

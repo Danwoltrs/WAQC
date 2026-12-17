@@ -1,10 +1,11 @@
 'use client'
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Plus } from 'lucide-react'
 import { BottomSheet, BottomSheetContent, BottomSheetDescription, BottomSheetTitle } from '@/components/ui/bottom-sheet'
 import { cupRows } from '@/lib/calibration/cups'
-import { defectKind, intensityChoices } from '@/lib/calibration/forms'
-import type { CalibrationDefect, CupDefect, CupLayout } from '@/lib/calibration/types'
+import { addedDefectMax, cleanDefectName, defectKind, intensityChoices, markKind } from '@/lib/calibration/forms'
+import { DEFECT_NAME_MAX, type CalibrationDefect, type CupDefect, type CupLayout, type DefectKind } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
 import { useI18n } from '../i18n-context'
 
@@ -16,10 +17,22 @@ export interface CupGridProps {
   value: CupDefect[]
   onChange: (v: CupDefect[]) => void
   disabled?: boolean
+  /** Defects this cupper added on other lots, offered again here. */
+  added?: AddedDefect[]
+}
+
+/** A defect a cupper added (not on the form), with the kind they chose. */
+export interface AddedDefect {
+  name: string
+  kind: DefectKind
 }
 
 const FAULT = '#ef4444'
 const TAINT = '#d97706'
+const tint = (kind: DefectKind) => (kind === 'fault' ? FAULT : TAINT)
+
+/** A line of the cup panel: a form defect, or one the cupper added with its kind. */
+type DefectRow = { name: string; label: string; def?: CalibrationDefect; kind?: DefectKind }
 
 /** How long the chosen intensity stays in view before the panel slides away. */
 const CLOSE_AFTER_MS = 350
@@ -35,7 +48,7 @@ export function CupDots({ cups, defects, value }: { cups: number; defects: Calib
     <span className="flex items-center gap-[3px]">
       {Array.from({ length: cups }, (_, k) => k + 1).map((cup) => {
         const d = byCup.get(cup)
-        const color = d ? (defectKind(defOf.get(d.defect), d.intensity) === 'fault' ? FAULT : TAINT) : undefined
+        const color = d ? tint(markKind(defOf.get(d.defect), d)) : undefined
         return <span key={cup} className={cn('h-[7px] w-[7px] rounded-full', !d && 'border border-muted-foreground/40')} style={{ background: color }} />
       })}
     </span>
@@ -55,28 +68,34 @@ const ASSUMED_WIDTH = 358
  * so the state never rests on colour alone. Tapping a cup opens the defect
  * panel.
  */
-export function CupGrid({ cups, layout, defects, value, onChange, disabled }: CupGridProps) {
+export function CupGrid({ cups, layout, defects, value, onChange, disabled, added = [] }: CupGridProps) {
   const i = useI18n()
   const [open, setOpen] = useState<number | null>(null)
-  // The defect type tapped in the panel, held until an intensity is picked
-  const [pick, setPick] = useState<string | null>(null)
+  // The defect row showing its intensities; the "add a defect" row and what is typed in it
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [draft, setDraft] = useState<AddedDefect>({ name: '', kind: 'taint' })
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const cancelClose = () => {
     if (closeTimer.current) clearTimeout(closeTimer.current)
     closeTimer.current = null
   }
   useEffect(() => cancelClose, [])
+  const byCup = new Map(value.map((d) => [d.cup, d] as const))
+  const defOf = new Map(defects.map((d) => [d.name, d] as const))
+  const addedMax = addedDefectMax(defects)
+
   const openCup = (cup: number) => {
     cancelClose()
-    setPick(null)
+    setExpanded(byCup.get(cup)?.defect ?? null)
+    setAdding(false)
+    setDraft({ name: '', kind: 'taint' })
     setOpen(cup)
   }
   const close = () => {
     cancelClose()
     setOpen(null)
   }
-  const byCup = new Map(value.map((d) => [d.cup, d] as const))
-  const defOf = new Map(defects.map((d) => [d.name, d] as const))
 
   const set = (cup: number, next: CupDefect | null) => {
     const rest = value.filter((d) => d.cup !== cup)
@@ -87,7 +106,7 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled }: Cu
     const words = i.defect(name).split(/[\s/()（）]+/).filter(Boolean)
     const first = words[0] ?? ''
     // CJK names read best by their first two characters; Latin by initials.
-    return /[　-鿿]/.test(first) ? [...first].slice(0, 2).join('') : words.slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')
+    return /[\u3000-\u9fff]/.test(first) ? [...first].slice(0, 2).join('') : words.slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')
   }
 
   // While the panel slides away it keeps showing the cup it had
@@ -95,28 +114,37 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled }: Cu
   if (open !== null) shownRef.current = open
   const shown = open ?? shownRef.current
   const current = shown !== null ? byCup.get(shown) ?? null : null
-  const chosen = pick ?? current?.defect ?? null
-  const chosenDef = chosen ? defOf.get(chosen) : undefined
 
-  /** Save the cup with this intensity, then let the panel slide away so the cup shows its colour. */
-  const choose = (cup: number, intensity: number) => {
-    if (!chosen) return
-    set(cup, { cup, defect: chosen, intensity })
+  // The form's defects, then the ones this cupper added (here or on other lots)
+  const own = new Map<string, DefectKind>()
+  for (const a of [...added, ...value.filter((d) => d.kind).map((d) => ({ name: d.defect, kind: d.kind! }))]) {
+    if (!defOf.has(a.name) && !own.has(a.name)) own.set(a.name, a.kind)
+  }
+  const defectRows: DefectRow[] = [
+    ...defects.map((d) => ({ name: d.name, label: i.defect(d.name), def: d })),
+    ...[...own].map(([name, kind]) => ({ name, label: name, kind })),
+  ]
+
+  /** Save the cup, then let the panel slide away so the cup shows its colour. */
+  const mark = (cup: number, next: CupDefect) => {
+    set(cup, next)
     cancelClose()
     closeTimer.current = setTimeout(() => {
       closeTimer.current = null
       setOpen(null)
     }, CLOSE_AFTER_MS)
   }
+  const choose = (cup: number, row: DefectRow, intensity: number) =>
+    mark(cup, row.def ? { cup, defect: row.name, intensity } : { cup, defect: row.name, intensity, kind: row.kind })
 
-  /** Done: a new type on a marked cup keeps its intensity; a type with no intensity yet is dropped. */
-  const done = () => {
-    if (shown !== null && current && pick && pick !== current.defect) {
-      const def = defOf.get(pick)
-      set(shown, { cup: shown, defect: pick, intensity: Math.min(current.intensity, def?.max_intensity ?? current.intensity) })
-    }
-    close()
+  /** A defect typed in: one on the form (any case) is that one; else it keeps the kind chosen. */
+  const draftName = cleanDefectName(draft.name)
+  const addAndChoose = (cup: number, intensity: number) => {
+    if (!draftName) return
+    const onForm = defects.find((d) => d.name.toLowerCase() === draftName.toLowerCase())
+    mark(cup, onForm ? { cup, defect: onForm.name, intensity: Math.min(intensity, onForm.max_intensity) } : { cup, defect: draftName, intensity, kind: draft.kind })
   }
+  const kindName = (k: DefectKind) => (k === 'fault' ? i.t('fault') : i.t('taint'))
 
   // The row width, measured, so the circles can share it
   const boxRef = useRef<HTMLDivElement>(null)
@@ -140,8 +168,7 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled }: Cu
 
   const circle = (cup: number) => {
     const d = byCup.get(cup)
-    const kind = d ? defectKind(defOf.get(d.defect), d.intensity) : null
-    const color = kind === 'fault' ? FAULT : kind === 'taint' ? TAINT : undefined
+    const color = d ? tint(markKind(defOf.get(d.defect), d)) : undefined
     return (
       <button
         key={cup}
@@ -182,60 +209,113 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled }: Cu
         ))}
       </div>
 
-      <BottomSheet open={open !== null} onOpenChange={(o) => !o && done()}>
-        <BottomSheetContent className="max-h-[88dvh] overflow-y-auto px-5">
-          <BottomSheetTitle className="mb-4 text-[16px] font-semibold">{shown !== null ? i.t('cup_n', { n: shown }) : ''}</BottomSheetTitle>
+      <BottomSheet open={open !== null} onOpenChange={(o) => !o && close()}>
+        <BottomSheetContent className="max-h-[88dvh] overflow-y-auto px-4 sm:px-5">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <BottomSheetTitle className="text-[16px] font-semibold">{shown !== null ? i.t('cup_n', { n: shown }) : ''}</BottomSheetTitle>
+            <span className="flex items-center gap-3 text-[11px] text-muted-foreground" aria-hidden>
+              <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: TAINT }} />{i.t('taint')}</span>
+              <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: FAULT }} />{i.t('fault')}</span>
+            </span>
+          </div>
           <BottomSheetDescription className="sr-only">{i.t('cups_hint')}</BottomSheetDescription>
           {shown !== null && (
-            <div className="space-y-5">
-              <div>
-                <p className="mb-2 text-[12px] font-medium uppercase tracking-wide text-muted-foreground">{i.t('defect')}</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {defects.map((def) => {
-                    const active = chosen === def.name
-                    return (
+            <div className="space-y-3">
+              <ul className="divide-y-[0.5px] divide-border overflow-hidden rounded-[12px] border-[0.5px] border-border">
+                {defectRows.map((r) => {
+                  const isOpen = expanded === r.name && !adding
+                  const marked = current?.defect === r.name ? current : null
+                  const markedKind = marked ? markKind(r.def, marked) : null
+                  return (
+                    <li key={r.name}>
                       <button
-                        key={def.name}
                         type="button"
-                        aria-pressed={active}
-                        onClick={() => { cancelClose(); setPick(def.name) }}
-                        className={cn('min-h-[40px] rounded-full border-[0.5px] border-border px-3 text-[13px]', active ? 'border-transparent bg-foreground text-background' : 'bg-background')}
+                        aria-expanded={isOpen}
+                        onClick={() => { cancelClose(); setAdding(false); setExpanded(isOpen ? null : r.name) }}
+                        className={cn('flex min-h-[44px] w-full items-center gap-2 px-3 text-left', isOpen && 'bg-muted/60')}
                       >
-                        {i.defect(def.name)}
+                        <span className="min-w-0 flex-1 truncate text-[14px]">{r.label}</span>
+                        {marked && markedKind ? (
+                          <span className="shrink-0 rounded-full px-2 py-0.5 text-[12px] font-semibold tabular-nums text-white" style={{ background: tint(markedKind) }}>
+                            {marked.intensity} · {kindName(markedKind)}
+                          </span>
+                        ) : r.kind ? (
+                          <span className="shrink-0 text-[11px] text-muted-foreground">{kindName(r.kind)}</span>
+                        ) : null}
                       </button>
-                    )
-                  })}
-                </div>
-              </div>
-              {chosenDef && (
-                <div>
-                  <p className="mb-2 text-[12px] font-medium uppercase tracking-wide text-muted-foreground">{i.t('intensity')}</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {intensityChoices(chosenDef).map((n) => {
-                      const kind = defectKind(chosenDef, n)
-                      const active = current?.defect === chosen && current.intensity === n
-                      return (
-                        <button
-                          key={n}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => choose(shown, n)}
-                          className={cn('flex h-12 min-w-12 flex-col items-center justify-center rounded-[12px] border-[0.5px] border-border px-2', active ? 'border-transparent text-white' : 'bg-background')}
-                          style={active ? { background: kind === 'fault' ? FAULT : TAINT } : undefined}
-                        >
-                          <span className="text-[16px] font-semibold tabular-nums">{n}</span>
-                          <span className={cn('text-[9px] uppercase', active ? 'text-white/90' : 'text-muted-foreground')}>{kind === 'fault' ? i.t('fault') : i.t('taint')}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              )}
-              <div className="flex gap-2 pt-1">
-                <button type="button" onClick={() => { set(shown, null); close() }} disabled={!current} className="h-11 flex-1 rounded-full border-[0.5px] border-border text-[14px] disabled:opacity-40">
+                      {isOpen && (
+                        <div className="px-3 pb-3 pt-1">
+                          <IntensityStrip
+                            label={`${r.label}: ${i.t('intensity')}`}
+                            max={r.def ? intensityChoices(r.def).length : addedMax}
+                            kindOf={(n) => (r.def ? defectKind(r.def, n) : r.kind ?? 'fault')}
+                            value={marked?.intensity ?? null}
+                            onPick={(n) => choose(shown, r, n)}
+                          />
+                        </div>
+                      )}
+                    </li>
+                  )
+                })}
+                <li>
+                  {!adding ? (
+                    <button
+                      type="button"
+                      onClick={() => { cancelClose(); setExpanded(null); setAdding(true) }}
+                      className="flex min-h-[44px] w-full items-center gap-2 px-3 text-left text-[14px] font-medium"
+                    >
+                      <Plus className="h-4 w-4" aria-hidden />
+                      {i.t('add_defect')}
+                    </button>
+                  ) : (
+                    <div className="space-y-2.5 bg-muted/60 p-3">
+                      <input
+                        autoFocus
+                        value={draft.name}
+                        onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+                        maxLength={DEFECT_NAME_MAX}
+                        placeholder={i.t('defect_name')}
+                        aria-label={i.t('defect_name')}
+                        className="h-10 w-full rounded-[10px] border-[0.5px] border-border bg-background px-3 text-[16px] outline-none focus:ring-2 focus:ring-[var(--cal-you)]/40"
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div role="radiogroup" aria-label={`${i.t('taint')} / ${i.t('fault')}`} className="flex rounded-full border-[0.5px] border-border bg-background p-0.5">
+                          {(['taint', 'fault'] as const).map((k) => {
+                            const on = draft.kind === k
+                            return (
+                              <button
+                                key={k}
+                                type="button"
+                                role="radio"
+                                aria-checked={on}
+                                onClick={() => setDraft((d) => ({ ...d, kind: k }))}
+                                className={cn('h-8 rounded-full px-3 text-[13px] font-medium', on ? 'text-white' : 'text-muted-foreground')}
+                                style={on ? { background: tint(k) } : undefined}
+                              >
+                                {kindName(k)}
+                              </button>
+                            )
+                          })}
+                        </div>
+                        <span className="text-[12px] text-muted-foreground">{i.t('pick_intensity')}</span>
+                      </div>
+                      <IntensityStrip
+                        label={`${draftName ?? i.t('add_defect')}: ${i.t('intensity')}`}
+                        max={addedMax}
+                        kindOf={() => draft.kind}
+                        value={null}
+                        disabled={!draftName}
+                        onPick={(n) => addAndChoose(shown, n)}
+                      />
+                    </div>
+                  )}
+                </li>
+              </ul>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => { set(shown, null); close() }} disabled={!current} className="h-10 flex-1 rounded-full border-[0.5px] border-border text-[14px] disabled:opacity-40">
                   {i.t('clear_cup')}
                 </button>
-                <button type="button" onClick={done} className="h-11 flex-1 rounded-full bg-[#556b2f] text-[14px] font-medium text-white">
+                <button type="button" onClick={close} className="h-10 flex-1 rounded-full bg-[#556b2f] text-[14px] font-medium text-white">
                   {i.t('done')}
                 </button>
               </div>
@@ -243,6 +323,44 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled }: Cu
           )}
         </BottomSheetContent>
       </BottomSheet>
+    </div>
+  )
+}
+
+/**
+ * A defect's intensities on one line, each cell tinted amber (taint) or red
+ * (fault); the chosen one filled. Choosing saves the cup.
+ */
+function IntensityStrip({ label, max, kindOf, value, onPick, disabled }: {
+  label: string
+  max: number
+  kindOf: (n: number) => DefectKind
+  value: number | null
+  onPick: (n: number) => void
+  disabled?: boolean
+}) {
+  const i = useI18n()
+  return (
+    <div role="group" aria-label={label} className="grid gap-1" style={{ gridTemplateColumns: `repeat(${max}, minmax(0, 1fr))` }}>
+      {Array.from({ length: max }, (_, k) => k + 1).map((n) => {
+        const kind = kindOf(n)
+        const c = tint(kind)
+        const on = value === n
+        return (
+          <button
+            key={n}
+            type="button"
+            disabled={disabled}
+            aria-pressed={on}
+            aria-label={`${n}, ${kind === 'fault' ? i.t('fault') : i.t('taint')}`}
+            onClick={() => onPick(n)}
+            className="h-9 rounded-[8px] border text-[14px] font-semibold tabular-nums disabled:opacity-40"
+            style={on ? { background: c, borderColor: c, color: '#fff' } : { background: `${c}14`, borderColor: `${c}66` }}
+          >
+            {n}
+          </button>
+        )
+      })}
     </div>
   )
 }

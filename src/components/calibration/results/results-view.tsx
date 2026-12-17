@@ -3,7 +3,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Table2, BarChart3 } from 'lucide-react'
 import { quarter, type Results, type SampleStats } from '@/lib/calibration/stats'
-import { defectKind } from '@/lib/calibration/forms'
 import { attributeRows } from '@/lib/calibration/attributes'
 import { isGraded, type Grading } from '@/lib/calibration/grading'
 import type { CalibrationForm, CupLayout, ScoreRow } from '@/lib/calibration/types'
@@ -325,9 +324,8 @@ function CalibrationSummary({ results, people, mode }: Pick<ResultsViewProps, 'r
 }
 
 /** The cups of one lot as they stood, what each was rejected for, then the detail per defect. */
-function CupHeat({ stats, form, layout, myScore }: { stats: SampleStats; form: CalibrationForm; layout: CupLayout; myScore?: ScoreRow }) {
+function CupHeat({ stats, layout, myScore }: { stats: SampleStats; layout: CupLayout; myScore?: ScoreRow }) {
   const i = useI18n()
-  const defOf = new Map(form.defects.map((d) => [d.name, d] as const))
   const mine = useMemo(() => new Set(myScore?.cup_defects.map((d) => d.cup) ?? []), [myScore])
   return (
     <div className="space-y-4">
@@ -335,8 +333,7 @@ function CupHeat({ stats, form, layout, myScore }: { stats: SampleStats; form: C
       {stats.defects.length > 0 && (
         <ul className="space-y-1.5 text-[13px]">
           {stats.defects.map((d) => {
-            const def = defOf.get(d.defect)
-            const kind = defectKind(def, d.mean_intensity)
+            const kind = d.kind
             return (
               <li key={d.defect} className="flex items-center justify-between gap-2">
                 <span className="font-medium">{i.defect(d.defect)}</span>
@@ -574,7 +571,7 @@ export function ResultsView({ results, form, layout, samples, people, myScores =
             </Card>
             <div className={cn('grid gap-3 sm:gap-4', graded && 'lg:grid-cols-2')}>
               <Card title={i.t('defects_found')} hint={`${label(focused.sample_id)} · ${i.t('cuppers')}: ${focused.scored_by}`}>
-                <CupHeat stats={focused} form={form} layout={layout} myScore={myScoreFor(focused.sample_id)} />
+                <CupHeat stats={focused} layout={layout} myScore={myScoreFor(focused.sample_id)} />
               </Card>
               {graded && (
                 <Card title={i.t('green_grading')} hint={`${label(focused.sample_id)} · Wolthers`}>

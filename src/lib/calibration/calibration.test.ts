@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { NODES } from '@/lib/cva/flavor-wheel-data'
 import {
   adaptForm,
+  addedDefectMax,
   applyScales,
   builtinForm,
   builtinForms,
@@ -12,6 +13,7 @@ import {
   defectKind,
   formFromQualityTemplate,
   intensityChoices,
+  markKind,
   parseForm,
   presetTargets,
   sanitizeScore,
@@ -102,6 +104,41 @@ describe('forms', () => {
     expect(sanitizeScore(sca, 5, { cup_defects: [{ cup: 1, defect: 'Nope', intensity: 1 }] }).ok).toBe(false)
     expect(sanitizeScore(sca, 5, { cup_defects: [{ cup: 1, defect: 'Earthy', intensity: 9 }] }).ok).toBe(false)
     expect(sanitizeScore(sca, 5, null).ok).toBe(false)
+  })
+
+  it('keeps a defect the cupper added, with the taint or fault they chose', () => {
+    const r = sanitizeScore(sca, 5, {
+      cup_defects: [
+        { cup: 1, defect: '  Sour   onion ', intensity: 3, kind: 'taint' },
+        { cup: 2, defect: 'earthy', intensity: 2, kind: 'taint' },
+      ],
+    })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    // A form defect typed in another case is that defect, its kind from the form
+    expect(r.value.cup_defects).toEqual([{ cup: 1, defect: 'Sour onion', intensity: 3, kind: 'taint' }, { cup: 2, defect: 'Earthy', intensity: 2 }])
+    expect(sanitizeScore(sca, 5, { cup_defects: [{ cup: 1, defect: 'Onion', intensity: 3 }] }).ok).toBe(false)
+    expect(sanitizeScore(sca, 5, { cup_defects: [{ cup: 1, defect: 'Onion', intensity: 3, kind: 'bad' }] }).ok).toBe(false)
+    expect(sanitizeScore(sca, 5, { cup_defects: [{ cup: 1, defect: 'Onion', intensity: addedDefectMax(sca.defects) + 1, kind: 'fault' }] }).ok).toBe(false)
+    expect(markKind(undefined, { intensity: 9, kind: 'taint' })).toBe('taint')
+    expect(markKind(undefined, { intensity: 1 })).toBe('fault')
+    expect(addedDefectMax([])).toBe(10)
+  })
+
+  it('counts an added defect by the kind the cupper chose', () => {
+    const form = builtinForm('simple-5-point')!
+    const res = buildResults({
+      form,
+      cups: 3,
+      samples: [{ id: 's1', position: 1 }],
+      participants: [{ id: 'g1', company: null, is_host: false, preference_order: [] }, { id: 'g2', company: null, is_host: false, preference_order: [] }],
+      scores: [
+        { sample_id: 's1', participant_id: 'g1', total: null, attributes: {}, cup_defects: [{ cup: 1, defect: 'Onion', intensity: 8, kind: 'taint' }], descriptors: [], notes: null },
+        { sample_id: 's1', participant_id: 'g2', total: null, attributes: {}, cup_defects: [{ cup: 1, defect: 'Onion', intensity: 2, kind: 'taint' }], descriptors: [], notes: null },
+      ],
+    })
+    expect(res.samples[0].cups[0].defects[0]).toMatchObject({ defect: 'Onion', taint: 2, fault: 0 })
+    expect(res.samples[0].defects[0].kind).toBe('taint')
   })
 
   it('lets a cupper score in quarter points, between words too', () => {
@@ -280,7 +317,8 @@ describe('stats', () => {
     expect(s1).toMatchObject({ n: 3, mean: 20, median: 20, min: 18, max: 22, host_mean: 20, scored_by: 3 })
     expect(s1.cups[1]).toEqual({ cup: 2, flagged: 2, defects: [{ defect: 'Earthy', count: 2, intensities: [2, 4], mean_intensity: 3, taint: 1, fault: 1 }] })
     // two cuppers on the same cup: one cup, two cuppers
-    expect(s1.defects).toEqual([{ defect: 'Earthy', cups: 1, participants: 2, mean_intensity: 3 }])
+    // one taint, one fault: a tie reads as a fault
+    expect(s1.defects).toEqual([{ defect: 'Earthy', cups: 1, participants: 2, mean_intensity: 3, kind: 'fault' }])
     expect(s1.descriptors[0]).toEqual({ key: 'Sweet>Brown Sugar>Honey', path: ['Sweet', 'Brown Sugar', 'Honey'], count: 2, by: ['g1', 'g2'] })
     expect(s1.families).toEqual([{ family: 'Sweet', count: 2 }, { family: 'Floral', count: 1 }])
     expect(s1.by_company).toEqual([{ company: 'Dunkin', n: 2, mean: 20 }, { company: 'Wolthers', n: 1, mean: 20 }])

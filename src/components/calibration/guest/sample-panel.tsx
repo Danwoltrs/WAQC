@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 import { useI18n } from '../i18n-context'
 import { GradingChart, ScoreRadar } from '../attribute-charts'
 import { AttributeInput, AttributeRow } from './attribute-input'
-import { CupDots, CupGrid } from './cup-grid'
+import { CupDots, CupGrid, type AddedDefect } from './cup-grid'
 import { CupDrawer } from './cup-drawer'
 
 export interface GuestSample extends CalibrationSample {
@@ -28,6 +28,8 @@ export interface SamplePanelProps {
   readOnly: boolean
   /** A desktop screen: the lab's table layout instead of the phone's. */
   wide?: boolean
+  /** Defects this cupper added (not on the form), offered on every lot. */
+  addedDefects?: AddedDefect[]
 }
 
 function Section({ title, children, aside }: { title: string; children: React.ReactNode; aside?: React.ReactNode }) {
@@ -96,7 +98,7 @@ export function GradingInfo({ grading }: { grading: Grading }) {
   )
 }
 
-export function SamplePanel({ sample, form, cups, layout, value, onChange, readOnly, wide }: SamplePanelProps) {
+export function SamplePanel({ sample, form, cups, layout, value, onChange, readOnly, wide, addedDefects }: SamplePanelProps) {
   const i = useI18n()
   const [wheelOpen, setWheelOpen] = useState(false)
   const [sheet, setSheet] = useState<number | null>(null)
@@ -125,7 +127,7 @@ export function SamplePanel({ sample, form, cups, layout, value, onChange, readO
   )
 
   const cupGrid = (
-    <CupGrid cups={cups} layout={layout} defects={form.defects} value={value.cup_defects} onChange={(cup_defects) => onChange({ ...value, cup_defects })} disabled={readOnly} />
+    <CupGrid cups={cups} layout={layout} defects={form.defects} added={addedDefects} value={value.cup_defects} onChange={(cup_defects) => onChange({ ...value, cup_defects })} disabled={readOnly} />
   )
 
   const wheel = (

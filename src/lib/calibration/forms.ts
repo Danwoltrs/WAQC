@@ -8,6 +8,7 @@ import {
 import { sanitizePicks } from '@/lib/sensory/picks'
 import {
   ATTRIBUTE_NAME_MAX,
+  DEFECT_NAME_MAX,
   DESCRIPTOR_CAP,
   MAX_ADDED,
   NOTES_MAX,
@@ -16,6 +17,7 @@ import {
   type CalibrationForm,
   type ChosenScale,
   type CupDefect,
+  type DefectKind,
   type FormChanges,
   type ScaleChoice,
   type ScoreInput,
@@ -383,9 +385,27 @@ export function intensityChoices(defect: CalibrationDefect): number[] {
 }
 
 /** taint or fault, by the defect's own range. */
-export function defectKind(defect: CalibrationDefect | undefined, intensity: number): 'taint' | 'fault' {
+export function defectKind(defect: CalibrationDefect | undefined, intensity: number): DefectKind {
   if (!defect || defect.taint_range === null) return 'fault'
   return intensity >= defect.taint_range.min && intensity <= defect.taint_range.max ? 'taint' : 'fault'
+}
+
+/** A marked cup's kind: the cupper's choice on a defect they added, else the form defect's range. */
+export function markKind(defect: CalibrationDefect | undefined, mark: Pick<CupDefect, 'intensity' | 'kind'>): DefectKind {
+  return mark.kind ?? defectKind(defect, mark.intensity)
+}
+
+/** The top intensity of a defect a cupper adds: the form's highest, else 10. */
+export function addedDefectMax(defects: readonly CalibrationDefect[]): number {
+  const top = Math.max(0, ...defects.map((d) => Math.round(d.max_intensity)))
+  return top >= 1 ? Math.min(10, top) : 10
+}
+
+/** A defect name a cupper typed, tidied; null when empty. */
+export function cleanDefectName(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const t = raw.replace(/\s+/g, ' ').trim().slice(0, DEFECT_NAME_MAX).trim()
+  return t || null
 }
 
 export type SanitizeResult = { ok: true; value: ScoreInput } | { ok: false; error: string }
@@ -413,6 +433,8 @@ export function sanitizeScore(form: CalibrationForm, cups: number, raw: unknown)
   }
 
   const byName = new Map(form.defects.map((d) => [d.name, d] as const))
+  const byKey = new Map(form.defects.map((d) => [d.name.toLowerCase(), d] as const))
+  const addedMax = addedDefectMax(form.defects)
   const cupDefects: CupDefect[] = []
   const seenCups = new Set<number>()
   const rawDefects = Array.isArray(r.cup_defects) ? r.cup_defects : []
@@ -420,15 +442,19 @@ export function sanitizeScore(form: CalibrationForm, cups: number, raw: unknown)
     if (!item || typeof item !== 'object') continue
     const d = item as Record<string, unknown>
     const cup = Number(d.cup)
-    const name = typeof d.defect === 'string' ? d.defect : ''
     const intensity = Number(d.intensity)
-    const def = byName.get(name)
     if (!Number.isInteger(cup) || cup < 1 || cup > cups) return { ok: false, error: 'Cup number out of range' }
-    if (!def) return { ok: false, error: `Unknown defect ${name}` }
-    if (!Number.isFinite(intensity) || intensity <= 0 || intensity > def.max_intensity) return { ok: false, error: `Intensity out of range for ${name}` }
+    // A form defect by its name (any case); else one the cupper added, which says taint or fault.
+    const typed = typeof d.defect === 'string' ? d.defect : ''
+    const def = byName.get(typed) ?? byKey.get(cleanDefectName(typed)?.toLowerCase() ?? '')
+    const kind = d.kind === 'taint' || d.kind === 'fault' ? d.kind : null
+    const added = def ? null : cleanDefectName(typed)
+    if (!def && !(added && kind)) return { ok: false, error: `Unknown defect ${typed}` }
+    const max = def ? def.max_intensity : addedMax
+    if (!Number.isFinite(intensity) || intensity <= 0 || intensity > max) return { ok: false, error: `Intensity out of range for ${typed}` }
     if (seenCups.has(cup)) continue
     seenCups.add(cup)
-    cupDefects.push({ cup, defect: name, intensity: round2(intensity) })
+    cupDefects.push(def ? { cup, defect: def.name, intensity: round2(intensity) } : { cup, defect: added!, intensity: Math.round(intensity), kind: kind! })
   }
   cupDefects.sort((a, b) => a.cup - b.cup)
 

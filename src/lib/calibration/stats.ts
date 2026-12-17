@@ -1,5 +1,5 @@
-import { defectKind, totalRange } from './forms'
-import type { CalibrationForm, ScoreRow } from './types'
+import { markKind, totalRange } from './forms'
+import type { CalibrationForm, CupDefect, DefectKind, ScoreRow } from './types'
 
 /**
  * Everything the results screens draw, worked out from the raw scores.
@@ -40,7 +40,7 @@ export interface SampleStats {
   /** Participants who scored this lot at all (any attribute, defect or descriptor). */
   scored_by: number
   /** Per defect over all cups: distinct cups marked, participants who marked it, mean intensity. */
-  defects: { defect: string; cups: number; participants: number; mean_intensity: number }[]
+  defects: { defect: string; cups: number; participants: number; mean_intensity: number; kind: DefectKind }[]
   /** Flavors named on this lot: `count` cuppers, `by` their ids. */
   descriptors: { key: string; path: string[]; count: number; by: string[] }[]
   families: { family: string; count: number }[]
@@ -182,31 +182,36 @@ export function buildResults(input: ResultsInput): Results {
       const cupTallies: CupTally[] = Array.from({ length: cups }, (_, i) => {
         const cup = i + 1
         const marks = rows.flatMap((r) => r.cup_defects.filter((d) => d.cup === cup))
-        const byDefect = new Map<string, number[]>()
-        for (const m of marks) byDefect.set(m.defect, [...(byDefect.get(m.defect) ?? []), m.intensity])
+        const byDefect = new Map<string, CupDefect[]>()
+        for (const m of marks) byDefect.set(m.defect, [...(byDefect.get(m.defect) ?? []), m])
         return {
           cup,
           flagged: marks.length,
           defects: [...byDefect.entries()]
-            .map(([defect, intensities]) => ({
-              defect,
-              count: intensities.length,
-              intensities: [...intensities].sort((a, b) => a - b),
-              mean_intensity: mean(intensities) ?? 0,
-              taint: intensities.filter((x) => defectKind(defectDef.get(defect), x) === 'taint').length,
-              fault: intensities.filter((x) => defectKind(defectDef.get(defect), x) === 'fault').length,
-            }))
+            .map(([defect, ms]) => {
+              const intensities = ms.map((m) => m.intensity)
+              const taint = ms.filter((m) => markKind(defectDef.get(defect), m) === 'taint').length
+              return {
+                defect,
+                count: ms.length,
+                intensities: [...intensities].sort((a, b) => a - b),
+                mean_intensity: mean(intensities) ?? 0,
+                taint,
+                fault: ms.length - taint,
+              }
+            })
             .sort((a, b) => b.count - a.count || a.defect.localeCompare(b.defect)),
         }
       })
 
-      const defectAgg = new Map<string, { cups: Set<number>; participants: Set<string>; intensities: number[] }>()
+      const defectAgg = new Map<string, { cups: Set<number>; participants: Set<string>; intensities: number[]; faults: number }>()
       for (const r of rows) {
         for (const d of r.cup_defects) {
-          const e = defectAgg.get(d.defect) ?? { cups: new Set<number>(), participants: new Set<string>(), intensities: [] }
+          const e = defectAgg.get(d.defect) ?? { cups: new Set<number>(), participants: new Set<string>(), intensities: [], faults: 0 }
           e.cups.add(d.cup)
           e.participants.add(r.participant_id)
           e.intensities.push(d.intensity)
+          if (markKind(defectDef.get(d.defect), d) === 'fault') e.faults++
           defectAgg.set(d.defect, e)
         }
       }
@@ -236,7 +241,14 @@ export function buildResults(input: ResultsInput): Results {
         cups: cupTallies,
         scored_by: rows.filter(hasAnything).length,
         defects: [...defectAgg.entries()]
-          .map(([defect, e]) => ({ defect, cups: e.cups.size, participants: e.participants.size, mean_intensity: mean(e.intensities) ?? 0 }))
+          .map(([defect, e]) => ({
+            defect,
+            cups: e.cups.size,
+            participants: e.participants.size,
+            mean_intensity: mean(e.intensities) ?? 0,
+            // What most cuppers called it; a tie is a fault.
+            kind: (e.faults * 2 >= e.intensities.length ? 'fault' : 'taint') as DefectKind,
+          }))
           .sort((a, b) => b.participants - a.participants || b.cups - a.cups || a.defect.localeCompare(b.defect)),
         descriptors: tallyByCupper(rows),
         families: [...countBy(descriptors, (p) => p[0]).entries()].map(([family, count]) => ({ family, count })).sort((a, b) => b.count - a.count),

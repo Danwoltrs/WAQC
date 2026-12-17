@@ -77,12 +77,22 @@ export interface FormChanges {
 export const MAX_ADDED = 10
 export const ATTRIBUTE_NAME_MAX = 40
 
+export type DefectKind = 'taint' | 'fault'
+
 export interface CupDefect {
   /** 1-based cup number. */
   cup: number
   defect: string
   intensity: number
+  /**
+   * Only on a defect the cupper added (not on the form): taint or fault, as
+   * they chose. A form defect takes its kind from the intensity.
+   */
+  kind?: DefectKind
 }
+
+/** A defect a cupper adds that is not on the form: its name at most this long. */
+export const DEFECT_NAME_MAX = 40
 
 /** One participant's reading of one lot. */
 export interface ScoreInput {
