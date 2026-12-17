@@ -298,6 +298,8 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
   const done = form ? samples.filter((s) => drafts[s.id] && isComplete(form, drafts[s.id].attributes)).length : 0
 
   let body: React.ReactNode
+  // A sample is open: its cup drawer is pinned above the tab bar
+  let docked = false
   const joining = !notFound && !!data && !me && !!status && acceptsScores(status)
   if (notFound) body = <Notice body={i.t('session_not_found')} />
   else if (!data) {
@@ -365,6 +367,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
     const prev = samples[idx - 1]
     const next = samples[idx + 1]
     const st = saveState[active.id]
+    docked = true
     body = (
       <div className="space-y-3">
         <div className="flex items-end justify-between gap-3">
@@ -418,7 +421,10 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
 
   return (
     <CalibrationI18nProvider locale={locale}>
-      <div className="min-h-dvh bg-background text-foreground">
+      <div
+        className="min-h-dvh bg-background text-foreground"
+        style={{ '--cal-dock': inSession ? 'calc(60px + env(safe-area-inset-bottom))' : '0px' } as React.CSSProperties}
+      >
         <header className="sticky top-0 z-20 border-b-[0.5px] border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
           <div className="mx-auto flex max-w-[760px] items-center gap-2 px-4 pt-[max(10px,env(safe-area-inset-top))] pb-2">
             <Brand />
@@ -468,7 +474,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
           </div>
         )}
 
-        <main className={cn('mx-auto max-w-[760px] px-4 pt-4', inSession ? 'pb-[calc(88px+env(safe-area-inset-bottom))]' : 'pb-10')}>{body}</main>
+        <main className={cn('mx-auto max-w-[760px] px-4 pt-4', docked && inSession ? 'pb-[calc(140px+env(safe-area-inset-bottom))]' : inSession ? 'pb-[calc(88px+env(safe-area-inset-bottom))]' : 'pb-10')}>{body}</main>
 
         {inSession && (
           <nav className="fixed inset-x-0 bottom-0 z-20 border-t-[0.5px] border-border bg-background pb-[env(safe-area-inset-bottom)]">

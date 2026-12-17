@@ -24,6 +24,24 @@ const TAINT = '#d97706'
 /** How long the chosen intensity stays in view before the panel slides away. */
 const CLOSE_AFTER_MS = 350
 
+/**
+ * A dot per cup, filled amber or red where a defect is marked: the closed
+ * cup drawer's at-a-glance summary.
+ */
+export function CupDots({ cups, defects, value }: { cups: number; defects: CalibrationDefect[]; value: CupDefect[] }) {
+  const byCup = new Map(value.map((d) => [d.cup, d] as const))
+  const defOf = new Map(defects.map((d) => [d.name, d] as const))
+  return (
+    <span className="flex items-center gap-[3px]">
+      {Array.from({ length: cups }, (_, k) => k + 1).map((cup) => {
+        const d = byCup.get(cup)
+        const color = d ? (defectKind(defOf.get(d.defect), d.intensity) === 'fault' ? FAULT : TAINT) : undefined
+        return <span key={cup} className={cn('h-[7px] w-[7px] rounded-full', !d && 'border border-muted-foreground/40')} style={{ background: color }} />
+      })}
+    </span>
+  )
+}
+
 /** Width assumed before the phone is measured: a 390 px phone less the page padding. */
 const ASSUMED_WIDTH = 358
 
