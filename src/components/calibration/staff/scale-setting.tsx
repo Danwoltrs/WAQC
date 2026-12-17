@@ -5,9 +5,9 @@ import { ChevronDown, Plus, RotateCcw, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
-import { cleanScale, presetTargets, sameScale, scaleSummary } from '@/lib/calibration/forms'
+import { cleanAttributeName, cleanScale, presetTargets, sameScale, scaleSummary } from '@/lib/calibration/forms'
 import { NUMBER_PRESETS, WORD_PRESETS, type ScalePreset } from '@/lib/calibration/scale-presets'
-import { SCALE_STEPS, type ChosenScale, type ScaleChoice } from '@/lib/calibration/types'
+import { MAX_ADDED, SCALE_STEPS, type ChosenScale, type FormChanges, type ScaleChoice } from '@/lib/calibration/types'
 import { scoreStep, type AttributeScaleType, type NumericScale, type WordingScale } from '@/types/attribute-scales'
 import type { AttributeWithScale } from '@/types/cupping-templates'
 import { cn } from '@/lib/utils'
@@ -38,36 +38,65 @@ export function scaleProblem(scale: ChosenScale): string | null {
   return null
 }
 
-/** The first scale that cannot be saved, named by its attribute; null when all can. */
-export function scalesProblem(value: ScaleChoice[]): string | null {
-  for (const c of value) {
+/** What a setup has changed on its form; nothing yet for a new session. */
+export const NO_CHANGES: FormChanges = { scales: [], removed: [], added: [] }
+
+/** Why the changes cannot be saved yet, in a sentence; null when they can. */
+export function changesProblem(value: FormChanges, attributes: AttributeWithScale[] | null | undefined): string | null {
+  const out = new Set(value.removed)
+  if (attributes && attributes.filter((a) => !out.has(a.attribute)).length + value.added.length === 0) return 'Keep at least one attribute.'
+  const live = new Set([...(attributes ?? []).filter((a) => !out.has(a.attribute)).map((a) => a.attribute), ...value.added])
+  for (const c of value.scales) {
+    if (!live.has(c.attribute)) continue
     const p = scaleProblem(c.scale)
     if (p) return `${c.attribute}: ${p}`
   }
   return null
 }
 
-/** The scales as the API takes them: only the form's scored attributes, cleaned, in the form's order. */
-export function scalesToSend(value: ScaleChoice[], attributes: AttributeWithScale[] | null | undefined): ScaleChoice[] {
-  const byName = new Map(value.map((c) => [c.attribute, c.scale] as const))
-  return (attributes ?? [])
-    .filter((a) => a.scale.type !== 'boolean' && byName.has(a.attribute))
-    .map((a) => ({ attribute: a.attribute, scale: cleanScale(byName.get(a.attribute)) }))
+/**
+ * The changes as the API takes them: scales only on attributes still on the
+ * form (yes / no ones keep theirs) and on the added ones, cleaned, in order.
+ */
+export function changesToSend(value: FormChanges, attributes: AttributeWithScale[] | null | undefined): FormChanges {
+  const byName = new Map(value.scales.map((c) => [c.attribute, c.scale] as const))
+  const base = (attributes ?? []).filter((a) => !value.removed.includes(a.attribute))
+  const names = [...base.filter((a) => a.scale.type !== 'boolean').map((a) => a.attribute), ...value.added]
+  const scales = names
+    .filter((n) => byName.has(n))
+    .map((n) => ({ attribute: n, scale: cleanScale(byName.get(n)) }))
     .filter((c): c is ScaleChoice => c.scale !== null)
+  return { scales, removed: value.removed.filter((n) => (attributes ?? []).some((a) => a.attribute === n)), added: value.added }
 }
 
 /**
- * The scales to keep when the form changes: one scale set for the whole
- * form moves to the new form's attributes; otherwise those with the same
- * name keep theirs.
+ * The changes to keep when the form changes: one scale set for the whole
+ * form moves to the new form's attributes, otherwise those with the same
+ * name keep theirs; attributes left out stay out where the new form has
+ * them; added attributes stay.
  */
-export function carryScales(value: ScaleChoice[], from: AttributeWithScale[] | null | undefined, to: AttributeWithScale[]): ScaleChoice[] {
-  if (!value.length) return []
-  const first = value[0].scale
-  const wholeForm = !!from && value.every((c) => sameScale(c.scale, first)) && presetTargets({ attributes: from }, first.type).every((n) => value.some((c) => c.attribute === n))
-  if (wholeForm) return presetTargets({ attributes: to }, first.type).map((attribute) => ({ attribute, scale: first }))
-  const names = new Set(to.filter((a) => a.scale.type !== 'boolean').map((a) => a.attribute))
-  return value.filter((c) => names.has(c.attribute))
+export function carryChanges(value: FormChanges, from: AttributeWithScale[] | null | undefined, to: AttributeWithScale[]): FormChanges {
+  const addedScales = value.scales.filter((c) => value.added.includes(c.attribute))
+  const own = value.scales.filter((c) => !value.added.includes(c.attribute))
+  let scales: ScaleChoice[] = []
+  if (own.length) {
+    const first = own[0].scale
+    const kept = (from ?? []).filter((a) => !value.removed.includes(a.attribute))
+    const wholeForm = !!from && own.every((c) => sameScale(c.scale, first)) && presetTargets({ attributes: kept }, first.type).every((n) => own.some((c) => c.attribute === n))
+    if (wholeForm) scales = presetTargets({ attributes: to }, first.type).map((attribute) => ({ attribute, scale: first }))
+    else {
+      const names = new Set(to.filter((a) => a.scale.type !== 'boolean').map((a) => a.attribute))
+      scales = own.filter((c) => names.has(c.attribute))
+    }
+  }
+  const toNames = new Set(to.map((a) => a.attribute.toLowerCase()))
+  // An added attribute the new form already has is simply the form's own now
+  const added = value.added.filter((n) => !toNames.has(n.toLowerCase()))
+  return {
+    scales: [...scales, ...addedScales.filter((c) => added.includes(c.attribute))],
+    removed: value.removed.filter((n) => to.some((a) => a.attribute === n)),
+    added,
+  }
 }
 
 /** A form's scale as one a setup can edit: exact, in a step the setup offers. */
@@ -146,9 +175,11 @@ function PresetChips({ active, onPick }: { active: (p: ScalePreset) => boolean; 
 }
 
 /** One attribute's scale: a ready-made one, numbers with their step, or words. */
-function ScaleEditor({ own, scale, onChange, onReset, numericStart }: {
-  /** The form's own scale for this attribute. */
+function ScaleEditor({ own, scale, onChange, onReset, numericStart, canReset = true }: {
+  /** The form's own scale for this attribute (an added one: its starting scale). */
   own: AttributeScaleType
+  /** False for an attribute added at setup: it has no form scale to go back to. */
+  canReset?: boolean
   /** The scale set here; null while the attribute keeps the form's. */
   scale: ChosenScale | null
   onChange: (s: ChosenScale) => void
@@ -183,7 +214,7 @@ function ScaleEditor({ own, scale, onChange, onReset, numericStart }: {
               { value: 'wording', label: 'Words' },
             ]}
           />
-          {scale && (
+          {scale && canReset && (
             <Button type="button" variant="ghost" size="sm" className="h-8 text-xs" onClick={onReset}>
               <RotateCcw className="mr-1.5 h-3.5 w-3.5" />Form&apos;s scale, {scaleSummary(own)}
             </Button>
@@ -249,48 +280,101 @@ function ScaleEditor({ own, scale, onChange, onReset, numericStart }: {
 export interface ScaleSettingProps {
   /** The chosen form's attributes on their own scales; null while the forms load. */
   attributes: AttributeWithScale[] | null
-  /** The scales set here, one per attribute that does not keep the form's. */
-  value: ScaleChoice[]
-  onChange: (v: ScaleChoice[]) => void
+  /** What the setup changes on the form: scales, attributes left out, attributes added. */
+  value: FormChanges
+  onChange: (v: FormChanges) => void
   disabled?: boolean
 }
 
+interface Row {
+  attribute: string
+  /** The form's own scale; null for an attribute added here. */
+  own: AttributeScaleType | null
+  /** The scale set here, if any. */
+  set: ChosenScale | null
+}
+
 /**
- * The session's scales. A ready-made scale for the whole form in one click,
- * then every attribute on its own line: open one to give it a ready-made
- * scale, its own numbers and step (whole points, halves or quarters), or a
- * list of words, or to take the form's scale back. Yes / no attributes keep
- * theirs.
+ * The session's attributes and their scales. A ready-made scale for the whole
+ * form in one click, then every attribute on its own line: open one to give
+ * it a ready-made scale, its own numbers and step (whole points, halves or
+ * quarters) or a list of words, or take the form's scale back. An attribute
+ * can be left out (and put back), and new ones added with a scale of their
+ * own. Yes / no attributes keep their scale.
  */
 export function ScaleSetting({ attributes, value, onChange, disabled }: ScaleSettingProps) {
   const [openRow, setOpenRow] = useState<string | null>(null)
-  const scored = (attributes ?? []).filter((a) => a.scale.type !== 'boolean')
-  const fixed = (attributes ?? []).filter((a) => a.scale.type === 'boolean')
-  const byName = new Map(value.map((c) => [c.attribute, c.scale] as const))
-  const firstNumeric = scored.find((a) => a.scale.type === 'numeric')
+  const [newName, setNewName] = useState('')
+  const [addError, setAddError] = useState<string | null>(null)
+  const byName = new Map(value.scales.map((c) => [c.attribute, c.scale] as const))
+  const base = attributes ?? []
+  const kept = base.filter((a) => !value.removed.includes(a.attribute))
+  const rows: Row[] = [
+    ...kept.map((a) => ({ attribute: a.attribute, own: a.scale, set: a.scale.type === 'boolean' ? null : byName.get(a.attribute) ?? null })),
+    ...value.added.map((n) => ({ attribute: n, own: null, set: byName.get(n) ?? null })),
+  ]
+  const scored = rows.filter((r) => r.own?.type !== 'boolean')
+  // What the whole-form presets look at: an added attribute counts by the scale it has
+  const asForm = scored.map((r) => ({ attribute: r.attribute, scale: (r.own ?? r.set ?? NUMBER_PRESETS[0].scale) as AttributeScaleType }))
+  const firstNumeric = asForm.find((a) => a.scale.type === 'numeric')
   const numericStart = (firstNumeric ? editable(firstNumeric.scale) : NUMBER_PRESETS[4].scale) as NumericScale
 
+  const emit = (scales: Map<string, ChosenScale>, removed = value.removed, added = value.added) => {
+    const order = [...base.filter((a) => !removed.includes(a.attribute)).map((a) => a.attribute), ...added]
+    onChange({ scales: order.filter((n) => scales.has(n)).map((n) => ({ attribute: n, scale: scales.get(n)! })), removed, added })
+  }
   const setOne = (attribute: string, scale: ChosenScale | null) => {
     const next = new Map(byName)
     if (scale) next.set(attribute, scale)
     else next.delete(attribute)
-    // Keep the form's order.
-    onChange(scored.filter((a) => next.has(a.attribute)).map((a) => ({ attribute: a.attribute, scale: next.get(a.attribute)! })))
+    emit(next)
   }
   const applyAll = (p: ScalePreset) => {
-    const targets = new Set(presetTargets({ attributes: scored }, p.scale.type))
+    const targets = new Set(presetTargets({ attributes: asForm }, p.scale.type))
     const next = new Map(byName)
-    for (const a of scored) if (targets.has(a.attribute)) next.set(a.attribute, p.scale)
-    onChange(scored.filter((a) => next.has(a.attribute)).map((a) => ({ attribute: a.attribute, scale: next.get(a.attribute)! })))
+    for (const a of asForm) if (targets.has(a.attribute)) next.set(a.attribute, p.scale)
+    emit(next)
   }
   const allOn = (p: ScalePreset) => {
-    const targets = presetTargets({ attributes: scored }, p.scale.type)
+    const targets = presetTargets({ attributes: asForm }, p.scale.type)
     return targets.length > 0 && targets.every((n) => {
       const s = byName.get(n)
       return !!s && sameScale(s, p.scale)
     })
   }
-  const wordsKept = scored.filter((a) => a.scale.type === 'wording').map((a) => a.attribute)
+  const resetAll = () => {
+    const next = new Map([...byName].filter(([n]) => value.added.includes(n)))
+    emit(next)
+  }
+  const remove = (r: Row) => {
+    if (openRow === r.attribute) setOpenRow(null)
+    if (r.own === null) {
+      const next = new Map(byName)
+      next.delete(r.attribute)
+      emit(next, value.removed, value.added.filter((n) => n !== r.attribute))
+    } else emit(byName, [...value.removed, r.attribute])
+  }
+  const putBack = (name: string) => emit(byName, value.removed.filter((n) => n !== name))
+  const add = () => {
+    const name = cleanAttributeName(newName)
+    if (!name) return
+    const taken = rows.find((r) => r.attribute.toLowerCase() === name.toLowerCase())
+    if (taken) return setAddError(`${taken.attribute} is already on the list.`)
+    const leftOut = value.removed.find((n) => n.toLowerCase() === name.toLowerCase())
+    setNewName('')
+    setAddError(null)
+    if (leftOut) return putBack(leftOut)
+    if (value.added.length >= MAX_ADDED) return setAddError(`Up to ${MAX_ADDED} attributes can be added.`)
+    // A new attribute starts on the scale most of the form uses
+    const common = scored.map((r) => r.set ?? (r.own ? editable(r.own) : null)).filter((x): x is ChosenScale => !!x)
+    const start = common.find((x) => common.filter((y) => sameScale(x, y)).length * 2 > common.length) ?? common[0] ?? numericStart
+    const next = new Map(byName)
+    next.set(name, start)
+    emit(next, value.removed, [...value.added, name])
+    setOpenRow(name)
+  }
+  const wordsKept = scored.filter((r) => r.own?.type === 'wording').map((r) => r.attribute)
+  const ownChanged = value.scales.some((c) => !value.added.includes(c.attribute))
 
   if (attributes === null) return <p className="text-xs text-muted-foreground">Loading the form…</p>
 
@@ -299,8 +383,8 @@ export function ScaleSetting({ attributes, value, onChange, disabled }: ScaleSet
       <div className="space-y-2.5 rounded-lg border p-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <span className="text-sm font-medium">Ready-made, for the whole form</span>
-          {value.length > 0 && (
-            <Button type="button" variant="ghost" size="sm" className="-my-1 h-7 text-xs" onClick={() => onChange([])}>
+          {ownChanged && (
+            <Button type="button" variant="ghost" size="sm" className="-my-1 h-7 text-xs" onClick={resetAll}>
               <RotateCcw className="mr-1.5 h-3.5 w-3.5" />Form&apos;s own scales
             </Button>
           )}
@@ -312,46 +396,97 @@ export function ScaleSetting({ attributes, value, onChange, disabled }: ScaleSet
       </div>
 
       <ul className="divide-y rounded-lg border">
-        {scored.map((a) => {
-          const set = byName.get(a.attribute) ?? null
-          const open = openRow === a.attribute
-          const problem = set ? scaleProblem(set) : null
+        {rows.map((r) => {
+          const fixed = r.own?.type === 'boolean'
+          const open = !fixed && openRow === r.attribute
+          const problem = r.set ? scaleProblem(r.set) : null
+          const shown = r.set ?? r.own
           return (
-            <li key={a.attribute}>
-              <button
-                type="button"
-                aria-expanded={open}
-                onClick={() => setOpenRow(open ? null : a.attribute)}
-                className="flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-muted/40"
-              >
-                <span className="min-w-0 flex-1 font-medium leading-tight">{a.attribute}</span>
-                {problem && <span className="text-[11px] text-destructive">Check the scale</span>}
-                <span className={cn('shrink-0 text-right text-xs tabular-nums', set ? 'font-medium text-foreground' : 'text-muted-foreground')}>
-                  {scaleSummary(set ?? a.scale)}
-                </span>
-                <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} />
-              </button>
+            <li key={r.attribute}>
+              <div className="flex items-center">
+                {fixed ? (
+                  <div className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-sm text-muted-foreground">
+                    <span className="min-w-0 flex-1 leading-tight">{r.attribute}</span>
+                    <span className="shrink-0 text-xs">{shown ? scaleSummary(shown) : ''}</span>
+                    <span className="w-4 shrink-0" aria-hidden />
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    onClick={() => setOpenRow(open ? null : r.attribute)}
+                    className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left text-sm hover:bg-muted/40"
+                  >
+                    <span className="min-w-0 flex-1 font-medium leading-tight">{r.attribute}</span>
+                    {r.own === null && <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">Added</span>}
+                    {problem && <span className="text-[11px] text-destructive">Check the scale</span>}
+                    <span className={cn('shrink-0 text-right text-xs tabular-nums', r.set ? 'font-medium text-foreground' : 'text-muted-foreground')}>
+                      {shown ? scaleSummary(shown) : ''}
+                    </span>
+                    <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} />
+                  </button>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="mr-1 h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+                  aria-label={r.own === null ? `Remove ${r.attribute}` : `Leave ${r.attribute} out`}
+                  title={r.own === null ? 'Remove' : 'Leave out of this session'}
+                  disabled={rows.length <= 1}
+                  onClick={() => remove(r)}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
               {open && (
                 <div className="border-t bg-muted/30 px-3 py-3">
                   <ScaleEditor
-                    own={a.scale}
-                    scale={set}
+                    own={r.own ?? r.set ?? numericStart}
+                    canReset={r.own !== null}
+                    scale={r.set}
                     numericStart={numericStart}
-                    onChange={(s) => setOne(a.attribute, s)}
-                    onReset={() => setOne(a.attribute, null)}
+                    onChange={(s) => setOne(r.attribute, s)}
+                    onReset={() => setOne(r.attribute, null)}
                   />
                 </div>
               )}
             </li>
           )
         })}
-        {fixed.map((a) => (
-          <li key={a.attribute} className="flex items-center gap-3 px-3 py-2 text-sm text-muted-foreground">
-            <span className="min-w-0 flex-1 leading-tight">{a.attribute}</span>
-            <span className="shrink-0 text-xs">{scaleSummary(a.scale)}</span>
-            <span className="w-4 shrink-0" aria-hidden />
-          </li>
-        ))}
+        <li className="space-y-1.5 px-3 py-2.5">
+          <div className="flex items-center gap-2">
+            <Input
+              value={newName}
+              maxLength={40}
+              aria-label="New attribute"
+              placeholder="Add an attribute, e.g. Sweetness or Body intensity"
+              onChange={(e) => { setNewName(e.target.value); setAddError(null) }}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }}
+              className="h-9"
+            />
+            <Button type="button" variant="outline" size="sm" className="h-9 shrink-0" disabled={!newName.trim()} onClick={add}>
+              <Plus className="mr-1.5 h-4 w-4" />Add
+            </Button>
+          </div>
+          {addError && <p className="text-xs text-destructive">{addError}</p>}
+          {value.removed.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <span className="text-xs text-muted-foreground">Left out:</span>
+              {value.removed.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => putBack(n)}
+                  title="Put back"
+                  className="inline-flex items-center gap-1 rounded-full border bg-background px-2.5 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <Plus className="h-3 w-3" />{n}
+                </button>
+              ))}
+            </div>
+          )}
+        </li>
       </ul>
     </fieldset>
   )

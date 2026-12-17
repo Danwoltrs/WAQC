@@ -1,4 +1,4 @@
-import { applyScales, builtinForm, cleanScale, cleanScales, formFromQualityTemplate } from './forms'
+import { adaptForm, builtinForm, cleanChanges, cleanScale, cleanScales, formFromQualityTemplate } from './forms'
 import { COMPANY_ROLES, type CalibrationForm, type CompanyRole, type ScaleChoice } from './types'
 import { cleanText, type Db } from './server'
 
@@ -15,13 +15,14 @@ function requestedScales(r: Record<string, unknown>): ScaleChoice[] | null {
 
 /**
  * The cupping form a request names: a built-in form or a quality template,
- * frozen now, with the scales set at setup applied. Null when the form
- * cannot be found or a scale is not one we can cup with.
+ * frozen now, as the setup changed it (scales, attributes left out or
+ * added). Null when the form cannot be found or a change cannot be used.
  */
 export async function resolveForm(d: Db, raw: unknown): Promise<CalibrationForm | null> {
   const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const scales = requestedScales(r)
-  if (!scales) return null
+  const changes = scales ? cleanChanges({ scales, removed: r.removed, added: r.added }) : null
+  if (!changes) return null
   const id = typeof r.source_id === 'string' ? r.source_id : ''
   let form: CalibrationForm | null
   if (r.source === 'quality_template') {
@@ -32,7 +33,7 @@ export async function resolveForm(d: Db, raw: unknown): Promise<CalibrationForm 
   } else {
     form = builtinForm(id || 'sca-standard')
   }
-  return form ? applyScales(form, scales) : null
+  return form ? adaptForm(form, changes) : null
 }
 
 export function cleanCompanies(raw: unknown): { company_id: string | null; name: string; role: CompanyRole; display_order: number }[] {

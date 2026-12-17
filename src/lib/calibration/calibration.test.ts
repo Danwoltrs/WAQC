@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { NODES } from '@/lib/cva/flavor-wheel-data'
 import {
+  adaptForm,
   applyScales,
   builtinForm,
   builtinForms,
+  cleanChanges,
   cleanScale,
   cleanScales,
   computeTotal,
@@ -196,6 +198,42 @@ describe('forms', () => {
     // A session from before kept one scale for a list of attributes.
     const old = { ...JSON.parse(JSON.stringify(traditional)), main_scale: { scale: num, attributes: ['Flavor', 'Body'] } }
     expect(parseForm(old)!.scales).toEqual([{ attribute: 'Flavor', scale: num }, { attribute: 'Body', scale: num }])
+  })
+})
+
+describe('attributes changed at setup', () => {
+  it('leaves attributes out and adds new ones on their own scales', () => {
+    const coe = builtinForm('coe-standard')!
+    const half = cleanScale({ type: 'numeric', min: 0, max: 8, increment: 0.5 })!
+    const words = cleanScale({ type: 'wording', options: ['Very low', 'Low', 'Medium', 'High', 'Very high'] })!
+    const changes = cleanChanges({
+      scales: [{ attribute: 'Acidity', scale: half }, { attribute: 'Body intensity', scale: words }],
+      removed: ['Overall', ' overall ', 'Not on the form'],
+      added: ['  Body   intensity '],
+    })!
+    expect(changes.removed).toEqual(['Overall', 'Not on the form'])
+    expect(changes.added).toEqual(['Body intensity'])
+    const f = adaptForm(coe, changes)!
+    expect(f.attributes.map((a) => a.attribute)).toEqual(['Sweetness', 'Acidity', 'Mouthfeel', 'Flavor', 'Aftertaste', 'Balance', 'Body intensity'])
+    expect(f.attributes.find((a) => a.attribute === 'Acidity')!.scale).toEqual(half)
+    expect(f.attributes.find((a) => a.attribute === 'Body intensity')!.scale).toEqual(words)
+    expect(f.removed).toEqual(['Overall'])
+    expect(f.added).toEqual(['Body intensity'])
+    expect(scalesNote(f)).toBe('adapted, on scales set for the session')
+    // Scored on the new attribute's words; the left-out one is dropped from a save
+    const ok = sanitizeScore(f, 5, { attributes: { 'Body intensity': 4, Overall: 6 } })
+    expect(ok.ok && ok.value.attributes).toEqual({ 'Body intensity': 4 })
+    expect(totalRange(f).max).toBe(6 * 8 + 5)
+    // Stored and read back, the changes survive
+    const back = parseForm(JSON.parse(JSON.stringify(f)))!
+    expect([back.scales, back.removed, back.added]).toEqual([f.scales, f.removed, f.added])
+
+    // An added attribute needs a scale, may not repeat one on the form, and something must be left to cup
+    expect(adaptForm(coe, { scales: [], removed: [], added: ['Clarity'] })).toBeNull()
+    expect(adaptForm(coe, { scales: [{ attribute: 'flavor', scale: half }], removed: [], added: ['flavor'] })).toBeNull()
+    expect(adaptForm(coe, { scales: [], removed: coe.attributes.map((a) => a.attribute), added: [] })).toBeNull()
+    expect(cleanChanges({ removed: 'Overall' })).toBeNull()
+    expect(cleanChanges({})).toEqual({ scales: [], removed: [], added: [] })
   })
 })
 

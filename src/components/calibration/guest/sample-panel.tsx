@@ -186,12 +186,12 @@ export function SamplePanel({ sample, form, cups, layout, value, onChange, readO
   if (wide) {
     const wordColumn = form.attributes.some((a) => a.scale.type === 'wording')
     // The wide screen, laid out like the lab's own cupping screen: the
-    // attributes as a table with your radar beside it, the cups in full
-    // under them, then the flavours and your notes side by side.
+    // attributes as a table, the cups beside it with your radar under them,
+    // then the flavours and your notes side by side.
     return (
       <div className="space-y-6">
         {!sample.hidden && <SampleInfo sample={sample} inline />}
-        <div className="flex items-start gap-10">
+        <div className="flex items-start gap-6">
           <section className="w-fit shrink-0 rounded-[14px] border-[0.5px] border-border bg-card px-5 pb-1 pt-3">
             <div className="flex items-baseline justify-between gap-6 border-b-[0.5px] border-border pb-2">
               <h3 className="text-[13px] font-semibold uppercase tracking-wide text-muted-foreground">{i.t('attributes')}</h3>
@@ -211,20 +211,19 @@ export function SamplePanel({ sample, form, cups, layout, value, onChange, readO
               ))}
             </div>
           </section>
-          <aside className="min-w-0 max-w-[400px] flex-1 space-y-4">
-            <ScoreRadar form={form} scores={value.attributes} />
+          <div className="min-w-0 flex-1 space-y-4">
+            <section className="rounded-[14px] border-[0.5px] border-border bg-card px-5 py-3">
+              <div className="mb-2 flex items-center justify-between gap-2 border-b-[0.5px] border-border pb-2">
+                <h3 className="text-[13px] font-semibold uppercase tracking-wide text-muted-foreground">{i.t('defects')}</h3>
+                <CupDots cups={cups} defects={form.defects} value={value.cup_defects} />
+              </div>
+              {cupGrid}
+            </section>
+            <ScoreRadar form={form} scores={value.attributes} className="mx-auto max-w-[400px]" />
             {sample.grading && <GradingInfo grading={sample.grading} />}
-          </aside>
+          </div>
         </div>
         {scoreSheet}
-
-        <section className="rounded-[14px] border-[0.5px] border-border bg-card px-5 py-4">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h3 className="text-[13px] font-semibold uppercase tracking-wide text-muted-foreground">{i.t('defects')}</h3>
-            <CupDots cups={cups} defects={form.defects} value={value.cup_defects} />
-          </div>
-          <div className="mx-auto max-w-[640px]">{cupGrid}</div>
-        </section>
 
         <div className="grid gap-6 lg:grid-cols-2">
           <Section title={i.t('aromas_flavors')}>{wheel}</Section>

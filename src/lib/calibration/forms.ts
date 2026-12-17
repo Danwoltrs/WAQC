@@ -7,13 +7,16 @@ import {
 } from '@/types/taint-fault-configuration'
 import { sanitizePicks } from '@/lib/sensory/picks'
 import {
+  ATTRIBUTE_NAME_MAX,
   DESCRIPTOR_CAP,
+  MAX_ADDED,
   NOTES_MAX,
   SCALE_STEPS,
   type CalibrationDefect,
   type CalibrationForm,
   type ChosenScale,
   type CupDefect,
+  type FormChanges,
   type ScaleChoice,
   type ScoreInput,
 } from './types'
@@ -201,6 +204,66 @@ export function applyScales(form: CalibrationForm, scales: ScaleChoice[]): Calib
   return { ...form, attributes, scales: applied.length ? applied : null }
 }
 
+/** An attribute name as typed at setup: trimmed, single spaces, at most ATTRIBUTE_NAME_MAX long. */
+export function cleanAttributeName(raw: unknown): string {
+  return typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, ATTRIBUTE_NAME_MAX) : ''
+}
+
+const names = (raw: unknown, max: number): string[] | null => {
+  if (raw == null) return []
+  if (!Array.isArray(raw)) return null
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of raw.slice(0, max)) {
+    const n = cleanAttributeName(item)
+    if (!n || seen.has(n.toLowerCase())) continue
+    seen.add(n.toLowerCase())
+    out.push(n)
+  }
+  return out
+}
+
+/** The changes a setup sent (scales, attributes left out, attributes added); null when one cannot be used. */
+export function cleanChanges(raw: { scales?: unknown; removed?: unknown; added?: unknown }): FormChanges | null {
+  const scales = cleanScales(raw.scales)
+  const removed = names(raw.removed, 60)
+  const added = names(raw.added, MAX_ADDED)
+  if (!scales || !removed || !added) return null
+  return { scales, removed, added }
+}
+
+/**
+ * The form as the setup changed it: the attributes left out gone, the scales
+ * set on their attributes, the added ones at the end on their own scales.
+ * Null when nothing would be left to cup, or an added attribute has no scale
+ * or repeats one already on the form.
+ */
+export function adaptForm(form: CalibrationForm, changes: FormChanges): CalibrationForm | null {
+  const lower = (n: string) => n.toLowerCase()
+  const out = new Set(changes.removed.map(lower))
+  const kept = form.attributes.filter((a) => !out.has(lower(a.attribute)))
+  const removed = form.attributes.filter((a) => out.has(lower(a.attribute))).map((a) => a.attribute)
+  const scaleOf = new Map(changes.scales.map((c) => [c.attribute, c.scale] as const))
+  const taken = new Set(kept.map((a) => lower(a.attribute)))
+  const added: ScaleChoice[] = []
+  for (const name of changes.added) {
+    const scale = scaleOf.get(name)
+    if (!scale || taken.has(lower(name))) return null
+    taken.add(lower(name))
+    added.push({ attribute: name, scale })
+  }
+  if (kept.length + added.length === 0) return null
+  const applied = applyScales({ ...form, attributes: kept }, changes.scales)
+  const scales = [...(applied.scales ?? []), ...added]
+  return {
+    ...applied,
+    attributes: [...applied.attributes, ...added],
+    scales: scales.length ? scales : null,
+    removed: removed.length ? removed : null,
+    added: added.length ? added.map((c) => c.attribute) : null,
+  }
+}
+
 /** Two scales that score the same: same numbers and step, or the same words. */
 export function sameScale(a: AttributeScaleType, b: AttributeScaleType): boolean {
   if (a.type !== b.type || !!(a as { exact?: boolean }).exact !== !!(b as { exact?: boolean }).exact) return false
@@ -228,11 +291,15 @@ export function scaleSummary(scale: AttributeScaleType): string {
   return words.length > 1 ? `${words[0]} to ${words[words.length - 1]} (${words.length} words)` : words.join('')
 }
 
-/** What the setup changed, for the session header: "on 1–7 in 0.25", "on its own scales", or null. */
-export function scalesNote(form: Pick<CalibrationForm, 'scales'>): string | null {
+/**
+ * What the setup changed, for the session header: "adapted, on 1–7 in 0.25",
+ * "on scales set for the session", or null when the form is as it came.
+ */
+export function scalesNote(form: Pick<CalibrationForm, 'scales' | 'removed' | 'added'>): string | null {
   const list = form.scales ?? []
-  if (!list.length) return null
-  return list.every((c) => sameScale(c.scale, list[0].scale)) ? `on ${scaleSummary(list[0].scale)}` : 'on scales set for the session'
+  const adapted = !!(form.removed?.length || form.added?.length)
+  const on = !list.length ? null : list.every((c) => sameScale(c.scale, list[0].scale)) ? `on ${scaleSummary(list[0].scale)}` : 'on scales set for the session'
+  return [adapted ? 'adapted' : null, on].filter(Boolean).join(', ') || null
 }
 
 /** A stored form's scales, read from the old single scale (`main_scale`) too. */
@@ -264,6 +331,8 @@ export function parseForm(raw: unknown): CalibrationForm | null {
     attributes,
     defects: dedupeDefects(f.defects.filter((d: any) => d && typeof d.name === 'string').map(toCalibrationDefect)),
     ...(f.scales || f.main_scale ? { scales: storedScales(f) } : {}),
+    ...(Array.isArray(f.removed) && f.removed.length ? { removed: names(f.removed, 60) } : {}),
+    ...(Array.isArray(f.added) && f.added.length ? { added: names(f.added, MAX_ADDED) } : {}),
   }
 }
 

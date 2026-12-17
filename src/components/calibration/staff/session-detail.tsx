@@ -418,7 +418,7 @@ export function SessionDetailView({ id }: { id: string }) {
           const body: Record<string, unknown> = { ...v }
           if (d.score_count > 0) {
             delete body.form
-          } else if (v.form.source === session.form.source && v.form.source_id === session.form.source_id && JSON.stringify(v.form.scales) === JSON.stringify(session.form.scales ?? [])) {
+          } else if (v.form.source === session.form.source && v.form.source_id === session.form.source_id && JSON.stringify([v.form.scales, v.form.removed, v.form.added]) === JSON.stringify([session.form.scales ?? [], session.form.removed ?? [], session.form.added ?? []])) {
             delete body.form // keep the frozen copy
           }
           await patch(body)

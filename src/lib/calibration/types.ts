@@ -60,7 +60,22 @@ export interface CalibrationForm {
   defects: CalibrationDefect[]
   /** The scales set at setup, already applied to the attributes above; kept so the setup can show them again. */
   scales?: ScaleChoice[] | null
+  /** The form's attributes left out at setup. */
+  removed?: string[] | null
+  /** Attributes added at setup, at the end of the list above; their scales are in `scales`. */
+  added?: string[] | null
 }
+
+/** What a setup changes on the form it picked: scales, attributes left out, attributes added. */
+export interface FormChanges {
+  scales: ScaleChoice[]
+  removed: string[]
+  added: string[]
+}
+
+/** At most this many attributes added to a form, each name at most ATTRIBUTE_NAME_MAX long. */
+export const MAX_ADDED = 10
+export const ATTRIBUTE_NAME_MAX = 40
 
 export interface CupDefect {
   /** 1-based cup number. */

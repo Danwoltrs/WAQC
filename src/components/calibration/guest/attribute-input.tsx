@@ -231,13 +231,11 @@ export function AttributeInput({ attribute, value, onChange, disabled, onOpen }:
   )
 }
 
-const ROW_BTN = 'grid h-9 w-9 shrink-0 place-items-center rounded-full border-[0.5px] border-border bg-background hover:bg-muted disabled:opacity-40'
-
 /**
  * One attribute as a row of the desktop table, the way the lab's own cupping
  * screen lays it out: the name (click it for the score panel), the scale's
- * range, then the score box with − / + (the arrow keys step too) and, on a
- * word scale, its words in a list in a column of their own. Yes / no is a pair.
+ * range, then the score box (the arrow keys step through the scale) and, on
+ * a word scale, its words in a list in a column of their own. Yes / no is a pair.
  */
 export function AttributeRow({ attribute, value, onChange, disabled, onOpen, wordColumn }: AttributeInputProps & {
   /** Some attribute of the form is on words: the table has a column for them. */
@@ -247,11 +245,6 @@ export function AttributeRow({ attribute, value, onChange, disabled, onOpen, wor
   const { scale } = attribute
   const label = i.form(attribute.attribute)
   const values = scaleValues(scale)
-  const idx = value === null ? -1 : values.findIndex((v) => Math.abs(v - value) < 0.001)
-  const step = (dir: 1 | -1) => {
-    if (idx < 0) return onChange(values[Math.floor(values.length / 2)])
-    onChange(values[Math.min(values.length - 1, Math.max(0, idx + dir))])
-  }
   const name = onOpen ? (
     <button
       type="button"
@@ -288,17 +281,8 @@ export function AttributeRow({ attribute, value, onChange, disabled, onOpen, wor
       </div>
     )
   } else {
-    control = (
-      <div className="flex items-center gap-1.5">
-        <button type="button" disabled={disabled || idx === 0} onClick={() => step(-1)} aria-label={`${label} −`} className={ROW_BTN}>
-          <Minus className="h-3.5 w-3.5" />
-        </button>
-        <ScoreBox scale={scale} value={value} onChange={onChange} label={label} disabled={disabled} compact />
-        <button type="button" disabled={disabled || idx === values.length - 1} onClick={() => step(1)} aria-label={`${label} +`} className={ROW_BTN}>
-          <Plus className="h-3.5 w-3.5" />
-        </button>
-      </div>
-    )
+    // Just the box, as on the lab's screen: type, or step with the arrow keys
+    control = <ScoreBox scale={scale} value={value} onChange={onChange} label={label} disabled={disabled} compact />
     if (scale.type === 'wording') {
       const options = [...scale.options].sort((a, b) => a.value - b.value)
       const word = scaleWord(scale, value)
@@ -323,7 +307,7 @@ export function AttributeRow({ attribute, value, onChange, disabled, onOpen, wor
   const cell = 'flex min-h-[48px] items-center border-b-[0.5px] border-border py-1.5'
   return (
     <>
-      <div className={cn(cell, 'gap-2 pr-6')}>
+      <div className={cn(cell, 'gap-2 pr-5')}>
         {name}
         {range && <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{range}</span>}
       </div>
