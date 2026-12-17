@@ -8,6 +8,7 @@ import { computeTotal, totalRange } from '@/lib/calibration/forms'
 import { quarter } from '@/lib/calibration/stats'
 import { isGraded, type Grading } from '@/lib/calibration/grading'
 import { DESCRIPTOR_CAP, type CalibrationForm, type CalibrationSample, type CupLayout, type ScoreInput } from '@/lib/calibration/types'
+import { cn } from '@/lib/utils'
 import { useI18n } from '../i18n-context'
 import { GradingChart } from '../attribute-charts'
 import { AttributeInput } from './attribute-input'
@@ -27,10 +28,11 @@ export interface SamplePanelProps {
   readOnly: boolean
 }
 
-function Section({ title, children, aside }: { title: string; children: React.ReactNode; aside?: React.ReactNode }) {
+/** A titled block of the sample. `centered` stacks the title over its aside, both centred, as over the cups. */
+function Section({ title, children, aside, centered }: { title: string; children: React.ReactNode; aside?: React.ReactNode; centered?: boolean }) {
   return (
     <section className="py-2">
-      <div className="mb-3 flex items-baseline justify-between gap-2">
+      <div className={cn('mb-3 flex gap-2', centered ? 'flex-col items-center gap-0.5 text-center' : 'items-baseline justify-between')}>
         <h3 className="text-[13px] font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
         {aside}
       </div>
@@ -125,7 +127,7 @@ export function SamplePanel({ sample, form, cups, layout, value, onChange, readO
         />
       </Section>
 
-      <Section title={i.t('cups')} aside={<span className="text-[12px] text-muted-foreground">{i.t('cups_hint')}</span>}>
+      <Section centered title={i.t('cups')} aside={<span className="text-[12px] text-muted-foreground">{i.t('cups_hint')}</span>}>
         <CupGrid cups={cups} layout={layout} defects={form.defects} value={value.cup_defects} onChange={(cup_defects) => onChange({ ...value, cup_defects })} disabled={readOnly} />
       </Section>
 
