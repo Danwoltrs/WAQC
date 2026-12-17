@@ -2,12 +2,14 @@ import { NextResponse, type NextRequest } from 'next/server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase-server'
 import { serviceRoleClient } from '@/lib/supabase-service'
-import { fetchAccessKind } from '@/lib/auth/access-kind'
+import { accessKindForUser, fetchAccessKind } from '@/lib/auth/access-kind'
+import { REQUEST_COLUMNS, toCompanyRequest, type CompanyRequest } from './company-requests'
 import { parseForm } from './forms'
 import { buildReport, type CalibrationReport } from './report'
 import { buildResults, type Results } from './stats'
+import { COMPANY_NAME_MAX, WOLTHERS_COMPANY } from './table-companies'
 import { bearerToken, hashToken, normalizeCode } from './tokens'
-import { isCupLayout, isLocale, type CalibrationSample, type CalibrationSession, type Locale, type Participant, type ScoreRow, type SessionCompany } from './types'
+import { NAME_MAX, isCupLayout, isLocale, type CalibrationSample, type CalibrationSession, type Locale, type Participant, type ScoreRow, type SessionCompany } from './types'
 import type { Grading } from './grading'
 
 /**
@@ -57,14 +59,50 @@ export async function requireStaff(): Promise<StaffCaller | NextResponse> {
   return { userId: user.id, name: profile?.full_name ?? user.email ?? null, laboratoryId: profile?.laboratory_id ?? null }
 }
 
-/** The signed-in staff member behind a guest request, if any (a Wolthers cupper scanning a card). */
-export async function staffBehindRequest(): Promise<StaffCaller | null> {
+/**
+ * Who is signed in to WAQC on the phone that scanned a card, if anyone.
+ * Staff: a reference cupper only when their profile marks them a cupper or a
+ * Q grader. Portal: a client with QC portal access, and its companies.
+ */
+export type Viewer =
+  | { kind: 'staff'; userId: string; name: string | null; cupper: boolean }
+  | { kind: 'portal'; userId: string; name: string | null; companies: { id: string; name: string }[] }
+
+export async function viewerBehindRequest(): Promise<Viewer | null> {
   try {
-    const r = await requireStaff()
-    return r instanceof NextResponse ? null : r
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return null
+    const d = db()
+    const kind = await accessKindForUser(d, user.id)
+    if (kind === 'staff') {
+      const { data, error } = await d.from('profiles').select('full_name, is_cupper, is_q_grader').eq('id', user.id).maybeSingle()
+      if (error) return null
+      return { kind: 'staff', userId: user.id, name: cleanText(data?.full_name, NAME_MAX), cupper: !!(data?.is_cupper || data?.is_q_grader) }
+    }
+    if (kind !== 'external') return null
+    const [profile, access] = await Promise.all([
+      d.from('user_profiles').select('full_name, status').eq('id', user.id).maybeSingle(),
+      d.from('qc_portal_access').select('company_id, companies(id, name, fantasy_name)').eq('user_id', user.id),
+    ])
+    if (profile.error || access.error || profile.data?.status !== 'active') return null
+    const companies = (access.data ?? [])
+      .map((r: any) => ({ id: r.company_id as string, name: cleanText(r.companies?.fantasy_name, COMPANY_NAME_MAX) ?? cleanText(r.companies?.name, COMPANY_NAME_MAX) }))
+      .filter((c): c is { id: string; name: string } => !!c.name)
+      .sort((a, b) => a.name.localeCompare(b.name))
+    if (!companies.length) return null
+    return { kind: 'portal', userId: user.id, name: cleanText(profile.data?.full_name, NAME_MAX), companies }
   } catch {
     return null
   }
+}
+
+/** What the join page may show of the viewer: their own name and companies. */
+export function viewerView(v: Viewer | null) {
+  if (!v) return null
+  return v.kind === 'staff'
+    ? { kind: v.kind, name: v.name, companies: [WOLTHERS_COMPANY], reference: v.cupper }
+    : { kind: v.kind, name: v.name, companies: v.companies.map((c) => c.name), reference: false }
 }
 
 /* ---------- row mapping ---------- */
@@ -179,6 +217,17 @@ export async function loadCompanies(d: Db, sessionId: string): Promise<SessionCo
     .order('display_order')
   if (error) throw new Error(`calibration companies read failed: ${error.message}`)
   return (data ?? []) as SessionCompany[]
+}
+
+/** The session's "Register your company" requests, oldest first. */
+export async function loadCompanyRequests(d: Db, sessionId: string): Promise<CompanyRequest[]> {
+  const { data, error } = await d.from('calibration_company_requests').select(REQUEST_COLUMNS).eq('session_id', sessionId).order('created_at')
+  if (error) {
+    // The session page still opens if the table is missing or unreadable.
+    console.error('[calibration] company requests read failed:', error.message)
+    return []
+  }
+  return (data ?? []).map(toCompanyRequest)
 }
 
 export async function loadSamples(d: Db, sessionId: string): Promise<CalibrationSample[]> {

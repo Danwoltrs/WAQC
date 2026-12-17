@@ -8,7 +8,7 @@ import { registerReportFonts, reportFontFamily } from '@/components/pdf/calibrat
 import { t, type Locale } from './i18n'
 import type { CalibrationReport } from './report'
 
-/** Server only: renders the report PDF and wraps it as a download. */
+/** Server only: renders the report PDF, as a download or an email attachment. */
 
 let logo: string | null | undefined
 
@@ -36,10 +36,10 @@ export function reportFilename(report: CalibrationReport, locale: Locale): { asc
   }
 }
 
-export async function reportPdfResponse(
-  report: CalibrationReport,
-  opts: { locale: Locale; showNames: boolean; showLots: boolean },
-): Promise<NextResponse> {
+type PdfOptions = { locale: Locale; showNames: boolean; showLots: boolean }
+
+/** The report as PDF bytes and its file names. */
+export async function renderReportPdf(report: CalibrationReport, opts: PdfOptions): Promise<{ buffer: Buffer; name: { ascii: string; utf8: string } }> {
   registerReportFonts()
   const fontFamily = reportFontFamily(opts.locale, JSON.stringify(report))
   const buffer = await renderToBuffer(
@@ -52,7 +52,11 @@ export async function reportPdfResponse(
       logo={logoDataUri()}
     />,
   )
-  const name = reportFilename(report, opts.locale)
+  return { buffer, name: reportFilename(report, opts.locale) }
+}
+
+export async function reportPdfResponse(report: CalibrationReport, opts: PdfOptions): Promise<NextResponse> {
+  const { buffer, name } = await renderReportPdf(report, opts)
   return new NextResponse(new Uint8Array(buffer), {
     headers: {
       'Content-Type': 'application/pdf',

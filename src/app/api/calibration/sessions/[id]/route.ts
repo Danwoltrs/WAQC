@@ -3,14 +3,14 @@ import { isComplete } from '@/lib/calibration/forms'
 import { MAX_CUPS, SESSION_STATUSES, isCupLayout, type SessionStatus } from '@/lib/calibration/types'
 import { cleanCompanies, resolveForm } from '@/lib/calibration/session-input'
 import {
-  cleanText, db, fail, handle, json, loadCompanies, loadParticipants, loadSamples, loadScores, loadSessionById, requireStaff, sanitizeLocale,
+  cleanText, db, fail, handle, json, loadCompanies, loadCompanyRequests, loadParticipants, loadSamples, loadScores, loadSessionById, requireStaff, sanitizeLocale,
 } from '@/lib/calibration/server'
 
 export const dynamic = 'force-dynamic'
 
 type Ctx = { params: Promise<{ id: string }> }
 
-/** GET: the session with its companies, lots, cuppers and how far each cupper has got. */
+/** GET: the session with its companies, lots, cuppers, how far each cupper has got, and company sign-ups. */
 export const GET = handle('read session', async (_request: NextRequest, { params }: Ctx) => {
   const staff = await requireStaff()
   if (staff instanceof NextResponse) return staff
@@ -18,8 +18,8 @@ export const GET = handle('read session', async (_request: NextRequest, { params
   const d = db()
   const session = await loadSessionById(d, id)
   if (!session) return fail('Not found', 404)
-  const [companies, samples, participants, scores] = await Promise.all([
-    loadCompanies(d, id), loadSamples(d, id), loadParticipants(d, id), loadScores(d, id),
+  const [companies, samples, participants, scores, companyRequests] = await Promise.all([
+    loadCompanies(d, id), loadSamples(d, id), loadParticipants(d, id), loadScores(d, id), loadCompanyRequests(d, id),
   ])
   const progress = participants.map((p) => {
     const mine = scores.filter((s) => s.participant_id === p.id)
@@ -35,7 +35,7 @@ export const GET = handle('read session', async (_request: NextRequest, { params
     const rows = scores.filter((r) => r.sample_id === s.id)
     return { sample_id: s.id, complete: rows.filter((r) => isComplete(session.form, r.attributes)).length, started: rows.length }
   })
-  return json({ session, companies, samples, participants, progress, per_sample: perSample, score_count: scores.length })
+  return json({ session, companies, samples, participants, progress, per_sample: perSample, score_count: scores.length, company_requests: companyRequests })
 })
 
 const STAMP: Partial<Record<SessionStatus, 'opened_at' | 'revealed_at' | 'closed_at'>> = {

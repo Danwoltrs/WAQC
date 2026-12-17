@@ -23,7 +23,7 @@ export const CUP_LAYOUT_LABEL: Record<CupLayout, string> = {
   triangle: 'Triangle',
 }
 
-const ROLE_LABEL: Record<CompanyRole, string> = {
+export const ROLE_LABEL: Record<CompanyRole, string> = {
   buyer: 'Buyer',
   roaster: 'Roaster',
   importer: 'Importer',
@@ -186,7 +186,7 @@ function CompanyPicker({ value, onChange }: { value: CompanyDraft[]; onChange: (
           </ul>
         )}
       </div>
-      <p className="text-xs text-muted-foreground">Guests pick their company from this list when they join; they can also type their own.</p>
+      <p className="text-xs text-muted-foreground">Guests pick their company from this list when they join. A company a guest types is added for the next person.</p>
     </div>
   )
 }

@@ -7,13 +7,17 @@ import { computeTotal, isComplete } from '@/lib/calibration/forms'
 import { LOCALE_TAGS, type Locale } from '@/lib/calibration/i18n'
 import type { Results } from '@/lib/calibration/stats'
 import type { CalibrationForm, CompanyRole, CupLayout, Participant, ScoreInput, ScoreRow, SessionStatus } from '@/lib/calibration/types'
+import { findTableCompany } from '@/lib/calibration/table-companies'
+import { isValidEmail } from '@/lib/html'
 import { cn } from '@/lib/utils'
 import { CalibrationI18nProvider, makeI18n, useI18n, type CalibrationI18n } from '../i18n-context'
 import { DownloadReportButton } from '../download-report'
 import { SampleTabs } from '../sample-tabs'
 import { ResultsView } from '../results/results-view'
 import { AccountPanel } from './account-panel'
-import { ApiError, api, clearToken, getToken, initialLocale, savedLocale, saveLocale, setToken } from './client'
+import { EmailReport, useReportMail } from './email-report'
+import { RegisterCompanyDialog } from './register-company'
+import { ApiError, api, clearToken, getResultsEmail, getToken, initialLocale, savedLocale, saveLocale, setResultsEmail, setToken } from './client'
 import { RankingPanel, sampleTitle } from './ranking-panel'
 import { SamplePanel, type GuestSample } from './sample-panel'
 import { Brand, LanguageSelect, Notice, useWide } from './shell'
@@ -42,6 +46,8 @@ interface GuestData {
   account: { email: string } | null
   /** Who is at the table; only sent to a phone with a seat. */
   cuppers?: { id: string; name: string }[]
+  /** Who is signed in to WAQC on this phone; only on the first look before joining. */
+  viewer?: GuestViewer | null
 }
 
 interface GuestResults {
@@ -110,6 +116,9 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
   // Who was at the table at the last look, to say who has joined since
   const knownCuppers = useRef<Set<string> | null>(null)
   const [joined, setJoined] = useState<{ key: number; names: string[] } | null>(null)
+  const [viewer, setViewer] = useState<GuestViewer | null>(null)
+  const viewerAsked = useRef(false)
+  const [registerOpen, setRegisterOpen] = useState(false)
 
   // ---- language ----
   useEffect(() => {
@@ -141,7 +150,12 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
   // ---- loading & polling ----
   const load = useCallback(async () => {
     try {
-      const d = await api<GuestData>(`/api/calibrate/${code}`, { token: tokenRef.current })
+      const ask = !viewerAsked.current && !tokenRef.current
+      const d = await api<GuestData>(`/api/calibrate/${code}${ask ? '?who=1' : ''}`, { token: tokenRef.current })
+      if (ask) {
+        viewerAsked.current = true
+        setViewer(d.viewer ?? null)
+      }
       if (!d.me && tokenRef.current) {
         // the seat was removed by the host
         clearToken(code)
@@ -307,13 +321,18 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
     }
   }, [tab, showResults, loadResults])
 
+  // ---- the report by email ----
+  const currentToken = useCallback(() => tokenRef.current, [])
+  const { mail, send: sendReport } = useReportMail(code, currentToken, locale, showResults && !!data?.me)
+
   // ---- join ----
-  const join = async (body: { display_name: string; session_company_id?: string; company_name?: string }) => {
+  const join = async (body: JoinBody, email: string | null) => {
     const res = await api<{ token: string; me: Participant }>(`/api/calibrate/${code}/join`, {
       method: 'POST',
       body: JSON.stringify({ ...body, locale }),
     })
     setToken(code, res.token)
+    if (email) setResultsEmail(code, email)
     tokenRef.current = res.token
     await load()
   }
@@ -336,7 +355,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
       <p className="mt-16 text-center text-[14px] text-muted-foreground">{i.t('loading')}</p>
     )
   } else if (status === 'draft') body = <Notice title={data.session.title} body={i.t('session_draft')} />
-  else if (joining) body = <JoinForm session={data.session} onJoin={join} />
+  else if (joining) body = <JoinForm session={data.session} viewer={viewer} code={code} onJoin={join} onRegister={() => setRegisterOpen(true)} />
   else if (!me) {
     // closed, never joined on this phone: the results are still public
     body = (
@@ -381,6 +400,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
           errorLabel={i.t('error_generic')}
           fallbackName={`calibration-report-${locale}.pdf`}
         />
+        <EmailReport mail={mail} onSend={sendReport} />
         <ResultsTab results={results} form={data.session.form} layout={data.session.cup_layout} shared={data.session.share_results} myScores={myScores} onLoad={loadResults} />
         {!data.account && (
           <section className="py-2">
@@ -520,8 +540,21 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
             <DialogTitle className="text-[16px] font-semibold">{me?.display_name ?? i.t('account_title')}</DialogTitle>
             <DialogDescription className="text-[13px] text-muted-foreground">{me?.company_name ?? ''}</DialogDescription>
             <AccountPanel account={data?.account ?? null} code={code} onSignedOut={() => { setAccountOpen(false); load() }} />
+            {me && !me.is_host && (
+              <button type="button" onClick={() => { setAccountOpen(false); setRegisterOpen(true) }} className="mt-1 text-left text-[13px] font-medium underline decoration-dotted underline-offset-4">
+                {i.t('register_company')}
+              </button>
+            )}
           </DialogContent>
         </Dialog>
+
+        <RegisterCompanyDialog
+          open={registerOpen}
+          onOpenChange={setRegisterOpen}
+          code={code}
+          token={currentToken}
+          prefill={{ company: me?.company_name ?? '', name: me?.display_name ?? '', email: getResultsEmail(code)?.email ?? data?.account?.email ?? '' }}
+        />
       </div>
     </CalibrationI18nProvider>
   )
@@ -573,38 +606,71 @@ function ResultsTab({ results, form, layout, shared, myScores, onLoad }: { resul
   )
 }
 
-/** Join: a name, the company, and in. */
-function JoinForm({ session, onJoin }: { session: GuestSessionView; onJoin: (b: { display_name: string; session_company_id?: string; company_name?: string }) => Promise<void> }) {
+/** Who is signed in to WAQC on this phone, as the join form shows it. */
+export interface GuestViewer {
+  kind: 'staff' | 'portal'
+  name: string | null
+  companies: string[]
+  /** A Wolthers cupper: their scores are the reference. */
+  reference: boolean
+}
+
+export interface JoinBody {
+  display_name: string
+  session_company_id?: string
+  company_name?: string
+}
+
+/** Join: a name, the company (required; a typed one joins the list), an optional email for the results, and in. */
+function JoinForm({ session, viewer, code, onJoin, onRegister }: {
+  session: GuestSessionView
+  viewer: GuestViewer | null
+  code: string
+  onJoin: (b: JoinBody, email: string | null) => Promise<void>
+  onRegister: () => void
+}) {
   const i = useI18n()
-  const [name, setName] = useState('')
-  const [companyId, setCompanyId] = useState('')
-  const [companyName, setCompanyName] = useState('')
+  const hasCompanies = session.companies.length > 0
+  const viewerCompany = viewer?.companies[0] ?? ''
+  const listed = viewerCompany ? findTableCompany(session.companies, viewerCompany) : undefined
+  const [name, setName] = useState(viewer?.name ?? '')
+  const [companyId, setCompanyId] = useState(listed?.id ?? (viewerCompany && hasCompanies ? 'other' : ''))
+  const [companyName, setCompanyName] = useState(listed ? '' : viewerCompany)
+  const [email, setEmail] = useState(() => getResultsEmail(code)?.email ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const hasCompanies = session.companies.length > 0
   const other = !hasCompanies || companyId === 'other'
+  // A field changed: the last error no longer applies.
+  const edit = (set: (v: string) => void, v: string) => {
+    set(v)
+    setError(null)
+  }
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!name.trim()) {
-      setError(i.t('name_required'))
-      return
-    }
+    const typed = other ? companyName.trim() : ''
+    const mail = email.trim()
+    if (!name.trim()) return setError(i.t('name_required'))
+    if (other ? !typed : !companyId) return setError(i.t('company_required'))
+    if (mail && !isValidEmail(mail)) return setError(i.t('invalid_email'))
     setBusy(true)
     setError(null)
     try {
-      await onJoin({
-        display_name: name.trim(),
-        session_company_id: !other && companyId ? companyId : undefined,
-        company_name: other ? companyName.trim() || undefined : undefined,
-      })
+      await onJoin({ display_name: name.trim(), session_company_id: other ? undefined : companyId, company_name: typed || undefined }, mail || null)
     } catch (err) {
-      setError(err instanceof ApiError && err.code === 'name_required' ? i.t('name_required') : err instanceof ApiError && err.code === 'not_open' ? i.t('session_draft') : i.t('error_generic'))
+      const code = err instanceof ApiError ? err.code : ''
+      setError(
+        code === 'name_required' ? i.t('name_required')
+          : code === 'company_required' ? i.t('company_required')
+            : code === 'not_open' ? i.t('session_draft')
+              : i.t('error_generic'),
+      )
       setBusy(false)
     }
   }
 
   const field = 'h-12 w-full rounded-[12px] border-[0.5px] border-border bg-background px-3.5 text-[16px] outline-none focus:ring-2 focus:ring-[var(--cal-you)]/40'
+  const link = 'text-[13px] font-medium text-foreground underline decoration-dotted underline-offset-4'
 
   return (
     <form onSubmit={submit} className="mx-auto mt-4 max-w-md space-y-4" noValidate>
@@ -616,18 +682,25 @@ function JoinForm({ session, onJoin }: { session: GuestSessionView; onJoin: (b: 
           {session.location && ` · ${session.location}`}
         </p>
       </div>
-      <p className="text-[14px]">{i.t('join_intro')}</p>
+      {viewer ? (
+        <div className="rounded-[12px] border-[0.5px] border-border bg-card px-3.5 py-2.5 text-[14px]">
+          <p>{i.t('signed_in_name', { name: [viewer.name, viewerCompany].filter(Boolean).join(', ') })}</p>
+          {viewer.reference && <p className="text-[13px] text-muted-foreground">{i.t('reference_note')}</p>}
+        </div>
+      ) : (
+        <p className="text-[14px]">{i.t('join_intro')}</p>
+      )}
       <label className="block space-y-1.5">
         <span className="text-[13px] font-medium">{i.t('your_name')}</span>
-        <input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className={field} />
+        <input autoComplete="name" value={name} onChange={(e) => edit(setName, e.target.value)} maxLength={80} className={field} />
       </label>
       {hasCompanies && (
         <label className="block space-y-1.5">
           <span className="text-[13px] font-medium">{i.t('company')}</span>
-          <select value={companyId} onChange={(e) => setCompanyId(e.target.value)} className={cn(field, 'appearance-none')}>
+          <select value={companyId} onChange={(e) => edit(setCompanyId, e.target.value)} className={cn(field, 'appearance-none')}>
             <option value="">{i.t('select_company')}</option>
             {session.companies.map((c) => (
-              <option key={c.id} value={c.id}>{c.name} ({i.role(c.role)})</option>
+              <option key={c.id} value={c.id}>{c.role === 'other' ? c.name : `${c.name} (${i.role(c.role)})`}</option>
             ))}
             <option value="other">{i.t('other_company')}</option>
           </select>
@@ -636,13 +709,24 @@ function JoinForm({ session, onJoin }: { session: GuestSessionView; onJoin: (b: 
       {other && (
         <label className="block space-y-1.5">
           <span className="text-[13px] font-medium">{hasCompanies ? i.t('company_name') : i.t('company')}</span>
-          <input autoComplete="organization" value={companyName} onChange={(e) => setCompanyName(e.target.value)} maxLength={120} className={field} />
+          <input autoComplete="organization" value={companyName} onChange={(e) => edit(setCompanyName, e.target.value)} maxLength={120} className={field} />
         </label>
       )}
+      <label className="block space-y-1.5">
+        <span className="text-[13px] font-medium">{i.t('results_email')}</span>
+        <input type="email" inputMode="email" autoComplete="email" value={email} onChange={(e) => edit(setEmail, e.target.value)} maxLength={254} className={field} />
+        <span className="block text-[12px] text-muted-foreground">{i.t('results_email_hint')}</span>
+      </label>
       {error && <p className="text-[13px] text-red-600 dark:text-red-400" role="alert">{error}</p>}
       <button type="submit" disabled={busy} className="h-12 w-full rounded-full bg-foreground text-[15px] font-medium text-background disabled:opacity-60">
         {busy ? i.t('joining') : i.t('join')}
       </button>
+      {!viewer && (
+        <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 pt-1">
+          <a href={`/?next=${encodeURIComponent(`/calibrate/${code}`)}`} className={link}>{i.t('portal_sign_in')}</a>
+          <button type="button" onClick={onRegister} className={link}>{i.t('register_company')}</button>
+        </div>
+      )}
     </form>
   )
 }

@@ -1,5 +1,6 @@
 'use client'
 
+import type { CompanyRequest } from '@/lib/calibration/company-requests'
 import type { Grading } from '@/lib/calibration/grading'
 import type { AttributeWithScale } from '@/types/cupping-templates'
 import type { Results } from '@/lib/calibration/stats'
@@ -37,6 +38,7 @@ export interface SessionDetail {
   progress: ParticipantProgress[]
   per_sample: { sample_id: string; complete: number; started: number }[]
   score_count: number
+  company_requests?: CompanyRequest[]
 }
 
 export interface StaffResults {

@@ -10,6 +10,16 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { AlertCircle } from 'lucide-react'
 
+/**
+ * A calibration page to go back to after sign-in (`/?next=/calibrate/<code>`):
+ * a client with portal access who scanned a cupping card. Nothing else.
+ */
+function calibrationReturn(): string | null {
+  if (typeof window === 'undefined') return null
+  const next = new URLSearchParams(window.location.search).get('next')
+  return next && /^\/calibrate\/[a-z0-9]{6,32}$/.test(next) ? next : null
+}
+
 export function LoginForm() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -54,8 +64,11 @@ export function LoginForm() {
       if (error) {
         setError(error.message)
         setLoading(false)
+        return
       }
-      // If no error, onAuthStateChange will fire SIGNED_IN and update the UI
+      const back = calibrationReturn()
+      if (back) window.location.replace(back)
+      // Otherwise onAuthStateChange fires SIGNED_IN and updates the UI
     } catch (err) {
       setError('An unexpected error occurred')
       setLoading(false)
@@ -73,11 +86,12 @@ export function LoginForm() {
 
     try {
       // Use Supabase's built-in Azure OAuth (much faster and more reliable)
+      const back = calibrationReturn()
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'azure',
         options: {
           scopes: 'email profile openid',
-          redirectTo: `${window.location.origin}/auth/callback`,
+          redirectTo: `${window.location.origin}/auth/callback${back ? `?next=${encodeURIComponent(back)}` : ''}`,
         },
       })
 

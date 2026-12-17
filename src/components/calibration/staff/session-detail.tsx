@@ -24,6 +24,7 @@ import { CalibrationI18nProvider } from '../i18n-context'
 import { ResultsView } from '../results/results-view'
 import { guestUrl, staffApi, type SessionDetail, type StaffResults } from './api'
 import { CardsDialog } from './cards-dialog'
+import { CompanyRequests } from './company-requests'
 import { GradingDialog, SampleDialog, emptySampleText, type SampleText } from './sample-dialogs'
 import { CUP_LAYOUT_LABEL, SessionFormDialog, sessionFormFrom } from './session-form-dialog'
 import { StatusBadge } from './status'
@@ -121,6 +122,7 @@ export function SessionDetailView({ id }: { id: string }) {
 
   const { session, samples, participants, progress, per_sample: perSample, companies } = d
   const progressOf = new Map(progress.map((p) => [p.participant_id, p] as const))
+  const signUps = (d.company_requests ?? []).filter((r) => r.status === 'pending').length
   const link = guestUrl(session.code)
 
   const statusActions = (() => {
@@ -191,7 +193,7 @@ export function SessionDetailView({ id }: { id: string }) {
                 {` · ${session.cups_per_sample} ${session.cups_per_sample === 1 ? 'cup' : 'cups'} per lot, ${CUP_LAYOUT_LABEL[session.cup_layout].toLowerCase()}`}
               </span>
               {companies.map((c) => (
-                <Badge key={c.id} variant="secondary" className="font-normal">{c.name}<span className="ml-1 text-muted-foreground">{c.role}</span></Badge>
+                <Badge key={c.id} variant="secondary" className="font-normal">{c.name}{c.role !== 'other' && <span className="ml-1 text-muted-foreground">{c.role}</span>}</Badge>
               ))}
             </div>
           </div>
@@ -253,7 +255,7 @@ export function SessionDetailView({ id }: { id: string }) {
           <p className="text-xs text-muted-foreground">
             {session.status === 'draft'
               ? 'Guests can join once you open the session. Print the cards meanwhile.'
-              : 'Show this on a screen or let guests scan any sample card. Join yourself on your phone while signed in to cup as the Wolthers reference.'}
+              : 'Show this on a screen or let guests scan any sample card. Staff marked as cuppers who join on their phone while signed in cup as the Wolthers reference.'}
           </p>
         </div>
         <div className="flex gap-2">
@@ -270,7 +272,10 @@ export function SessionDetailView({ id }: { id: string }) {
         <div className="flex items-center justify-between gap-2">
           <TabsList>
             <TabsTrigger value="lots">Lots ({samples.length})</TabsTrigger>
-            <TabsTrigger value="cuppers">Cuppers ({participants.length})</TabsTrigger>
+            <TabsTrigger value="cuppers">
+              Cuppers ({participants.length})
+              {signUps > 0 && <span className="ml-1.5 rounded-full bg-primary px-1.5 text-[11px] font-semibold leading-4 text-primary-foreground" title="Company sign-ups to review">{signUps}</span>}
+            </TabsTrigger>
             <TabsTrigger value="results">Results</TabsTrigger>
           </TabsList>
           {tab === 'lots' && <Button size="sm" onClick={() => setSampleEdit({ sample: null })}><Plus className="mr-2 h-4 w-4" />Add lot</Button>}
@@ -329,6 +334,7 @@ export function SessionDetailView({ id }: { id: string }) {
         </TabsContent>
 
         <TabsContent value="cuppers" className="space-y-3">
+          <CompanyRequests sessionId={id} requests={d.company_requests ?? []} onChanged={load} />
           {participants.length === 0 ? (
             <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
               {session.status === 'draft' ? 'Nobody yet. Open the session and guests join by scanning a card.' : 'Nobody has joined yet.'}
@@ -400,7 +406,7 @@ export function SessionDetailView({ id }: { id: string }) {
               </table>
             </div>
           )}
-          <p className="text-xs text-muted-foreground">The Wolthers reference is the yardstick on every chart. Staff who join while signed in become references; you can switch anyone here.</p>
+          <p className="text-xs text-muted-foreground">The Wolthers reference is the yardstick on every chart. Staff marked as cuppers who join while signed in become references; you can switch anyone here.</p>
         </TabsContent>
 
         <TabsContent value="results">
@@ -416,6 +422,8 @@ export function SessionDetailView({ id }: { id: string }) {
         lockScoring={d.score_count > 0}
         onSubmit={async (v) => {
           const body: Record<string, unknown> = { ...v }
+          // Unchanged companies stay as they are: guests may have added theirs since the dialog opened.
+          if (JSON.stringify(v.companies) === JSON.stringify(sessionFormFrom(session, companies).companies)) delete body.companies
           if (d.score_count > 0) {
             delete body.form
           } else if (v.form.source === session.form.source && v.form.source_id === session.form.source_id && JSON.stringify([v.form.scales, v.form.removed, v.form.added]) === JSON.stringify([session.form.scales ?? [], session.form.removed ?? [], session.form.added ?? []])) {

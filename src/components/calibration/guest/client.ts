@@ -45,6 +45,25 @@ export function allTokens(): string[] {
   return out
 }
 
+/**
+ * The address a guest gave for the results, per session: kept on this phone
+ * only, never stored by the server. `sent` once the report went out.
+ */
+const MAIL_PREFIX = 'wq_cal_mail:'
+
+export function getResultsEmail(code: string): { email: string; sent: boolean } | null {
+  try {
+    const v = JSON.parse(store()?.getItem(MAIL_PREFIX + code) ?? 'null')
+    return v && typeof v.email === 'string' ? { email: v.email, sent: v.sent === true } : null
+  } catch {
+    return null
+  }
+}
+
+export function setResultsEmail(code: string, email: string, sent = false): void {
+  store()?.setItem(MAIL_PREFIX + code, JSON.stringify({ email, sent }))
+}
+
 export function savedLocale(): Locale | null {
   const v = store()?.getItem(LOCALE_KEY)
   return isLocale(v) ? v : null
