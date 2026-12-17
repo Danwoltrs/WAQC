@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BottomSheet, BottomSheetContent, BottomSheetDescription, BottomSheetTitle } from '@/components/ui/bottom-sheet'
 import { cupRows } from '@/lib/calibration/cups'
 import { defectKind, intensityChoices } from '@/lib/calibration/forms'
@@ -10,7 +10,7 @@ import { useI18n } from '../i18n-context'
 
 export interface CupGridProps {
   cups: number
-  /** How the cups stand on the table; the phone mirrors it. */
+  /** How the cups stand on the table; the phone mirrors it, an upright line drawn sideways. */
   layout: CupLayout
   defects: CalibrationDefect[]
   value: CupDefect[]
@@ -24,17 +24,18 @@ const TAINT = '#d97706'
 /** How long the chosen intensity stays in view before the panel slides away. */
 const CLOSE_AFTER_MS = 350
 
-/** One table row of cups: joined tabs in a rounded strip. */
-const STRIP = 'flex overflow-hidden rounded-xl border-[0.5px] border-border bg-background'
+/** Width assumed before the phone is measured: a 390 px phone less the page padding. */
+const ASSUMED_WIDTH = 358
 
 /**
- * The cups of the lot as tabs, laid out as they stand on the table: one row
- * sideways, two rows, one upright column or a triangle. Each table row is a
- * strip of joined tabs, all tabs the same size, the widest row sharing the
- * width. A clean cup shows its number; a marked cup is filled (amber for a
- * taint, red for a fault) and carries its number, the defect's initials and
- * the intensity, so the state never rests on colour alone. Tapping a tab
- * opens the defect panel.
+ * The cups of the lot as circles, laid out as they stand on the table: one
+ * row, two rows or a triangle. An upright line is drawn sideways, as a row,
+ * so it never runs down the page. The circles shrink until the widest row
+ * fits the phone, twelve across included. A clean cup shows its number; a
+ * marked cup is filled (amber for a taint, red for a fault) with the defect's
+ * initials and the intensity, and its number on a badge while there is room,
+ * so the state never rests on colour alone. Tapping a cup opens the defect
+ * panel.
  */
 export function CupGrid({ cups, layout, defects, value, onChange, disabled }: CupGridProps) {
   const i = useI18n()
@@ -99,13 +100,27 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled }: Cu
     close()
   }
 
-  const rows = cupRows(cups, layout)
-  const widest = Math.max(1, ...rows.map((r) => r.length))
-  // Every tab the same size: the widest row fills the width, up to a cap
-  const size = { width: `min(76px, calc((100cqw - 2px) / ${widest}))`, height: 48 }
-  const upright = layout === 'column'
+  // The row width, measured, so the circles can share it
+  const boxRef = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(ASSUMED_WIDTH)
+  useLayoutEffect(() => {
+    const el = boxRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    setWidth(el.clientWidth)
+    const ro = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
-  const tab = (cup: number, divider: string | false) => {
+  const rows = cupRows(cups, layout === 'column' ? 'row' : layout)
+  const widest = Math.max(1, ...rows.map((r) => r.length))
+  const gap = widest >= 11 ? 2 : widest >= 9 ? 4 : widest >= 7 ? 6 : 10
+  const size = Math.max(20, Math.min(52, Math.floor((width - 4 - (widest - 1) * gap) / widest)))
+  // Big enough for initials over the intensity and a number badge
+  const roomy = size >= 38
+  const px = (ratio: number, max: number) => `${Math.min(max, Math.round(size * ratio))}px`
+
+  const circle = (cup: number) => {
     const d = byCup.get(cup)
     const kind = d ? defectKind(defOf.get(d.defect), d.intensity) : null
     const color = kind === 'fault' ? FAULT : kind === 'taint' ? TAINT : undefined
@@ -118,21 +133,22 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled }: Cu
         aria-label={`${i.t('cup_n', { n: cup })}: ${d ? `${i.defect(d.defect)} ${d.intensity}` : i.t('clean')}`}
         aria-current={open === cup || undefined}
         className={cn(
-          'flex shrink-0 flex-col items-center justify-center leading-none transition-colors disabled:opacity-60',
-          divider,
-          d ? 'text-white' : 'text-muted-foreground active:bg-muted',
-          open === cup && 'shadow-[inset_0_0_0_2px_hsl(var(--foreground))]',
+          'relative flex shrink-0 flex-col items-center justify-center rounded-full font-semibold leading-none tabular-nums transition-transform active:scale-95 disabled:opacity-60',
+          d ? 'text-white' : 'border-[1.5px] border-border bg-background text-muted-foreground',
+          open === cup && 'ring-2 ring-foreground ring-offset-2 ring-offset-background',
         )}
-        style={{ ...size, background: color }}
+        style={{ width: size, height: size, background: color }}
       >
-        {d ? (
+        {!d ? (
+          <span style={{ fontSize: px(0.4, 16) }}>{cup}</span>
+        ) : roomy ? (
           <>
-            <span className="text-[9px] tabular-nums opacity-85">{cup}</span>
-            <span className="mt-[3px] text-[10px] font-semibold">{initials(d.defect)}</span>
-            <span className="mt-[2px] text-[14px] font-semibold tabular-nums">{d.intensity}</span>
+            <span style={{ fontSize: px(0.24, 12) }}>{initials(d.defect)}</span>
+            <span className="mt-[2px]" style={{ fontSize: px(0.36, 16) }}>{d.intensity}</span>
+            <span className="absolute -right-1 -top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-background px-[3px] text-[9px] text-foreground shadow-sm ring-1 ring-border">{cup}</span>
           </>
         ) : (
-          <span className="text-[15px] font-semibold tabular-nums">{cup}</span>
+          <span style={{ fontSize: px(0.32, 12) }}>{initials(d.defect)}{d.intensity}</span>
         )}
       </button>
     )
@@ -140,20 +156,12 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled }: Cu
 
   return (
     <div>
-      <div role="group" aria-label={i.t('cups')} data-layout={layout} className="[container-type:inline-size]">
-        {upright ? (
-          <div className={cn(STRIP, 'mx-auto w-max flex-col')}>
-            {rows.map(([cup], k) => tab(cup, k > 0 && 'border-t-[0.5px] border-border'))}
+      <div ref={boxRef} role="group" aria-label={i.t('cups')} data-layout={layout} className="flex flex-col items-center py-1" style={{ gap }}>
+        {rows.map((row) => (
+          <div key={row[0]} className="flex" style={{ gap }}>
+            {row.map(circle)}
           </div>
-        ) : (
-          <div className="flex flex-col items-center gap-1.5">
-            {rows.map((row) => (
-              <div key={row[0]} className={STRIP}>
-                {row.map((cup, k) => tab(cup, k > 0 && 'border-l-[0.5px] border-border'))}
-              </div>
-            ))}
-          </div>
-        )}
+        ))}
       </div>
 
       <BottomSheet open={open !== null} onOpenChange={(o) => !o && done()}>
