@@ -1,14 +1,14 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { BarChart3, Check, ListOrdered, Coffee, UserRound } from 'lucide-react'
+import { BarChart3, Check, ListOrdered, Coffee, UserPlus, UserRound } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { computeTotal, isComplete } from '@/lib/calibration/forms'
 import { LOCALE_TAGS, type Locale } from '@/lib/calibration/i18n'
 import type { Results } from '@/lib/calibration/stats'
 import type { CalibrationForm, CompanyRole, CupLayout, Participant, ScoreInput, ScoreRow, SessionStatus } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
-import { CalibrationI18nProvider, makeI18n, useI18n } from '../i18n-context'
+import { CalibrationI18nProvider, makeI18n, useI18n, type CalibrationI18n } from '../i18n-context'
 import { DownloadReportButton } from '../download-report'
 import { SampleTabs } from '../sample-tabs'
 import { ResultsView } from '../results/results-view'
@@ -40,6 +40,8 @@ interface GuestData {
   me: Participant | null
   my_scores: ScoreRow[]
   account: { email: string } | null
+  /** Who is at the table; only sent to a phone with a seat. */
+  cuppers?: { id: string; name: string }[]
 }
 
 interface GuestResults {
@@ -54,6 +56,15 @@ type Tab = 'samples' | 'ranking' | 'results'
 type SaveState = 'saving' | 'saved' | 'error'
 
 const POLL_MS = 15_000
+/** How long "Ana joined the session" stays up. */
+const JOINED_MS = 4_000
+
+/** The newcomers' names on one line: "Ana", "Ana, Bruno", "Ana, Bruno, Carla +2". */
+function joinedText(i: CalibrationI18n, names: string[]): string {
+  if (names.length === 1) return i.t('joined_one', { name: names[0] })
+  const extra = names.length - 3
+  return i.t('joined_many', { names: names.slice(0, 3).join(', ') + (extra > 0 ? ` +${extra}` : '') })
+}
 const SAVE_DELAY_MS = 600
 const RETRY_MS = 4_000
 
@@ -95,6 +106,9 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
   const [results, setResults] = useState<GuestResults | null>(null)
   const [accountOpen, setAccountOpen] = useState(false)
   const [seenRevealed, setSeenRevealed] = useState(true)
+  // Who was at the table at the last look, to say who has joined since
+  const knownCuppers = useRef<Set<string> | null>(null)
+  const [joined, setJoined] = useState<{ key: number; names: string[] } | null>(null)
 
   // ---- language ----
   useEffect(() => {
@@ -117,6 +131,12 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
     if (data?.me) api(`/api/calibrate/${code}/me`, { method: 'PATCH', token: tokenRef.current, body: JSON.stringify({ locale: l }) }).catch(() => null)
   }
 
+  useEffect(() => {
+    if (!joined) return
+    const t = setTimeout(() => setJoined(null), JOINED_MS)
+    return () => clearTimeout(t)
+  }, [joined])
+
   // ---- loading & polling ----
   const load = useCallback(async () => {
     try {
@@ -134,6 +154,12 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
         if (prev && !revealed(prev.session.status) && revealed(d.session.status)) setSeenRevealed(false)
         return d
       })
+      if (d.me && d.cuppers) {
+        const seen = knownCuppers.current
+        const fresh = seen ? d.cuppers.filter((c) => !seen.has(c.id) && c.id !== d.me?.id) : []
+        if (fresh.length) setJoined({ key: Date.now(), names: fresh.map((c) => c.name) })
+        knownCuppers.current = new Set(d.cuppers.map((c) => c.id))
+      }
       setDrafts((cur) => {
         let next = cur
         for (const s of d.samples) {
@@ -400,6 +426,15 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
         className="min-h-dvh bg-background text-foreground"
         style={{ '--cal-dock': inSession ? 'calc(60px + env(safe-area-inset-bottom))' : '0px' } as React.CSSProperties}
       >
+        <div aria-live="polite" className="pointer-events-none fixed inset-x-0 top-[max(10px,env(safe-area-inset-top))] z-40 flex justify-center px-4">
+          {joined && (
+            <p key={joined.key} className="flex items-center gap-1.5 rounded-full bg-foreground px-3.5 py-1.5 text-[13px] font-medium text-background shadow-md animate-in fade-in slide-in-from-top-2 duration-300">
+              <UserPlus className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              {joinedText(i, joined.names)}
+            </p>
+          )}
+        </div>
+
         <header className="sticky top-0 z-20 border-b-[0.5px] border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
           <div className="mx-auto flex max-w-[760px] items-center gap-2 px-4 pt-[max(10px,env(safe-area-inset-top))] pb-2">
             <Brand />

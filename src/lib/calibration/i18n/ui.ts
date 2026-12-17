@@ -58,6 +58,8 @@ const en = {
   aromas_flavors: 'Aromas & flavors',
   add_descriptors: 'Add aromas and flavors',
   picks_of: '{n} of {cap}',
+  joined_one: '{name} joined the session',
+  joined_many: '{names} joined the session',
   whole_wheel: 'Whole wheel',
   zoom_out_of: 'Zoom out of {family}',
 
@@ -232,6 +234,8 @@ const pt: Dict = {
   aromas_flavors: 'Aromas e sabores',
   add_descriptors: 'Adicionar aromas e sabores',
   picks_of: '{n} de {cap}',
+  joined_one: '{name} entrou na sessão',
+  joined_many: '{names} entraram na sessão',
   whole_wheel: 'Roda inteira',
   zoom_out_of: 'Sair de {family}',
 
@@ -403,6 +407,8 @@ const zh: Dict = {
   aromas_flavors: '香气与风味',
   add_descriptors: '添加香气与风味',
   picks_of: '{n} / {cap}',
+  joined_one: '{name} 加入了本场',
+  joined_many: '{names} 加入了本场',
   whole_wheel: '整个风味轮',
   zoom_out_of: '退出 {family}',
 
@@ -574,6 +580,8 @@ const ja: Dict = {
   aromas_flavors: 'アロマとフレーバー',
   add_descriptors: 'アロマとフレーバーを追加',
   picks_of: '{n} / {cap}',
+  joined_one: '{name} さんが参加しました',
+  joined_many: '{names} が参加しました',
   whole_wheel: 'ホイール全体',
   zoom_out_of: '{family} から戻る',
 

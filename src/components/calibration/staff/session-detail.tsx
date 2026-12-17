@@ -67,14 +67,21 @@ export function SessionDetailView({ id }: { id: string }) {
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [qr, setQr] = useState<string | null>(null)
 
+  // Who was at the table at the last look, to say who has joined since
+  const knownCuppers = useRef<Set<string> | null>(null)
   const load = useCallback(async () => {
     try {
-      setD(await staffApi<SessionDetail>(`/api/calibration/sessions/${id}`))
+      const next = await staffApi<SessionDetail>(`/api/calibration/sessions/${id}`)
+      const seen = knownCuppers.current
+      const fresh = seen ? next.participants.filter((p) => !seen.has(p.id)) : []
+      if (fresh.length) toast({ title: `${fresh.map((p) => p.display_name).join(', ')} joined the session` })
+      knownCuppers.current = new Set(next.participants.map((p) => p.id))
+      setD(next)
       setError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load the session')
     }
-  }, [id])
+  }, [id, toast])
 
   useEffect(() => {
     load()
