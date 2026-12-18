@@ -41,10 +41,15 @@ const NOTCH = 7
 /** Where the hoops cross, from the frame's top and bottom. */
 const HOOP_TOP = 19
 const HOOP_BOTTOM = 17
-/** Lines the lot's side of a card holds: name, farm and producer, quality and details. */
-const INFO_LINES = 10
-/** Name characters to a line. */
-const NAME_LINE = 20
+/** Lines beside the QR: farm and producer, the quality and the details. */
+const INFO_LINES = 9
+/** The name runs the card's width, above the QR: its type shrinks to keep it on one line. */
+const NAME_W = CARD_W - 2 * INSET - 22 - 3
+const NAME_MAX = 14
+const NAME_MIN = 9
+/** The QR's side, in its column. */
+const QR = 92
+const QR_COL = 98
 
 const INK = '#1c2622'
 /** The green of the Wolthers logo: frame, hoops, the house's name, the stamp. */
@@ -83,12 +88,12 @@ const s = StyleSheet.create({
     bottom: INSET + HOOP_BOTTOM + 7,
     flexDirection: 'row',
   },
-  qrCol: { width: 98, alignItems: 'center', justifyContent: 'center' },
+  qrCol: { width: QR_COL, alignItems: 'center', justifyContent: 'center' },
   scan: { fontSize: 7, fontFamily: 'Times-Italic', color: MUTED, marginTop: 3, textAlign: 'center' },
   info: { flex: 1, paddingLeft: 12, justifyContent: 'center' },
-  number: { fontSize: 6.5, fontFamily: 'Helvetica-Bold', letterSpacing: 2, color: GREEN },
-  name: { fontSize: 12.5, fontFamily: 'Times-Bold', textTransform: 'uppercase', letterSpacing: 0.5, lineHeight: 1.1, marginTop: 3 },
-  grower: { fontSize: 8.5, fontFamily: 'Times-Italic', color: MUTED, marginTop: 2, lineHeight: 1.2 },
+  // starts over the QR's left edge
+  name: { fontFamily: 'Times-Bold', textTransform: 'uppercase', letterSpacing: 0.5, lineHeight: 1.1, marginLeft: (QR_COL - QR) / 2, marginBottom: 6 },
+  grower: { fontSize: 8.5, fontFamily: 'Times-Italic', color: MUTED, lineHeight: 1.2 },
   stamp: {
     alignSelf: 'flex-start',
     marginTop: 5,
@@ -197,36 +202,44 @@ function QrWithNumber({ src, position, size }: { src: string; position: number; 
   )
 }
 
+/**
+ * The name's type size: as large as one line across the card allows (Times
+ * Bold capitals run about 0.7 em a letter, plus the tracking), never below
+ * NAME_MIN, where a very long name takes a second line.
+ */
+const nameSize = (name: string) => Math.max(NAME_MIN, Math.min(NAME_MAX, (NAME_W / Math.max(1, name.length) - 0.5) / 0.7))
+
 function InfoCard({ card, title, date }: { card: CalibrationCardData; title: string; date: string }) {
-  // The details get what the name, the grower and the quality leave; the last ones drop first.
-  const nameLines = Math.min(3, Math.ceil((card.name?.length ?? 0) / NAME_LINE))
-  const facts = card.facts.slice(0, Math.max(2, INFO_LINES - nameLines - (card.grower ? 1 : 0) - (card.quality ? 1 : 0)))
+  // The details get what the grower and the quality leave; the last ones drop first.
+  const facts = card.facts.slice(0, Math.max(2, INFO_LINES - (card.grower ? 1 : 0) - (card.quality ? 1 : 0)))
   return (
     <View style={s.card} wrap={false}>
       <Cask />
       <Bands title={title} date={date} />
-      <View style={s.body}>
-        <View style={s.qrCol}>
-          <QrWithNumber src={card.qr} position={card.position} size={92} />
-          <Text style={s.scan}>Scan to cup</Text>
-        </View>
-        <View style={s.info}>
-          <Text style={s.number}>SAMPLE N° {card.position}</Text>
-          {card.name && <Text style={s.name}>{card.name}</Text>}
-          {card.grower && <Text style={s.grower}>{card.grower}</Text>}
-          {card.quality && (
-            <View style={s.stamp}>
-              <Text style={s.stampText}>{card.quality}</Text>
-            </View>
-          )}
-          <View style={s.facts}>
-            {facts.map(([label, value]) => (
-              <View key={label} style={s.fact}>
-                <Text style={s.factLabel}>{label}</Text>
-                <View style={s.leader} />
-                <Text style={s.factValue}>{value}</Text>
+      <View style={[s.body, { flexDirection: 'column' }]}>
+        {/* the number is in the QR; the name runs from over it to the frame */}
+        {card.name && <Text style={[s.name, { fontSize: nameSize(card.name) }]}>{card.name}</Text>}
+        <View style={{ flex: 1, flexDirection: 'row' }}>
+          <View style={s.qrCol}>
+            <QrWithNumber src={card.qr} position={card.position} size={QR} />
+            <Text style={s.scan}>Scan to cup</Text>
+          </View>
+          <View style={s.info}>
+            {card.grower && <Text style={s.grower}>{card.grower}</Text>}
+            {card.quality && (
+              <View style={s.stamp}>
+                <Text style={s.stampText}>{card.quality}</Text>
               </View>
-            ))}
+            )}
+            <View style={s.facts}>
+              {facts.map(([label, value]) => (
+                <View key={label} style={s.fact}>
+                  <Text style={s.factLabel}>{label}</Text>
+                  <View style={s.leader} />
+                  <Text style={s.factValue}>{value}</Text>
+                </View>
+              ))}
+            </View>
           </View>
         </View>
       </View>
