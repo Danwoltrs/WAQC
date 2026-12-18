@@ -24,7 +24,7 @@ import { staffApi } from '../staff/api'
 
 type Slide =
   | { key: string; kind: 'title' }
-  | { key: string; kind: 'lot'; lot: ReportLot; notes: ReportNote[]; part: number; parts: number; profile: boolean }
+  | { key: string; kind: 'lot'; lot: ReportLot; notes: ReportNote[]; part: number; parts: number; profile: boolean; split: boolean }
   | { key: string; kind: 'attributes'; lot: ReportLot }
   | { key: string; kind: 'grading'; lot: ReportLot }
   | { key: string; kind: 'ranking' }
@@ -36,8 +36,13 @@ const IDLE_MS = 2500
  * Notes on a lot slide that also carries the attribute profile: the space
  * under the radar, less a line for each attribute past seven (the radar is
  * about as tall as seven rows of its table, and a row as tall as a line).
+ * When they run past one column, two narrower ones side by side.
  */
-const notesUnderProfile = (lot: ReportLot) => ({ budget: Math.max(3, 14 - Math.max(7, lot.attributes.length)), perLine: 58 })
+const NOTE_LINES = 20
+const notesUnderProfile = (lot: ReportLot, columns: 1 | 2) => {
+  const lines = Math.max(4, NOTE_LINES - Math.max(7, lot.attributes.length))
+  return columns === 1 ? { budget: lines, perLine: 58 } : { budget: 2 * lines + 2, perLine: 32 }
+}
 
 /**
  * Every cupper's scores on the screen: when the table agreed to share, or
@@ -58,8 +63,10 @@ function slidesFor(report: CalibrationReport, showLots: boolean, showNames: bool
   for (const lot of report.lots) {
     const scored = lot.attributes.some((r) => r.values.length)
     const profile = scored && !everyCupper(report, showNames)
-    const chunks = chunkNotes(lot.notes, profile ? notesUnderProfile(lot) : undefined)
-    chunks.forEach((notes, k) => out.push({ key: `${lot.sample.id}:${k}`, kind: 'lot', lot, notes, part: k + 1, parts: chunks.length, profile: profile && k === 0 }))
+    let chunks = chunkNotes(lot.notes, profile ? notesUnderProfile(lot, 1) : undefined)
+    const split = profile && chunks.length > 1
+    if (split) chunks = chunkNotes(lot.notes, notesUnderProfile(lot, 2))
+    chunks.forEach((notes, k) => out.push({ key: `${lot.sample.id}:${k}`, kind: 'lot', lot, notes, part: k + 1, parts: chunks.length, profile: profile && k === 0, split: split && k === 0 }))
     if (scored && !profile) out.push({ key: `${lot.sample.id}:attributes`, kind: 'attributes', lot })
     if (showLots && isGraded(lot.sample.grading)) out.push({ key: `${lot.sample.id}:grading`, kind: 'grading', lot })
   }
@@ -318,18 +325,25 @@ function TitleSlide({ report }: { report: CalibrationReport }) {
 function SlideHeader({ eyebrow, title, facts }: { eyebrow: string; title: string; facts?: string }) {
   return (
     <header className="flex shrink-0 items-start justify-between gap-[2em] px-[3em] pt-[2em]">
-      <div className="min-w-0">
-        <p className={heading}>{eyebrow}</p>
-        <h2 className={cn('mt-[0.1em] truncate text-[2.1em] font-bold leading-tight', charcoal)}>{title}</h2>
-        {facts && <p className="mt-[0.2em] truncate text-[0.8em] text-muted-foreground">{facts}</p>}
-      </div>
+      <TitleBlock eyebrow={eyebrow} title={title} facts={facts} />
       <Logo className="mt-[0.3em] h-[1.4em] shrink-0" />
     </header>
   )
 }
 
+/** The slide's eyebrow, title and facts; in a narrow column they wrap instead of cutting off. */
+function TitleBlock({ eyebrow, title, facts, wrap = false }: { eyebrow: string; title: string; facts?: string; wrap?: boolean }) {
+  return (
+    <div className="min-w-0">
+      <p className={heading}>{eyebrow}</p>
+      <h2 className={cn('mt-[0.1em] text-[2.1em] font-bold leading-tight', wrap ? 'line-clamp-2' : 'truncate', charcoal)}>{title}</h2>
+      {facts && <p className={cn('mt-[0.2em] text-[0.8em] text-muted-foreground', !wrap && 'truncate')}>{facts}</p>}
+    </div>
+  )
+}
+
 /** Shrinks its content in steps until it fits the space left on the slide. */
-function Fit({ children }: { children: ReactNode }) {
+function Fit({ children, className }: { children: ReactNode; className?: string }) {
   const outer = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(1)
@@ -346,7 +360,7 @@ function Fit({ children }: { children: ReactNode }) {
     return () => ro.disconnect()
   }, [])
   return (
-    <div ref={outer} data-fit={scale} className="min-h-0 flex-1 overflow-hidden px-[3em] pt-[1.4em]">
+    <div ref={outer} data-fit={scale} className={cn('min-h-0 flex-1 overflow-hidden px-[3em] pt-[1.4em]', className)}>
       <div ref={inner} style={{ fontSize: `${scale}em` }}>{children}</div>
     </div>
   )
@@ -366,7 +380,7 @@ function LotSlide({ slide, layout, showNames, showLots }: { slide: Extract<Slide
       {notes.length === 0 ? (
         <p className="text-muted-foreground">{i.t('no_notes')}</p>
       ) : (
-        <div className={cn(part > 1 && 'columns-2 gap-[3em]')}>
+        <div className={cn(part > 1 && 'columns-2 gap-[3em]', slide.split && 'columns-2 gap-[2em] text-[0.85em]')}>
           {notes.map((n) => <Note key={n.participant_id} note={n} showNames={showNames} />)}
         </div>
       )}
@@ -391,22 +405,38 @@ function LotSlide({ slide, layout, showNames, showLots }: { slide: Extract<Slide
       <CupMap cups={lot.cups} layout={layout} unit="0.2em" />
     </section>
   )
+  const fitKey = `${slide.key}:${showNames}:${showLots}:${i.locale}`
+  if (slide.profile) {
+    // Two columns from the top: the lot, what the table tasted and the cups;
+    // beside them, how it scored, level with the title, then the notes.
+    return (
+      <>
+        <Logo className="absolute right-[3em] top-[2.3em] h-[1.4em]" />
+        <Fit key={fitKey} className="pt-[2em]">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-x-[2.5em]">
+            <div className="space-y-[1.6em]">
+              <TitleBlock eyebrow={eyebrow} title={lotTitle(s, showLots, i.t)} facts={facts} wrap />
+              {flavors}
+              {defects}
+            </div>
+            <div className="space-y-[1.4em]">
+              <section>
+                <h3 className={cn(heading, 'mb-[0.8em]')}>{i.t('attribute_profile')}</h3>
+                {/* Clear of the logo above the table's column names. */}
+                <AttributeRadar rows={lot.attributes} compact className="mt-[1em]" />
+              </section>
+              {notesBlock}
+            </div>
+          </div>
+        </Fit>
+      </>
+    )
+  }
   return (
     <>
       <SlideHeader eyebrow={eyebrow} title={lotTitle(s, showLots, i.t)} facts={part === 1 ? facts : undefined} />
-      <Fit key={`${slide.key}:${showNames}:${showLots}:${i.locale}`}>
-        {part > 1 ? notesBlock : slide.profile ? (
-          // Two rows: what the table tasted beside how it scored, then the cups beside the notes.
-          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-x-[2.5em] gap-y-[1.4em]">
-            {flavors}
-            <section>
-              <h3 className={cn(heading, 'mb-[0.8em]')}>{i.t('attribute_profile')}</h3>
-              <AttributeRadar rows={lot.attributes} compact />
-            </section>
-            {defects}
-            {notesBlock}
-          </div>
-        ) : (
+      <Fit key={fitKey}>
+        {part > 1 ? notesBlock : (
           <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-[3em]">
             <div className="space-y-[1.6em]">
               {flavors}
