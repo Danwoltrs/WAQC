@@ -5,7 +5,8 @@ const range = (from: number, n: number) => Array.from({ length: n }, (_, k) => f
 /**
  * The cups of one lot as rows, top to bottom, numbered in reading order, so
  * the phone mirrors the table. Two rows put the odd cup in the first row; a
- * triangle grows 1, 2, 3, 4 from its apex and its last row may be short.
+ * pyramid is two rows the other way up, the odd cup in the second (2 over 3);
+ * a triangle grows 1, 2, 3, 4 from its apex and its last row may be short.
  */
 export function cupRows(cups: number, layout: CupLayout): number[][] {
   const n = Math.max(0, Math.floor(cups))
@@ -15,6 +16,10 @@ export function cupRows(cups: number, layout: CupLayout): number[][] {
       return range(1, n).map((c) => [c])
     case 'two_rows': {
       const top = Math.ceil(n / 2)
+      return n > 1 ? [range(1, top), range(top + 1, n - top)] : [[1]]
+    }
+    case 'pyramid': {
+      const top = Math.floor(n / 2)
       return n > 1 ? [range(1, top), range(top + 1, n - top)] : [[1]]
     }
     case 'triangle': {

@@ -19,6 +19,7 @@ import { NO_CHANGES, ScaleSetting, carryChanges, changesProblem, changesToSend }
 export const CUP_LAYOUT_LABEL: Record<CupLayout, string> = {
   row: 'Sideways',
   two_rows: 'Two rows',
+  pyramid: 'Pyramid',
   column: 'Upright',
   triangle: 'Triangle',
 }
@@ -86,10 +87,10 @@ function LayoutPreview({ cups, layout }: { cups: number; layout: CupLayout }) {
   const rows = cupRows(cups, layout)
   const widest = Math.max(...rows.map((r) => r.length))
   const tall = rows.length
-  // Fit a 96 x 56 box; a 12-cup column or row gets smaller dots.
-  const dot = Math.max(4, Math.min(12, Math.floor(Math.min(96 / widest, 56 / tall)) - 2))
+  // Fit an 80 x 56 box; a 12-cup column or row gets smaller dots.
+  const dot = Math.max(4, Math.min(12, Math.floor(Math.min(80 / widest, 56 / tall)) - 2))
   return (
-    <div className="flex h-14 w-24 flex-col items-center justify-center gap-0.5" aria-hidden>
+    <div className="flex h-14 w-20 flex-col items-center justify-center gap-0.5" aria-hidden>
       {rows.map((row) => (
         <div key={row[0]} className="flex gap-0.5">
           {row.map((c) => <span key={c} className="rounded-full border border-foreground/60" style={{ width: dot, height: dot }} />)}
@@ -372,7 +373,7 @@ export function SessionFormDialog({ open, onOpenChange, initial, mode, lockScori
 
                 <div className="space-y-1.5">
                   <Label id="cal-cup-layout">How the cups stand on the table</Label>
-                  <div role="radiogroup" aria-labelledby="cal-cup-layout" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div role="radiogroup" aria-labelledby="cal-cup-layout" className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-3 xl:grid-cols-5">
                     {CUP_LAYOUTS.map((layout) => (
                       <button
                         key={layout}
