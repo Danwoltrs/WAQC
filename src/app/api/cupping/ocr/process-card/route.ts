@@ -261,7 +261,7 @@ If you cannot find a tracking number on this card, respond with exactly: NOT_FOU
           data: base64Image
         }
       }
-    ], { label: 'cupping card number' })
+    ], { label: 'cupping card number', deadlineMs: 15_000 })
 
     const responseText = text.trim()
     console.log('[GEMINI FAILSAFE] Response:', responseText)
@@ -403,7 +403,7 @@ Rules for the response:
           data: base64Image
         }
       }
-    ], { label: 'cupping card scores' })
+    ], { label: 'cupping card scores', deadlineMs: 35_000 })
     console.log('[GEMINI] Read with', model)
     console.log('[GEMINI] Raw response:', responseText.substring(0, 500))
 

@@ -45,6 +45,7 @@ function whyNot(e: GeminiError): string {
   if (e.keyRefused) return `The Gemini key on the server was refused (${e.message}).`
   if (e.status === 429) return 'Gemini is over its quota for this key right now.'
   if (e.status === 503) return 'Gemini is overloaded right now.'
+  if (e.status === 504) return 'Gemini took too long to answer.'
   return `Gemini answered: ${e.message}`
 }
 

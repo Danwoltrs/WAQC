@@ -8,6 +8,8 @@ const h = vi.hoisted(() => ({
   /** what the key's model list holds; null: the list can't be read */
   listed: null as string[] | null,
   fallback: null as Error | null,
+  /** per try: the thinking settings and time limit sent */
+  sent: [] as { model: string; thinking: unknown; timeout?: number }[],
 }))
 
 vi.mock('@/lib/calibration/server', async (orig) => ({
@@ -18,10 +20,13 @@ vi.mock('@/lib/calibration/server', async (orig) => ({
 vi.mock('@google/generative-ai', async (orig) => ({
   ...(await orig<typeof import('@google/generative-ai')>()),
   GoogleGenerativeAI: class {
-    getGenerativeModel({ model }: { model: string }) {
+    getGenerativeModel({ model, generationConfig }: { model: string; generationConfig?: { thinkingConfig?: unknown } }, opts?: { timeout?: number }) {
       return {
         generateContent: async () => {
           h.models.push(model)
+          h.sent.push({ model, thinking: generationConfig?.thinkingConfig, timeout: opts?.timeout })
+          const refuse = h.answers[`${model}:thinking`]
+          if (refuse instanceof Error && generationConfig?.thinkingConfig) throw refuse
           const a = h.answers[model] ?? h.fallback ?? Object.assign(new Error(`models/${model} is not found`), { status: 404 })
           if (a instanceof Error) throw a
           return { response: { text: () => a } }
@@ -53,6 +58,7 @@ describe('POST /api/calibration/sleeve', () => {
     h.answers = {}
     h.listed = LISTED
     h.fallback = null
+    h.sent = []
     resetGeminiCache()
     vi.stubEnv('GEMINI_API_KEY', 'key')
     vi.stubEnv('GEMINI_SLEEVE_MODEL', '')
@@ -63,6 +69,7 @@ describe('POST /api/calibration/sleeve', () => {
     })
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'info').mockImplementation(() => {})
   })
   afterEach(() => {
     vi.unstubAllEnvs()
@@ -122,10 +129,44 @@ describe('POST /api/calibration/sleeve', () => {
     const res = await call(photo)
     expect(res.status).toBe(502)
     expect((await res.json()).error).toBe('Could not read the photo. Gemini is over its quota for this key right now. Try again, or fill the lot in by hand.')
-    expect(h.models).toHaveLength(5)
+    expect(h.models).toHaveLength(3)
     h.fallback = null
     h.answers['gemini-flash-latest'] = 'not json'
     expect((await call(photo)).status).toBe(502)
+  })
+
+  it('keeps the thinking short and every try within a time limit', async () => {
+    vi.stubEnv('GEMINI_SLEEVE_MODEL', 'gemini-2.5-flash')
+    h.answers['gemini-flash-latest'] = '{"text":"ok"}'
+    h.answers['gemini-2.5-flash'] = googleError(503, 'Service Unavailable The model is overloaded.')
+    expect((await call(photo)).status).toBe(200)
+    expect(h.sent.map(({ model, thinking }) => [model, thinking])).toEqual([
+      ['gemini-2.5-flash', { thinkingBudget: 0 }],
+      ['gemini-flash-latest', { thinkingLevel: 'low' }],
+    ])
+    for (const { timeout } of h.sent) expect(timeout).toBeGreaterThan(20_000)
+    for (const { timeout } of h.sent) expect(timeout).toBeLessThanOrEqual(28_000)
+  })
+
+  it('asks again without thinking settings when a model takes none', async () => {
+    h.answers['gemini-flash-latest:thinking'] = googleError(400, 'Bad Request Thinking level is not supported for this model.')
+    h.answers['gemini-flash-latest'] = '{"text":"ok"}'
+    expect((await call(photo)).status).toBe(200)
+    expect(h.sent.map((x) => [x.model, x.thinking])).toEqual([['gemini-flash-latest', { thinkingLevel: 'low' }], ['gemini-flash-latest', undefined]])
+  })
+
+  it('hands a slow model over to the next, and says so when all are slow', async () => {
+    const slow = () => Object.assign(new Error('Request aborted when fetching https://x: This operation was aborted'), { name: 'GoogleGenerativeAIAbortError' })
+    h.answers['gemini-flash-latest'] = slow()
+    h.answers['gemini-3.5-flash'] = '{"text":"ok"}'
+    expect((await call(photo)).status).toBe(200)
+    h.answers = {}
+    h.models = []
+    resetGeminiCache()
+    h.fallback = slow()
+    const res = await call(photo)
+    expect(res.status).toBe(502)
+    expect((await res.json()).error).toBe('Could not read the photo. Gemini took too long to answer. Try again, or fill the lot in by hand.')
   })
 
   it('needs staff, photos and a key', async () => {

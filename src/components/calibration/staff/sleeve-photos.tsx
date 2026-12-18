@@ -44,6 +44,21 @@ async function shrink(file: File, id: number): Promise<Photo> {
  * every photo taken so far (front and back read better together) and hands
  * the reading to the form.
  */
+/** A slow read says it is still going. */
+function ReadingLabel() {
+  const [seconds, setSeconds] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => setSeconds((s) => s + 1), 1000)
+    return () => clearInterval(t)
+  }, [])
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      {seconds < 8 ? 'Reading the label…' : `Still reading the label… ${seconds} s`}
+    </span>
+  )
+}
+
 export function SleevePhotos({ onRead }: { onRead: (read: SleeveRead) => number }) {
   const [photos, setPhotos] = useState<Photo[]>([])
   const [reading, setReading] = useState(false)
@@ -72,7 +87,10 @@ export function SleevePhotos({ onRead }: { onRead: (read: SleeveRead) => number 
       const filled = onRead(r)
       setResult({ filled, unsure: r.unsure.length, text: r.text })
     } catch (e) {
-      if (ticket === latest.current) setError(e instanceof Error ? e.message : 'Could not read the photo')
+      if (ticket !== latest.current) return
+      const msg = e instanceof Error ? e.message : 'Could not read the photo'
+      // the host cut the request off before the server could answer
+      setError(/\(50[34]\)/.test(msg) ? 'The reader took too long. Try again, or fill the lot in by hand.' : msg)
     } finally {
       if (ticket === latest.current) setReading(false)
     }
@@ -111,7 +129,7 @@ export function SleevePhotos({ onRead }: { onRead: (read: SleeveRead) => number 
   const status = error ? (
     <span className="text-destructive">{error}</span>
   ) : reading ? (
-    <span className="inline-flex items-center gap-1.5"><Loader2 className="h-3.5 w-3.5 animate-spin" />Reading the label…</span>
+    <ReadingLabel />
   ) : result ? (
     result.filled === 0 ? (
       'Nothing new on the label. A closer, sharper photo may help.'
