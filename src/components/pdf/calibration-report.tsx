@@ -11,12 +11,14 @@ import { NODES, VIEW, arcPathD } from '@/lib/cva/flavor-wheel-data'
 import type { CalibrationReport, ReportLot, ReportNote, ReportPerson } from '@/lib/calibration/report'
 import type { CalibrationSample, CupLayout } from '@/lib/calibration/types'
 import { CUP_CLEAN, CUP_CLEAN_EDGE, CUP_REJECTED, cupMapGeometry, cupParts, cuppersPrefix } from '@/lib/calibration/cup-map'
+import { noteTerms, tallyTerms, type NoteTerm } from '@/lib/calibration/note-terms'
 
 /**
  * The calibration report as a PDF: what the TV shows, slide for page, in the
  * reader's language. A cover with the table; per lot a page of aromas and
  * flavors, the cups as they stood with what each was rejected for and at what
- * intensity, then every note, and a page of attributes (the table's radar in
+ * intensity, then the notes (a tally of the words they share, then every
+ * note), and a page of attributes (the table's radar in
  * a personal calibration, every cupper against the reference when the table
  * agreed to share) with the green grading when Wolthers graded the lot; then the
  * preferred lots with the ranking comments. A guest's copy of a personal
@@ -62,6 +64,11 @@ const BELOW = '#5f5aa8'
 const DEFECT = '#8a5a33'
 /** A4 less the side margins. */
 const CW = 595.28 - 88
+/** The notes tally: a term's width, then its dots up to the count. */
+const TALLY_LABEL_W = 116
+const TALLY_DOTS_W = (CW - 24) / 2 - TALLY_LABEL_W - 14 - 6
+/** Terms per tally column. */
+const TALLY_ROWS = 8
 
 const s = StyleSheet.create({
   // No lineHeight here: react-pdf drops every `render` node (page numbers,
@@ -108,6 +115,16 @@ const s = StyleSheet.create({
   key: { flexDirection: 'row', alignItems: 'center', marginRight: 10, marginTop: 2 },
   keyDot: { width: 7, height: 7, borderRadius: 3.5, marginRight: 3 },
   empty: { color: MUTED, lineHeight: 1.4 },
+  // notes tally
+  sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 7 },
+  sectionAside: { fontSize: 7, color: MUTED },
+  tally: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
+  tallyCol: { width: (CW - 24) / 2 },
+  tallyHead: { fontSize: 7.5, color: MUTED, marginBottom: 5 },
+  tallyRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
+  tallyLabel: { width: TALLY_LABEL_W, fontSize: 9.5, fontWeight: 700, lineHeight: 1.3, paddingRight: 6 },
+  tallyCount: { width: 14, fontSize: 8, color: MUTED, textAlign: 'right' },
+  tallyRule: { borderTopWidth: 0.5, borderTopColor: RULE, marginTop: 10, marginBottom: 12 },
   note: { marginBottom: 10 },
   noteText: { fontSize: 10, lineHeight: 1.45 },
   noteBy: { flexDirection: 'row', alignItems: 'center', marginTop: 2, fontSize: 7.5, color: MUTED, lineHeight: 1.4 },
@@ -335,11 +352,67 @@ function NoteView({ note, locale, showNames }: { note: ReportNote; locale: Local
   )
 }
 
-function Section({ title, locale, children }: { title: string; locale: Locale; children: React.ReactNode }) {
+function Section({ title, aside, locale, children }: { title: string; aside?: string; locale: Locale; children: React.ReactNode }) {
+  const heading = <Text style={[s.sectionTitle, cjk(locale) ? s.untracked : {}, aside ? { marginBottom: 0 } : {}]} minPresenceAhead={40}>{title}</Text>
   return (
     <View style={s.section}>
-      <Text style={[s.sectionTitle, cjk(locale) ? s.untracked : {}]} minPresenceAhead={40}>{title}</Text>
+      {aside ? (
+        // the heading keeps to the page the tally (which does not split) lands on
+        <View style={s.sectionHead} minPresenceAhead={150}>
+          {heading}
+          <Text style={s.sectionAside}>{aside}</Text>
+        </View>
+      ) : heading}
       {children}
+    </View>
+  )
+}
+
+/** One term of the tally: what it is, a dot per cupper who wrote it, how many. */
+function TallyRow({ term }: { term: NoteTerm }) {
+  const fill = (term.family && PALETTE.get(term.family)?.fill) || MUTED
+  const size = Math.min(6, TALLY_DOTS_W / (term.cuppers * 1.4))
+  return (
+    <View style={s.tallyRow} wrap={false}>
+      <Text style={s.tallyLabel}>{term.label}</Text>
+      <View style={{ flex: 1, flexDirection: 'row' }}>
+        {Array.from({ length: term.cuppers }, (_, k) => (
+          <View key={k} style={{ width: size, height: size, borderRadius: size / 2, marginLeft: k ? size * 0.4 : 0, backgroundColor: fill }} />
+        ))}
+      </View>
+      <Text style={s.tallyCount}>{term.cuppers}</Text>
+    </View>
+  )
+}
+
+/**
+ * The words the notes share, as on the TV: a dot per cupper who wrote each
+ * term, the same word counted once in whatever language it was written,
+ * flavours in their wheel family's colour beside body, acidity, finish and
+ * the rest; terms written once listed underneath. Every note follows it.
+ */
+function NoteTally({ notes, locale }: { notes: ReportNote[]; locale: Locale }) {
+  const { flavors, others, rest } = tallyTerms(noteTerms(notes, locale), TALLY_ROWS)
+  if (!flavors.length && !others.length) return null
+  const column = (title: string, list: NoteTerm[]) => (
+    <View style={s.tallyCol}>
+      {list.length > 0 && <Text style={s.tallyHead}>{title}</Text>}
+      {list.map((term) => <TallyRow key={term.key} term={term} />)}
+    </View>
+  )
+  const lower = (label: string) => label.toLocaleLowerCase(LOCALE_TAGS[locale])
+  return (
+    <View>
+      <View style={s.tally} wrap={false}>
+        {column(t(locale, 'notes_flavors'), flavors)}
+        {column(t(locale, 'notes_structure'), others)}
+      </View>
+      {rest.length > 0 && (
+        <Text style={s.hint}>
+          {t(locale, 'also_named', { list: rest.map((r) => (r.cuppers > 1 ? `${lower(r.label)} (${r.cuppers})` : lower(r.label))).join(', ') })}
+        </Text>
+      )}
+      <View style={s.tallyRule} />
     </View>
   )
 }
@@ -393,6 +466,8 @@ function LotPage({ lot, layout, locale, showNames, showLots, logo, page, session
   const sample = lot.sample
   const title = lotTitle(locale, sample, showLots)
   const facts = showLots ? lotFacts(sample) : ''
+  // a tally of one note would only repeat it
+  const tally = lot.notes.length > 1
   return (
     <Page size="A4" style={page}>
       {/* Repeats the lot on the pages its notes run on to. */}
@@ -426,11 +501,14 @@ function LotPage({ lot, layout, locale, showNames, showLots, logo, page, session
         {lot.cups.some((c) => c.flagged > 0) && <CupKey locale={locale} />}
       </Section>
 
-      <Section title={t(locale, 'notes')} locale={locale}>
+      <Section title={t(locale, 'notes')} aside={tally ? t(locale, 'notes_tally_hint', { n: lot.notes.length }) : undefined} locale={locale}>
         {lot.notes.length === 0 ? (
           <Text style={s.empty}>{t(locale, 'no_notes')}</Text>
         ) : (
-          lot.notes.map((n) => <NoteView key={n.participant_id} note={n} locale={locale} showNames={showNames} />)
+          <>
+            {tally && <NoteTally notes={lot.notes} locale={locale} />}
+            {lot.notes.map((n) => <NoteView key={n.participant_id} note={n} locale={locale} showNames={showNames} />)}
+          </>
         )}
       </Section>
       <Footer title={sessionTitle} />
