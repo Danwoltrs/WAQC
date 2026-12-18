@@ -8,7 +8,7 @@ import { Document, Image, Page, Path, StyleSheet, Svg, Text, View } from '@react
  * error correction reads through it).
  *
  * Each card is dressed like the head of a whisky cask: a rounded frame over
- * faint staves, two hoops riveted across it (the house's name in the top one,
+ * faint staves, two hoops across it (the house's name in the top one,
  * the session in the bottom one) and the lot stencilled between them: its
  * number, its name, the farm and producer, its quality stamped in a box and
  * its details on dotted leaders. Blind cards carry the QR and the number only.
@@ -124,7 +124,7 @@ function rounded(x: number, y: number, w: number, h: number, r: number): string 
 
 /**
  * The cask: paper in a single rounded frame, and the two hoops (a heavy band
- * over a fine one) across it, with a rivet at each end.
+ * over a fine one) across it.
  */
 function Cask() {
   const x = INSET
@@ -138,9 +138,6 @@ function Cask() {
       <>
         <Path d={`M${left} ${at} H${right}`} stroke={GREEN} strokeWidth={1.4} />
         <Path d={`M${left} ${at + dir * 2.4} H${right}`} stroke={GREEN} strokeWidth={0.45} />
-        {[left + 8, right - 8].map((cx) => (
-          <Path key={cx} d={`M${cx - 1.7} ${at} a1.7 1.7 0 1 0 3.4 0 a1.7 1.7 0 1 0 -3.4 0`} fill={PAPER} stroke={GREEN} strokeWidth={0.6} />
-        ))}
       </>
     )
   }
