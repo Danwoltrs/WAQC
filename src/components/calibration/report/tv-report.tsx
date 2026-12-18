@@ -411,7 +411,7 @@ function LotSlide({ slide, layout, showNames, showLots }: { slide: Extract<Slide
     // beside them, how it scored, level with the title, then the notes.
     return (
       <>
-        <Logo className="absolute right-[3em] top-[2.3em] h-[1.4em]" />
+        <Logo className="absolute right-[3em] top-[1em] h-[1.4em]" />
         <Fit key={fitKey} className="pt-[2em]">
           <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-x-[2.5em]">
             <div className="space-y-[1.6em]">
