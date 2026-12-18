@@ -33,3 +33,21 @@ export function splitVarieties(text: string | null | undefined): string[] {
 export function joinVarieties(list: readonly string[]): string | null {
   return splitVarieties(list.join(', ')).join(', ') || null
 }
+
+const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[-_]/g, ' ').replace(/\s+/g, ' ').trim()
+const BY_FOLD = new Map(VARIETIES.map((v) => [fold(v), v]))
+const ALIASES: Record<string, string> = { geisha: 'Gesha', conillon: 'Conilon', 'ethiopian heirloom': 'Ethiopian landrace' }
+const COLOURS: Record<string, string> = { amarelo: 'yellow', amarela: 'yellow', amarillo: 'yellow', vermelho: 'red', vermelha: 'red', rojo: 'red' }
+
+/**
+ * A variety as the list spells it, however it was written ("CATUAI AMARELO",
+ * "yellow catuai", "Geisha"); one the list doesn't know stays as written.
+ */
+export function canonicalVariety(name: string): string {
+  const f = fold(name)
+  const hit = BY_FOLD.get(f) ?? (ALIASES[f] ? BY_FOLD.get(fold(ALIASES[f])) : undefined)
+  if (hit) return hit
+  const m = f.match(/^(\S+) (\S+)$/)
+  const colour = m && COLOURS[m[2]]
+  return (colour && BY_FOLD.get(`${colour} ${m[1]}`)) || name.replace(/\s+/g, ' ').trim()
+}

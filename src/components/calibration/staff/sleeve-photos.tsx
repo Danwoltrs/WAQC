@@ -1,0 +1,187 @@
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import { Camera, ImageIcon, ImagePlus, Loader2, X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { MAX_SLEEVE_PHOTOS, type SleeveRead } from '@/lib/calibration/sleeve'
+import { cn } from '@/lib/utils'
+import { staffApi } from './api'
+
+type Photo = { id: number; data: string; type: string; thumb: string | null }
+
+/** Longest side sent: plenty for a label, small enough to upload on a phone. */
+const MAX_EDGE = 1600
+
+const asDataUrl = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result))
+    r.onerror = () => reject(r.error)
+    r.readAsDataURL(file)
+  })
+
+/** Upright JPEG, at most MAX_EDGE across. A photo the browser can't open (HEIC on a desktop) goes as it is. */
+async function shrink(file: File, id: number): Promise<Photo> {
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' })
+    const scale = Math.min(1, MAX_EDGE / Math.max(bmp.width, bmp.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(bmp.width * scale)
+    canvas.height = Math.round(bmp.height * scale)
+    canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height)
+    bmp.close()
+    const url = canvas.toDataURL('image/jpeg', 0.85)
+    return { id, data: url.slice(url.indexOf(',') + 1), type: 'image/jpeg', thumb: url }
+  } catch {
+    if (file.size > 5_500_000) throw new Error('That photo is too large to send. Try a JPEG.')
+    const url = await asDataUrl(file)
+    return { id, data: url.slice(url.indexOf(',') + 1), type: file.type || 'image/jpeg', thumb: null }
+  }
+}
+
+/**
+ * Photos of a lot's sample sleeve. Each new photo reads the label again with
+ * every photo taken so far (front and back read better together) and hands
+ * the reading to the form.
+ */
+export function SleevePhotos({ onRead }: { onRead: (read: SleeveRead) => number }) {
+  const [photos, setPhotos] = useState<Photo[]>([])
+  const [reading, setReading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [result, setResult] = useState<{ filled: number; unsure: number; text: string | null } | null>(null)
+  const [touch, setTouch] = useState(false)
+  const [over, setOver] = useState(false)
+  const camera = useRef<HTMLInputElement>(null)
+  const files = useRef<HTMLInputElement>(null)
+  const nextId = useRef(1)
+  const latest = useRef(0)
+
+  // On a phone the camera opens straight away; elsewhere it is just a file picker
+  useEffect(() => setTouch(window.matchMedia('(pointer: coarse)').matches), [])
+
+  const read = async (list: Photo[]) => {
+    const ticket = ++latest.current
+    setReading(true)
+    setError(null)
+    try {
+      const r = await staffApi<SleeveRead>('/api/calibration/sleeve', {
+        method: 'POST',
+        body: JSON.stringify({ images: list.map(({ data, type }) => ({ data, type })) }),
+      })
+      if (ticket !== latest.current) return
+      const filled = onRead(r)
+      setResult({ filled, unsure: r.unsure.length, text: r.text })
+    } catch (e) {
+      if (ticket === latest.current) setError(e instanceof Error ? e.message : 'Could not read the photo')
+    } finally {
+      if (ticket === latest.current) setReading(false)
+    }
+  }
+
+  const add = async (picked: FileList | File[] | null) => {
+    const images = Array.from(picked ?? []).filter((f) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name))
+    if (images.length === 0) return
+    const room = MAX_SLEEVE_PHOTOS - photos.length
+    if (room <= 0) {
+      setError(`Up to ${MAX_SLEEVE_PHOTOS} photos per lot. Remove one first.`)
+      return
+    }
+    setError(null)
+    try {
+      const fresh = await Promise.all(images.slice(0, room).map((f) => shrink(f, nextId.current++)))
+      const list = [...photos, ...fresh]
+      setPhotos(list)
+      if (images.length > room) setError(`Kept the first ${room}: up to ${MAX_SLEEVE_PHOTOS} photos per lot.`)
+      await read(list)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not open that photo')
+    }
+  }
+
+  const remove = (id: number) => {
+    setPhotos((p) => p.filter((x) => x.id !== id))
+    // a reading still on its way was for the old set
+    latest.current++
+    setReading(false)
+  }
+
+  const more = photos.length > 0
+
+  return (
+    <div
+      className={cn('rounded-lg border border-dashed p-3 transition-colors', over && 'border-primary bg-primary/5')}
+      onDragOver={(e) => {
+        e.preventDefault()
+        setOver(true)
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault()
+        setOver(false)
+        void add(e.dataTransfer.files)
+      }}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        {touch && (
+          <Button type="button" size="sm" disabled={photos.length >= MAX_SLEEVE_PHOTOS} onClick={() => camera.current?.click()}>
+            <Camera className="mr-2 h-4 w-4" />{more ? 'Another photo' : 'Take a photo'}
+          </Button>
+        )}
+        <Button type="button" size="sm" variant={touch ? 'outline' : 'default'} disabled={photos.length >= MAX_SLEEVE_PHOTOS} onClick={() => files.current?.click()}>
+          <ImagePlus className="mr-2 h-4 w-4" />{touch ? 'Gallery' : more ? 'Add another photo' : 'Photo of the sleeve'}
+        </Button>
+        {photos.map((p) => (
+          <span key={p.id} className="relative h-10 w-10 shrink-0 overflow-hidden rounded-md border bg-muted">
+            {p.thumb ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={p.thumb} alt="Sleeve photo" className="h-full w-full object-cover" />
+            ) : (
+              <ImageIcon className="m-auto mt-2.5 h-4 w-4 text-muted-foreground" />
+            )}
+            <button
+              type="button"
+              aria-label="Remove photo"
+              className="absolute right-0 top-0 grid h-4 w-4 place-items-center rounded-bl bg-background/85 text-muted-foreground hover:text-foreground"
+              onClick={() => remove(p.id)}
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </span>
+        ))}
+        {reading && (
+          <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />Reading the label…
+          </span>
+        )}
+      </div>
+
+      <p className="mt-2 text-xs text-muted-foreground" aria-live="polite">
+        {error ? (
+          <span className="text-destructive">{error}</span>
+        ) : result && !reading ? (
+          result.filled === 0 ? (
+            'Nothing new on the label to fill in. A closer, sharper photo may help.'
+          ) : (
+            <>
+              Filled {result.filled} {result.filled === 1 ? 'field' : 'fields'} from the label
+              {result.unsure > 0 && <> · <span className="font-medium text-amber-700 dark:text-amber-400">{result.unsure} hard to read, check {result.unsure === 1 ? 'it' : 'them'}</span></>}
+              . Fields you typed are never replaced.
+            </>
+          )
+        ) : (
+          'Snap the label on the sample bag and the fields below fill themselves. Front and back read better together.'
+        )}
+      </p>
+
+      {result?.text && !reading && (
+        <details className="mt-1.5 text-xs">
+          <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Text on the label</summary>
+          <p className="mt-1 max-h-32 overflow-y-auto whitespace-pre-line rounded bg-muted/60 p-2 font-mono text-[11px] leading-relaxed">{result.text}</p>
+        </details>
+      )}
+
+      <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { void add(e.target.files); e.target.value = '' }} />
+      <input ref={files} type="file" accept="image/*,.heic,.heif" multiple hidden onChange={(e) => { void add(e.target.files); e.target.value = '' }} />
+    </div>
+  )
+}

@@ -12,7 +12,9 @@ import { cn } from '@/lib/utils'
  * A lot's varieties: pick as many as the lot holds from the list, or type one
  * that is not on it. Kept as the comma-separated `variety` text.
  */
-export function VarietyPicker({ id, value, onChange }: { id?: string; value: string | null; onChange: (v: string | null) => void }) {
+export function VarietyPicker({
+  id, value, onChange, className,
+}: { id?: string; value: string | null; onChange: (v: string | null) => void; className?: string }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const chosen = splitVarieties(value)
@@ -32,7 +34,10 @@ export function VarietyPicker({ id, value, onChange }: { id?: string; value: str
           type="button"
           aria-haspopup="listbox"
           aria-expanded={open}
-          className="flex min-h-9 w-full items-center gap-1.5 rounded-md border border-input bg-background px-2 py-1 text-left text-sm shadow-sm focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className={cn(
+            'flex min-h-9 w-full items-center gap-1.5 rounded-md border border-input bg-background px-2 py-1 text-left text-sm shadow-sm focus:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+            className,
+          )}
         >
           <span className="flex min-w-0 flex-1 flex-wrap gap-1">
             {chosen.length === 0 && <span className="px-1 text-muted-foreground">Pick from the list or type one</span>}

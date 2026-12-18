@@ -443,6 +443,7 @@ export function SessionDetailView({ id }: { id: string }) {
         onOpenChange={(o) => !o && setSampleEdit(null)}
         title={sampleEdit?.sample ? `Lot ${sampleEdit.sample.position}` : 'Add a lot'}
         initial={sampleEdit?.sample ? pickText(sampleEdit.sample) : emptySampleText()}
+        addAnother={!sampleEdit?.sample}
         onSubmit={async (v) => {
           if (sampleEdit?.sample) await staffApi(`/api/calibration/sessions/${id}/samples/${sampleEdit.sample.id}`, { method: 'PATCH', body: JSON.stringify(v) })
           else await staffApi(`/api/calibration/sessions/${id}/samples`, { method: 'POST', body: JSON.stringify(v) })

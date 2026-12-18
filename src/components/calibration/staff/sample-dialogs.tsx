@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -11,7 +11,10 @@ import { Textarea } from '@/components/ui/textarea'
 import {
   SIEVES, defectTemplate, defectTemplateOptions, emptyGrading, greenAspectOptions, roastAspectOptions, type Grading,
 } from '@/lib/calibration/grading'
+import { applySleeveRead, type SleeveField, type SleeveMarks, type SleeveRead } from '@/lib/calibration/sleeve'
 import type { CalibrationSample } from '@/lib/calibration/types'
+import { cn } from '@/lib/utils'
+import { SleevePhotos } from './sleeve-photos'
 import { VarietyPicker } from './variety-picker'
 import { calculatePrimaryDefects, calculateSecondaryDefects } from '@/types/defect-configuration'
 
@@ -43,29 +46,70 @@ export const emptySampleText = (): SampleText => ({
   crop_year: null, altitude: null, screen: null, quality: null, notes: null,
 })
 
-/** Add or edit a lot's details: what the guests see (unless blind) and what the cards print. */
+/** A field the label filled: green when read cleanly, amber when it is worth a second look. */
+const MARK: Record<'read' | 'unsure', string> = {
+  read: 'border-emerald-500/60 bg-emerald-50/70 dark:bg-emerald-950/30',
+  unsure: 'border-amber-500/80 bg-amber-50 dark:bg-amber-950/30',
+}
+
+/**
+ * Add or edit a lot's details: what the guests see (unless blind) and what the
+ * cards print. A photo of the sample sleeve fills in what its label says.
+ * `addAnother` offers to save and start the next lot without closing.
+ */
 export function SampleDialog({
-  open, onOpenChange, initial, title, onSubmit,
+  open, onOpenChange, initial, title, onSubmit, addAnother = false,
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
   initial: SampleText
   title: string
   onSubmit: (v: SampleText) => Promise<void>
+  addAnother?: boolean
 }) {
   const [v, setV] = useState<SampleText>(initial)
+  const [marks, setMarks] = useState<SleeveMarks>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState<string | null>(null)
+  // a fresh photo strip for every lot
+  const [round, setRound] = useState(0)
+  const current = useRef({ v, marks })
+  current.current = { v, marks }
+
+  const reset = (next: SampleText) => {
+    setV(next)
+    setMarks({})
+    setError(null)
+    setRound((r) => r + 1)
+  }
   useEffect(() => {
     if (open) {
-      setV(initial)
-      setError(null)
+      reset(initial)
+      setSaved(null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const set = (key: keyof SampleText, value: string | null) => {
+    setV((x) => ({ ...x, [key]: value }))
+    if (key in marks) {
+      setMarks((m) => {
+        const next = { ...m }
+        delete next[key as SleeveField]
+        return next
+      })
+    }
+  }
+
+  const fromLabel = (read: SleeveRead): number => {
+    const r = applySleeveRead(current.current.v, current.current.marks, read)
+    setV(r.form)
+    setMarks(r.marks)
+    return r.filled.length
+  }
+
+  const save = async (again: boolean) => {
     if (!v.name?.trim()) {
       setError('Give the lot a name.')
       return
@@ -74,12 +118,22 @@ export function SampleDialog({
     setError(null)
     try {
       await onSubmit(v)
-      onOpenChange(false)
+      if (again) {
+        setSaved(v.name.trim())
+        reset(emptySampleText())
+      } else {
+        onOpenChange(false)
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save')
     } finally {
       setBusy(false)
     }
+  }
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault()
+    void save(false)
   }
 
   return (
@@ -88,30 +142,48 @@ export function SampleDialog({
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>Only the name is required. In blind sessions none of this reaches the guests before the reveal.</DialogDescription>
+            <DialogDescription>
+              {saved
+                ? <span className="font-medium text-emerald-700 dark:text-emerald-400">“{saved}” added. Ready for the next lot.</span>
+                : 'Only the name is required. In blind sessions none of this reaches the guests before the reveal.'}
+            </DialogDescription>
           </DialogHeader>
+          <SleevePhotos key={round} onRead={fromLabel} />
           <div className="grid gap-3 sm:grid-cols-2">
             {FIELDS.map((f) => (
               <div key={f.key} className="space-y-1.5">
                 <Label htmlFor={`smp-${f.key}`}>
                   {f.label}
                   {f.hint && <span className="ml-1 font-normal text-muted-foreground">({f.hint})</span>}
+                  {marks[f.key] === 'unsure' && <span className="ml-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">check</span>}
                 </Label>
-                <Input id={`smp-${f.key}`} value={v[f.key] ?? ''} placeholder={f.placeholder} onChange={(e) => setV({ ...v, [f.key]: e.target.value })} />
+                <Input
+                  id={`smp-${f.key}`}
+                  value={v[f.key] ?? ''}
+                  placeholder={f.placeholder}
+                  className={cn(marks[f.key] && MARK[marks[f.key]!])}
+                  onChange={(e) => set(f.key, e.target.value)}
+                />
               </div>
             ))}
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="smp-variety">Varieties</Label>
-              <VarietyPicker id="smp-variety" value={v.variety} onChange={(variety) => setV({ ...v, variety })} />
+              <Label htmlFor="smp-variety">
+                Varieties
+                {marks.variety === 'unsure' && <span className="ml-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">check</span>}
+              </Label>
+              <VarietyPicker id="smp-variety" value={v.variety} className={cn(marks.variety && MARK[marks.variety])} onChange={(variety) => set('variety', variety)} />
             </div>
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="smp-notes">Notes for the guests</Label>
-              <Textarea id="smp-notes" rows={2} value={v.notes ?? ''} onChange={(e) => setV({ ...v, notes: e.target.value })} />
+              <Textarea id="smp-notes" rows={2} value={v.notes ?? ''} onChange={(e) => set('notes', e.target.value)} />
             </div>
           </div>
           {error && <p className="text-sm text-destructive">{error}</p>}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{saved ? 'Done' : 'Cancel'}</Button>
+            {addAnother && (
+              <Button type="button" variant="secondary" disabled={busy} onClick={() => void save(true)}>Save and add next</Button>
+            )}
             <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button>
           </DialogFooter>
         </form>
