@@ -5,8 +5,9 @@ import { ChevronDown, Plus, RotateCcw, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cleanAttributeName, cleanScale, presetTargets, sameScale, scaleSummary } from '@/lib/calibration/forms'
-import { NUMBER_PRESETS, WORD_PRESETS, type ScalePreset } from '@/lib/calibration/scale-presets'
+import { NUMBER_PRESETS, SCALE_PRESETS, WORD_PRESETS, type ScalePreset } from '@/lib/calibration/scale-presets'
 import { MAX_ADDED, SCALE_STEPS, type ChosenScale, type FormChanges, type ScaleChoice } from '@/lib/calibration/types'
 import { scoreStep, type AttributeScaleType, type NumericScale, type WordingScale } from '@/types/attribute-scales'
 import type { AttributeWithScale } from '@/types/cupping-templates'
@@ -140,37 +141,45 @@ function presetDetail(p: ScalePreset): string {
   return p.scale.type === 'numeric' ? stepLabel(p.scale.increment) : `${p.scale.options.length} words`
 }
 
-/** The ready-made scales as chips, numbers on one line and words on the next. */
-function PresetChips({ active, onPick }: { active: (p: ScalePreset) => boolean; onPick: (p: ScalePreset) => void }) {
+/**
+ * The ready-made scales in one dropdown, numbers then words. It shows the
+ * preset in use; otherwise the placeholder says what is set instead.
+ */
+function PresetSelect({ active, onPick, placeholder, label }: {
+  active: (p: ScalePreset) => boolean
+  onPick: (p: ScalePreset) => void
+  placeholder: string
+  label: string
+}) {
+  const current = SCALE_PRESETS.find(active)
   const group = (title: string, list: ScalePreset[]) => (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <span className="w-16 shrink-0 text-xs text-muted-foreground">{title}</span>
-      {list.map((p) => {
-        const on = active(p)
-        return (
-          <button
-            key={p.id}
-            type="button"
-            aria-pressed={on}
-            title={scaleSummary(p.scale)}
-            onClick={() => onPick(p)}
-            className={cn(
-              'rounded-full border px-2.5 py-1 text-xs transition-colors',
-              on ? 'border-foreground bg-foreground text-background' : 'bg-background hover:bg-muted',
-            )}
-          >
-            <span className="font-medium tabular-nums">{p.name}</span>
-            <span className={cn('ml-1.5 tabular-nums', on ? 'text-background/70' : 'text-muted-foreground')}>{presetDetail(p)}</span>
-          </button>
-        )
-      })}
-    </div>
+    <SelectGroup>
+      <SelectLabel className="text-xs font-medium text-muted-foreground">{title}</SelectLabel>
+      {list.map((p) => (
+        <SelectItem key={p.id} value={p.id} title={scaleSummary(p.scale)}>
+          <span className="font-medium tabular-nums">{p.name}</span>
+          <span className="ml-2 tabular-nums text-muted-foreground">{presetDetail(p)}</span>
+        </SelectItem>
+      ))}
+    </SelectGroup>
   )
   return (
-    <div className="space-y-1.5">
-      {group('Numbers', NUMBER_PRESETS)}
-      {group('Words', WORD_PRESETS)}
-    </div>
+    <Select
+      value={current?.id ?? ''}
+      onValueChange={(id) => {
+        const p = SCALE_PRESETS.find((x) => x.id === id)
+        if (p) onPick(p)
+      }}
+    >
+      <SelectTrigger aria-label={label} className="w-full bg-background sm:w-72">
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>
+        {group('Numbers', NUMBER_PRESETS)}
+        <SelectSeparator />
+        {group('Words', WORD_PRESETS)}
+      </SelectContent>
+    </Select>
   )
 }
 
@@ -200,7 +209,12 @@ function ScaleEditor({ own, scale, onChange, onReset, numericStart, canReset = t
 
   return (
     <div className="space-y-3">
-      <PresetChips active={(p) => !!scale && sameScale(scale, p.scale)} onPick={(p) => set(p.scale)} />
+      <PresetSelect
+        label="Ready-made scale"
+        active={(p) => !!scale && sameScale(scale, p.scale)}
+        onPick={(p) => set(p.scale)}
+        placeholder={scale ? 'Own scale, set below' : `Form's scale, ${scaleSummary(own)}`}
+      />
 
       <div className="space-y-2.5 rounded-md border bg-background p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -389,7 +403,12 @@ export function ScaleSetting({ attributes, value, onChange, disabled }: ScaleSet
             </Button>
           )}
         </div>
-        <PresetChips active={allOn} onPick={applyAll} />
+        <PresetSelect
+          label="Ready-made scale for the whole form"
+          active={allOn}
+          onPick={applyAll}
+          placeholder={ownChanged ? 'Mixed, set per attribute' : "The form's own scales"}
+        />
         {wordsKept.length > 0 && (
           <p className="text-xs text-muted-foreground">Numbers leave {wordsKept.join(', ')} on {wordsKept.length === 1 ? 'its' : 'their'} words; words change every attribute.</p>
         )}
