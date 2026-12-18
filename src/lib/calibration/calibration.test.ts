@@ -423,7 +423,18 @@ describe('cupRows', () => {
     expect(cupRows(1, 'pyramid')).toEqual([[1]])
     expect(cupRows(3, 'column')).toEqual([[1], [2], [3]])
     expect(cupRows(3, 'triangle')).toEqual([[1], [2, 3]])
-    expect(cupRows(12, 'triangle')).toEqual([[1], [2, 3], [4, 5, 6], [7, 8, 9, 10], [11, 12]])
+    // a triangle stands on its widest row; only the top may be short
+    expect(cupRows(10, 'triangle')).toEqual([[1], [2, 3], [4, 5, 6], [7, 8, 9, 10]])
+    expect(cupRows(12, 'triangle')).toEqual([[1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11, 12]])
+    expect(cupRows(11, 'triangle').map((row) => row.length)).toEqual([2, 4, 5])
+    expect(cupRows(8, 'triangle').map((row) => row.length)).toEqual([1, 3, 4])
+    for (let n = 2; n <= 12; n++) {
+      const lengths = cupRows(n, 'triangle').map((row) => row.length)
+      lengths.forEach((len, k) => {
+        if (k === 1) expect(len, `${n}: ${lengths}`).toBeGreaterThan(lengths[0])
+        if (k > 1) expect(len - lengths[k - 1], `${n}: ${lengths}`).toBe(1)
+      })
+    }
     for (const layout of ['row', 'two_rows', 'pyramid', 'column', 'triangle'] as const)
       for (let n = 1; n <= 12; n++) expect(cupRows(n, layout).flat()).toEqual(Array.from({ length: n }, (_, k) => k + 1))
   })
