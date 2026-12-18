@@ -151,39 +151,3 @@ export function forGuest(report: CalibrationReport, meId: string | null, { names
     ranking_notes: report.ranking_notes.map(strip),
   }
 }
-
-/**
- * Split a lot's notes over slides. A note costs its estimated lines at
- * `perLine` characters plus one for the name under it; the first slide shares
- * the screen with the flavors and defects, the ones after it are notes only.
- * Every slide takes at least one note, so a very long note still shows (the
- * slide then shrinks its text to fit).
- */
-export function chunkNotes<T extends { text: string }>(
-  notes: T[],
-  first = { budget: 18, perLine: 48 },
-  rest = { budget: 40, perLine: 56 },
-): T[][] {
-  const out: T[][] = []
-  let cur: T[] = []
-  let used = 0
-  const cost = (n: T) => Math.max(1, Math.ceil(textWidth(n.text) / (out.length === 0 ? first : rest).perLine)) + 1
-  for (const n of notes) {
-    if (cur.length && used + cost(n) > (out.length === 0 ? first : rest).budget) {
-      out.push(cur)
-      cur = []
-      used = 0
-    }
-    cur.push(n)
-    used += cost(n)
-  }
-  if (cur.length || out.length === 0) out.push(cur)
-  return out
-}
-
-/** Characters with CJK counted double: a CJK glyph is about two Latin letters wide. */
-function textWidth(s: string): number {
-  let w = 0
-  for (const ch of s) w += /[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/.test(ch) ? 2 : 1
-  return w
-}

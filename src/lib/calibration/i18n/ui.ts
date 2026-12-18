@@ -84,6 +84,9 @@ const en = {
   zoom_out_of: 'Zoom out of {family}',
 
   notes: 'Notes',
+  notes_tally_hint: '{n} notes, the same words together in any language',
+  notes_flavors: 'Flavors',
+  notes_structure: 'Body, acidity, finish and more',
   notes_placeholder: 'Your notes on this sample',
 
   saved: 'Saved',
@@ -288,6 +291,9 @@ const pt: Dict = {
   zoom_out_of: 'Sair de {family}',
 
   notes: 'Observações',
+  notes_tally_hint: '{n} notas, juntando palavras iguais em qualquer língua',
+  notes_flavors: 'Sabores',
+  notes_structure: 'Corpo, acidez, final e mais',
   notes_placeholder: 'Suas observações sobre esta amostra',
 
   saved: 'Salvo',
@@ -489,6 +495,9 @@ const zh: Dict = {
   zoom_out_of: '退出 {family}',
 
   notes: '备注',
+  notes_tally_hint: '{n} 条备注，相同词语合并，不分语言',
+  notes_flavors: '风味',
+  notes_structure: '醇厚度、酸度、余韵等',
   notes_placeholder: '您对该样品的备注',
 
   saved: '已保存',
@@ -690,6 +699,9 @@ const ja: Dict = {
   zoom_out_of: '{family} から戻る',
 
   notes: 'メモ',
+  notes_tally_hint: '{n} 件のメモ（同じ言葉は言語を問わずまとめて）',
+  notes_flavors: 'フレーバー',
+  notes_structure: 'ボディ・酸味・余韻など',
   notes_placeholder: 'このサンプルについてのメモ',
 
   saved: '保存しました',

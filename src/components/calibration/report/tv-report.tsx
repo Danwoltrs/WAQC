@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Download, Loader2, Maximize2, Minimize2 } from 'lucide-react'
 import { LOCALE_TAGS, LOCALES, LOCALE_NAMES, isLocale, type Locale } from '@/lib/calibration/i18n'
-import { chunkNotes, type CalibrationReport, type ReportLot, type ReportNote } from '@/lib/calibration/report'
+import type { CalibrationReport, ReportLot, ReportNote } from '@/lib/calibration/report'
 import type { CalibrationSample, CupLayout } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
 import { isGraded } from '@/lib/calibration/grading'
 import { AgreementList, AgreementWheel } from '../agreement-chart'
 import { AttributeGrid, AttributeRadar, GradingChart } from '../attribute-charts'
 import { CupMap } from '../cup-map'
+import { NoteTally } from './note-tally'
 import { downloadPdf } from '../download-report'
 import { CalibrationI18nProvider, useI18n } from '../i18n-context'
 import { staffApi } from '../staff/api'
@@ -24,7 +25,7 @@ import { staffApi } from '../staff/api'
 
 type Slide =
   | { key: string; kind: 'title' }
-  | { key: string; kind: 'lot'; lot: ReportLot; notes: ReportNote[]; part: number; parts: number; profile: boolean; split: boolean }
+  | { key: string; kind: 'lot'; lot: ReportLot; profile: boolean }
   | { key: string; kind: 'attributes'; lot: ReportLot }
   | { key: string; kind: 'grading'; lot: ReportLot }
   | { key: string; kind: 'ranking' }
@@ -33,16 +34,11 @@ const REFRESH_MS = 20_000
 const IDLE_MS = 2500
 
 /**
- * Notes on a lot slide that also carries the attribute profile: the space
- * under the radar, less a line for each attribute past seven (the radar is
- * about as tall as seven rows of its table, and a row as tall as a line).
- * When they run past one column, two narrower ones side by side.
+ * How many terms of the notes' tally fit a column under the attribute
+ * profile: seven under the radar of eight attributes, one fewer for each
+ * attribute past that.
  */
-const NOTE_LINES = 20
-const notesUnderProfile = (lot: ReportLot, columns: 1 | 2) => {
-  const lines = Math.max(4, NOTE_LINES - Math.max(7, lot.attributes.length))
-  return columns === 1 ? { budget: lines, perLine: 58 } : { budget: 2 * lines + 2, perLine: 32 }
-}
+const tallyUnderProfile = (lot: ReportLot) => Math.max(3, 7 - Math.max(0, lot.attributes.length - 8))
 
 /**
  * Every cupper's scores on the screen: when the table agreed to share, or
@@ -52,8 +48,8 @@ const everyCupper = (report: CalibrationReport, showNames: boolean) => report.se
 
 /**
  * Per lot: flavors, the cups with what they were rejected for, the attribute
- * profile and notes (the notes run on as they need), then the green grading
- * when Wolthers graded the lot. The radar and its numbers share the lot's
+ * profile and what the notes say, as a tally, then the green grading when
+ * Wolthers graded the lot. The radar and its numbers share the lot's
  * first slide; every cupper's scores, a row each, take a slide of their own.
  * The grading stays off while the lot names are hidden, as on the guests'
  * phones.
@@ -63,10 +59,7 @@ function slidesFor(report: CalibrationReport, showLots: boolean, showNames: bool
   for (const lot of report.lots) {
     const scored = lot.attributes.some((r) => r.values.length)
     const profile = scored && !everyCupper(report, showNames)
-    let chunks = chunkNotes(lot.notes, profile ? notesUnderProfile(lot, 1) : undefined)
-    const split = profile && chunks.length > 1
-    if (split) chunks = chunkNotes(lot.notes, notesUnderProfile(lot, 2))
-    chunks.forEach((notes, k) => out.push({ key: `${lot.sample.id}:${k}`, kind: 'lot', lot, notes, part: k + 1, parts: chunks.length, profile: profile && k === 0, split: split && k === 0 }))
+    out.push({ key: `${lot.sample.id}:lot`, kind: 'lot', lot, profile })
     if (scored && !profile) out.push({ key: `${lot.sample.id}:attributes`, kind: 'attributes', lot })
     if (showLots && isGraded(lot.sample.grading)) out.push({ key: `${lot.sample.id}:grading`, kind: 'grading', lot })
   }
@@ -126,8 +119,8 @@ export function TvReport({ sessionRef }: { sessionRef: string }) {
   const slides = useMemo(() => (report ? slidesFor(report, showLots ?? true, names) : []), [report, showLots, names])
   // The slide is remembered by key, so a refresh that adds notes keeps the
   // presenter on the lot they were on.
-  // A switch that adds or drops a lot's slides (the scores slide, a page of
-  // notes) keeps the presenter on that lot.
+  // A switch that adds or drops a lot's slides (the scores slide) keeps the
+  // presenter on that lot.
   const exact = slides.findIndex((s) => s.key === slideKey)
   const lotId = slideKey.split(':')[0]
   const index = Math.max(0, exact >= 0 ? exact : slides.findIndex((s) => s.key.startsWith(`${lotId}:`)))
@@ -368,22 +361,19 @@ function Fit({ children, className }: { children: ReactNode; className?: string 
 
 function LotSlide({ slide, layout, showNames, showLots }: { slide: Extract<Slide, { kind: 'lot' }>; layout: CupLayout; showNames: boolean; showLots: boolean }) {
   const i = useI18n()
-  const { lot, notes, part, parts } = slide
+  const { lot } = slide
   const s = lot.sample
   const facts = showLots
     ? [[s.origin, s.region].filter(Boolean).join(', '), s.exporter, s.process, s.crop_year, s.quality].filter(Boolean).join(' · ')
     : ''
-  const eyebrow = [i.t('sample_n', { n: s.position }), parts > 1 ? `${part} / ${parts}` : ''].filter(Boolean).join(' · ')
+  const eyebrow = i.t('sample_n', { n: s.position })
   const notesBlock = (
     <section>
-      <h3 className={cn(heading, 'mb-[0.8em]')}>{i.t('notes')}</h3>
-      {notes.length === 0 ? (
-        <p className="text-muted-foreground">{i.t('no_notes')}</p>
-      ) : (
-        <div className={cn(part > 1 && 'columns-2 gap-[3em]', slide.split && 'columns-2 gap-[2em] text-[0.85em]')}>
-          {notes.map((n) => <Note key={n.participant_id} note={n} showNames={showNames} />)}
-        </div>
-      )}
+      <div className="mb-[0.8em] flex items-baseline justify-between gap-[1em]">
+        <h3 className={heading}>{i.t('notes')}</h3>
+        {lot.notes.length > 0 && <span className="text-right text-[0.62em] text-muted-foreground">{i.t('notes_tally_hint', { n: lot.notes.length })}</span>}
+      </div>
+      <NoteTally notes={lot.notes} columns={slide.profile ? 2 : 1} rows={slide.profile ? tallyUnderProfile(lot) : 7} />
     </section>
   )
   const flavors = (
@@ -434,17 +424,15 @@ function LotSlide({ slide, layout, showNames, showLots }: { slide: Extract<Slide
   }
   return (
     <>
-      <SlideHeader eyebrow={eyebrow} title={lotTitle(s, showLots, i.t)} facts={part === 1 ? facts : undefined} />
+      <SlideHeader eyebrow={eyebrow} title={lotTitle(s, showLots, i.t)} facts={facts} />
       <Fit key={fitKey}>
-        {part > 1 ? notesBlock : (
-          <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-[3em]">
-            <div className="space-y-[1.6em]">
-              {flavors}
-              {defects}
-            </div>
-            {notesBlock}
+        <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-[3em]">
+          <div className="space-y-[1.6em]">
+            {flavors}
+            {defects}
           </div>
-        )}
+          {notesBlock}
+        </div>
       </Fit>
     </>
   )
