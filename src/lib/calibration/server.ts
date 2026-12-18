@@ -8,7 +8,7 @@ import { parseForm } from './forms'
 import { buildReport, type CalibrationReport } from './report'
 import { canonicalSlug, isSessionId, matchSlug, parseSessionSlug } from './slug'
 import { buildResults, type Results } from './stats'
-import { COMPANY_NAME_MAX, WOLTHERS_COMPANY } from './table-companies'
+import { COMPANY_NAME_MAX, WOLTHERS_COMPANY, withFullNames } from './table-companies'
 import { bearerToken, hashToken, normalizeCode } from './tokens'
 import { NAME_MAX, isCupLayout, isLocale, type CalibrationSample, type CalibrationSession, type Locale, type Participant, type ScoreRow, type SessionCompany } from './types'
 import type { Grading } from './grading'
@@ -250,6 +250,18 @@ export async function loadCompanies(d: Db, sessionId: string): Promise<SessionCo
   return (data ?? []) as SessionCompany[]
 }
 
+/**
+ * The companies at the table under their full registered names, for the
+ * report. If the register cannot be read, the names as stored.
+ */
+async function companiesInFull(d: Db, companies: SessionCompany[]): Promise<SessionCompany[]> {
+  const ids = [...new Set(companies.flatMap((c) => (c.company_id ? [c.company_id] : [])))]
+  if (!ids.length) return withFullNames(companies, [])
+  const { data, error } = await d.from('companies').select('id, name').in('id', ids)
+  if (error) console.error('[calibration] company register read failed:', error.message)
+  return withFullNames(companies, error ? [] : (data ?? []))
+}
+
 /** The session's "Register your company" requests, oldest first. */
 export async function loadCompanyRequests(d: Db, sessionId: string): Promise<CompanyRequest[]> {
   const { data, error } = await d.from('calibration_company_requests').select(REQUEST_COLUMNS).eq('session_id', sessionId).order('created_at')
@@ -310,7 +322,7 @@ export async function loadReport(d: Db, session: CalibrationSession): Promise<Ca
     participants: participants.map((p) => ({ id: p.id, company: p.company_name, is_host: p.is_host, preference_order: p.preference_order })),
     scores,
   })
-  return buildReport({ session, companies, samples, participants, scores, results })
+  return buildReport({ session, companies: await companiesInFull(d, companies), samples, participants, scores, results })
 }
 
 /* ---------- guests ---------- */

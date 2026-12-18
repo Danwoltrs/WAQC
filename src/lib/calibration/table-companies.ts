@@ -25,3 +25,22 @@ export function findTableCompany<T extends Pick<SessionCompany, 'name'>>(compani
 export function nextDisplayOrder(companies: readonly Pick<SessionCompany, 'display_order'>[]): number {
   return companies.reduce((max, c) => Math.max(max, c.display_order), -1) + 1
 }
+
+/**
+ * The companies as the report names them: a company linked to the register
+ * by its full registered name ("Rich Coffee Comércio Ltda", not the trade
+ * name "RICH" it was picked under), others as typed. Two entries that come
+ * to the same name show once.
+ */
+export function withFullNames<T extends Pick<SessionCompany, 'company_id' | 'name'>>(companies: readonly T[], register: readonly { id: string; name: string | null }[]): T[] {
+  const full = new Map(register.map((r) => [r.id, r.name?.replace(/\s+/g, ' ').trim().slice(0, COMPANY_NAME_MAX) || null] as const))
+  const seen = new Set<string>()
+  const out: T[] = []
+  for (const c of companies) {
+    const name = (c.company_id && full.get(c.company_id)) || c.name
+    if (seen.has(companyKey(name))) continue
+    seen.add(companyKey(name))
+    out.push({ ...c, name })
+  }
+  return out
+}

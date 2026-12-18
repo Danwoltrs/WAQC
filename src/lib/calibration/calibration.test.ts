@@ -702,4 +702,22 @@ describe('calibration report', () => {
     expect(parseSessionSlug(sessionSlug(dated))).toEqual({ base: 'lot-2025-01-01', date: '2026-12-18', short: null })
     expect(matchSlug([dated], sessionSlug(dated))).toBe(dated)
   })
+
+  it('names the companies on the report in full, from the register', async () => {
+    const { withFullNames } = await import('./table-companies')
+    const listed = [
+      { id: 'a', company_id: 'c1', name: 'RICH', role: 'other' as const, display_order: 0 },
+      { id: 'b', company_id: null, name: 'Wolthers & Associates', role: 'other' as const, display_order: 1 },
+      { id: 'c', company_id: 'c1', name: 'Rich Coffee', role: 'other' as const, display_order: 2 },
+      { id: 'd', company_id: 'c2', name: 'Nordic', role: 'other' as const, display_order: 3 },
+    ]
+    const register = [{ id: 'c1', name: 'Rich  Coffee Comércio Ltda ' }, { id: 'c2', name: null }]
+    expect(withFullNames(listed, register).map((c) => [c.id, c.name])).toEqual([
+      ['a', 'Rich Coffee Comércio Ltda'],
+      ['b', 'Wolthers & Associates'],
+      ['d', 'Nordic'],
+    ])
+    expect(withFullNames(listed, []).map((c) => c.name)).toEqual(['RICH', 'Wolthers & Associates', 'Rich Coffee', 'Nordic'])
+  })
 })
+
