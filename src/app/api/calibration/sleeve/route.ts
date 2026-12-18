@@ -1,15 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { GoogleGenerativeAI, SchemaType, type ResponseSchema, type StringSchema } from '@google/generative-ai'
+import { SchemaType, type ResponseSchema, type StringSchema } from '@google/generative-ai'
 import sharp from 'sharp'
 import { fail, handle, json, requireStaff } from '@/lib/calibration/server'
 import { MAX_SLEEVE_PHOTOS, SLEEVE_PROMPT, normalizeSleeve } from '@/lib/calibration/sleeve'
+import { GeminiError, generateWithFallback, geminiModelOrder } from '@/lib/gemini'
 
 export const dynamic = 'force-dynamic'
 // A reading takes a few seconds, more on a slow model
 export const maxDuration = 60
-
-/** The first that this key can reach is used; GEMINI_SLEEVE_MODEL goes first when set. */
-const MODELS = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash']
 
 const TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'])
 /** Base64 characters per photo: a phone photo the browser couldn't shrink still fits. */
@@ -42,9 +40,12 @@ async function prepare(data: string, type: string): Promise<{ data: string; mime
   }
 }
 
-const modelMissing = (e: unknown) => {
-  const err = e as { status?: number; message?: string }
-  return err?.status === 404 || /not found|not supported for generateContent/i.test(err?.message ?? '')
+/** What went wrong, in words the staff can act on. */
+function whyNot(e: GeminiError): string {
+  if (e.keyRefused) return `The Gemini key on the server was refused (${e.message}).`
+  if (e.status === 429) return 'Gemini is over its quota for this key right now.'
+  if (e.status === 503) return 'Gemini is overloaded right now.'
+  return `Gemini answered: ${e.message}`
 }
 
 /**
@@ -72,29 +73,34 @@ export const POST = handle('read sleeve', async (request: NextRequest) => {
   if (!apiKey) return fail('Reading photos is not set up on this server (GEMINI_API_KEY)', 503)
 
   const parts = [SLEEVE_PROMPT, ...(await Promise.all(photos.map((p) => prepare(p.data, p.type)))).map((inlineData) => ({ inlineData }))]
-  const ai = new GoogleGenerativeAI(apiKey)
-  const models = [...new Set([process.env.GEMINI_SLEEVE_MODEL?.trim(), ...MODELS].filter((m): m is string => !!m))]
-  for (const name of models) {
-    let answer: string
-    try {
-      const model = ai.getGenerativeModel({
-        model: name,
-        generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0 },
-      })
-      answer = (await model.generateContent(parts)).response.text()
-    } catch (e) {
-      if (modelMissing(e)) continue
-      console.error(`[calibration] sleeve read (${name}) failed:`, e)
-      return fail('Could not read the photo just now. Try again, or fill the lot in by hand.', 502)
-    }
-    let raw: unknown
-    try {
-      raw = JSON.parse(answer.replace(/^```(?:json)?\s*|\s*```$/g, ''))
-    } catch {
-      console.error(`[calibration] sleeve read (${name}) gave no JSON:`, answer.slice(0, 300))
-      return fail('Could not make sense of the photo. Try a closer, sharper one.', 502)
-    }
-    return json({ ...normalizeSleeve(raw), model: name })
+  let answer: string
+  let model: string
+  try {
+    ;({ text: answer, model } = await generateWithFallback(apiKey, parts, {
+      model: process.env.GEMINI_SLEEVE_MODEL,
+      // no temperature: Gemini 3 reads worse below its default
+      generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA },
+      label: 'sleeve read',
+    }))
+  } catch (e) {
+    const why = e instanceof GeminiError ? whyNot(e) : 'The reader stopped unexpectedly.'
+    return fail(`Could not read the photo. ${why} Try again, or fill the lot in by hand.`, 502)
   }
-  return fail('No reading model is available for this key', 503)
+  let raw: unknown
+  try {
+    raw = JSON.parse(answer.replace(/^```(?:json)?\s*|\s*```$/g, ''))
+  } catch {
+    console.error(`[calibration] sleeve read (${model}) gave no JSON:`, answer.slice(0, 300))
+    return fail('Could not make sense of the photo. Try a closer, sharper one.', 502)
+  }
+  return json({ ...normalizeSleeve(raw), model })
+})
+
+/** GET: is the reader set up, and which models would it try? Staff only. */
+export const GET = handle('sleeve reader status', async () => {
+  const staff = await requireStaff()
+  if (staff instanceof NextResponse) return staff
+  const apiKey = process.env.GEMINI_API_KEY
+  if (!apiKey) return json({ configured: false, models: [] })
+  return json({ configured: true, models: await geminiModelOrder(apiKey, process.env.GEMINI_SLEEVE_MODEL) })
 })

@@ -5,6 +5,9 @@ const h = vi.hoisted(() => ({
   staff: true,
   models: [] as string[],
   answers: {} as Record<string, string | Error>,
+  /** what the key's model list holds; null: the list can't be read */
+  listed: null as string[] | null,
+  fallback: null as Error | null,
 }))
 
 vi.mock('@/lib/calibration/server', async (orig) => ({
@@ -19,7 +22,7 @@ vi.mock('@google/generative-ai', async (orig) => ({
       return {
         generateContent: async () => {
           h.models.push(model)
-          const a = h.answers[model] ?? Object.assign(new Error(`models/${model} is not found`), { status: 404 })
+          const a = h.answers[model] ?? h.fallback ?? Object.assign(new Error(`models/${model} is not found`), { status: 404 })
           if (a instanceof Error) throw a
           return { response: { text: () => a } }
         },
@@ -28,38 +31,74 @@ vi.mock('@google/generative-ai', async (orig) => ({
   },
 }))
 
-import { POST } from './route'
+import { resetGeminiCache } from '@/lib/gemini'
+import { GET, POST } from './route'
 
 // 1×1 transparent PNG
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
 const call = (body: unknown) =>
   POST(new Request('http://x/api/calibration/sleeve', { method: 'POST', body: JSON.stringify(body) }) as never)
+const photo = { images: [{ data: PNG, type: 'image/png' }] }
+const googleError = (status: number, text: string) =>
+  Object.assign(new Error(`[GoogleGenerativeAI Error]: Error fetching from https://generativelanguage.googleapis.com/v1beta/models/x:generateContent: [${status}] ${text}`), { status })
+const LISTED = [
+  'models/gemini-3.5-flash-lite', 'models/gemini-3.6-flash-preview', 'models/gemini-3.5-flash',
+  'models/gemini-3.5-flash-preview-tts', 'models/text-embedding-004', 'models/gemini-3.5-pro',
+]
 
 describe('POST /api/calibration/sleeve', () => {
   beforeEach(() => {
     h.staff = true
     h.models = []
     h.answers = {}
+    h.listed = LISTED
+    h.fallback = null
+    resetGeminiCache()
     vi.stubEnv('GEMINI_API_KEY', 'key')
     vi.stubEnv('GEMINI_SLEEVE_MODEL', '')
+    vi.stubEnv('GEMINI_MODEL', '')
+    vi.stubGlobal('fetch', async () => {
+      if (!h.listed) throw new Error('offline')
+      return new Response(JSON.stringify({ models: h.listed.map((name) => ({ name, supportedGenerationMethods: ['generateContent'] })) }))
+    })
     vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
   afterEach(() => {
     vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
 
-  it('reads the sleeve with the first model the key reaches', async () => {
-    h.answers['gemini-2.5-flash'] = JSON.stringify({ name: 'Cerrado NY2', process: 'cereja descascado', varieties: ['catuai amarelo'], unsure: ['process'], text: 'CERRADO' })
-    const res = await call({ images: [{ data: PNG, type: 'image/png' }] })
+  it('reads the sleeve with the newest Flash the key can reach', async () => {
+    h.answers['gemini-3.5-flash'] = JSON.stringify({ name: 'Cerrado NY2', process: 'cereja descascado', varieties: ['catuai amarelo'], unsure: ['process'], text: 'CERRADO' })
+    const res = await call(photo)
     expect(res.status).toBe(200)
-    expect(h.models).toEqual(['gemini-flash-latest', 'gemini-2.5-flash'])
+    expect(h.models).toEqual(['gemini-flash-latest', 'gemini-3.5-flash'])
     expect(await res.json()).toEqual({
       fields: { name: 'Cerrado NY2', process: 'Pulped natural', variety: 'Yellow Catuaí' },
       unsure: ['process'],
       text: 'CERRADO',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash',
     })
+  })
+
+  it('moves past a retired or failing model, and starts with the one that worked next time', async () => {
+    h.answers['gemini-flash-latest'] = googleError(400, 'Bad Request This model is no longer available to new users.')
+    h.answers['gemini-3.5-flash'] = googleError(500, 'Internal Server Error')
+    h.answers['gemini-3.6-flash-preview'] = '{"text":"ok"}'
+    expect((await call(photo)).status).toBe(200)
+    expect(h.models).toEqual(['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-3.6-flash-preview'])
+    h.models = []
+    expect((await call(photo)).status).toBe(200)
+    expect(h.models).toEqual(['gemini-3.6-flash-preview'])
+  })
+
+  it("falls back to Google's aliases when the model list can't be read", async () => {
+    h.listed = null
+    h.answers['gemini-flash-lite-latest'] = '{"text":"ok"}'
+    expect((await call(photo)).status).toBe(200)
+    expect(h.models).toEqual(['gemini-flash-latest', 'gemini-flash-lite-latest'])
   })
 
   it('tries GEMINI_SLEEVE_MODEL first', async () => {
@@ -70,11 +109,23 @@ describe('POST /api/calibration/sleeve', () => {
     expect(h.models).toEqual(['gemini-x'])
   })
 
-  it('says so when the model fails or answers nonsense', async () => {
-    h.answers['gemini-flash-latest'] = new Error('quota exceeded')
-    expect((await call({ images: [{ data: PNG, type: 'image/png' }] })).status).toBe(502)
+  it('stops at a refused key and says why', async () => {
+    h.fallback = googleError(400, 'Bad Request API key not valid. Please pass a valid API key.')
+    const res = await call(photo)
+    expect(res.status).toBe(502)
+    expect((await res.json()).error).toMatch(/key on the server was refused \(\[400\] Bad Request API key not valid/)
+    expect(h.models).toEqual(['gemini-flash-latest'])
+  })
+
+  it('names a used-up quota, and a model that answers nonsense', async () => {
+    h.fallback = googleError(429, 'Too Many Requests You exceeded your current quota.')
+    const res = await call(photo)
+    expect(res.status).toBe(502)
+    expect((await res.json()).error).toBe('Could not read the photo. Gemini is over its quota for this key right now. Try again, or fill the lot in by hand.')
+    expect(h.models).toHaveLength(5)
+    h.fallback = null
     h.answers['gemini-flash-latest'] = 'not json'
-    expect((await call({ images: [{ data: PNG, type: 'image/png' }] })).status).toBe(502)
+    expect((await call(photo)).status).toBe(502)
   })
 
   it('needs staff, photos and a key', async () => {
@@ -82,9 +133,33 @@ describe('POST /api/calibration/sleeve', () => {
     expect((await call({ images: [{ data: PNG, type: 'application/pdf' }] })).status).toBe(400)
     expect((await call({ images: Array(5).fill({ data: PNG, type: 'image/png' }) })).status).toBe(400)
     vi.stubEnv('GEMINI_API_KEY', '')
-    expect((await call({ images: [{ data: PNG, type: 'image/png' }] })).status).toBe(503)
+    expect((await call(photo)).status).toBe(503)
     h.staff = false
-    expect((await call({ images: [{ data: PNG, type: 'image/png' }] })).status).toBe(403)
+    expect((await call(photo)).status).toBe(403)
     expect(h.models).toEqual([])
+  })
+})
+
+describe('GET /api/calibration/sleeve', () => {
+  beforeEach(() => {
+    h.staff = true
+    resetGeminiCache()
+    vi.stubEnv('GEMINI_SLEEVE_MODEL', '')
+    vi.stubEnv('GEMINI_MODEL', '')
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ models: LISTED.map((name) => ({ name, supportedGenerationMethods: ['generateContent'] })) })))
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it('shows whether the reader is set up and the models it would try', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'key')
+    expect(await (await GET()).json()).toEqual({
+      configured: true,
+      models: ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-3.6-flash-preview', 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest'],
+    })
+    vi.stubEnv('GEMINI_API_KEY', '')
+    expect(await (await GET()).json()).toEqual({ configured: false, models: [] })
   })
 })

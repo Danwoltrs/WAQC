@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase-server'
 import { excludeCvaSessions } from '@/lib/cupping-protocol-scope'
-import { GoogleGenerativeAI } from '@google/generative-ai'
+import { generateWithFallback } from '@/lib/gemini'
 import jsQR from 'jsqr'
 import sharp from 'sharp'
 
@@ -195,7 +195,7 @@ export async function POST(request: NextRequest) {
       confidence: extraction.confidence,
       session_id: sessionId,
       debug: {
-        model: 'gemini-2.0-flash',
+        model: extraction.model ?? null,
         attributesUsed: attributes,
         templateSource: qrResult.template_id ? 'qr_code' : 'quality_spec',
         templateName,
@@ -234,9 +234,6 @@ async function extractTrackingNumberWithGemini(
   }
 
   try {
-    const genAI = new GoogleGenerativeAI(apiKey)
-    const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' })
-
     // Convert image to base64
     const base64Image = imageBuffer.toString('base64')
     const mimeType = 'image/jpeg'
@@ -256,7 +253,7 @@ If you cannot find a tracking number on this card, respond with exactly: NOT_FOU
 
     console.log('[GEMINI FAILSAFE] Extracting tracking number...')
 
-    const result = await model.generateContent([
+    const { text } = await generateWithFallback(apiKey, [
       prompt,
       {
         inlineData: {
@@ -264,9 +261,9 @@ If you cannot find a tracking number on this card, respond with exactly: NOT_FOU
           data: base64Image
         }
       }
-    ])
+    ], { label: 'cupping card number' })
 
-    const responseText = result.response.text().trim()
+    const responseText = text.trim()
     console.log('[GEMINI FAILSAFE] Response:', responseText)
 
     if (responseText === 'NOT_FOUND' || responseText.length > 50) {
@@ -328,6 +325,8 @@ interface ExtractionResult {
   }
   confidence: number
   rawResponse: string
+  /** the Gemini model that read the card */
+  model?: string
 }
 
 async function extractScoresWithGemini(
@@ -343,9 +342,6 @@ async function extractScoresWithGemini(
   }
 
   try {
-    const genAI = new GoogleGenerativeAI(apiKey)
-    const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' })
-
     // Convert image to base64
     const base64Image = imageBuffer.toString('base64')
     const mimeType = 'image/jpeg'
@@ -399,7 +395,7 @@ Rules for the response:
 
     console.log('[GEMINI] Sending request...')
 
-    const result = await model.generateContent([
+    const { text: responseText, model } = await generateWithFallback(apiKey, [
       prompt,
       {
         inlineData: {
@@ -407,9 +403,8 @@ Rules for the response:
           data: base64Image
         }
       }
-    ])
-
-    const responseText = result.response.text()
+    ], { label: 'cupping card scores' })
+    console.log('[GEMINI] Read with', model)
     console.log('[GEMINI] Raw response:', responseText.substring(0, 500))
 
     // Parse JSON from response (handle potential markdown code blocks)
@@ -514,7 +509,8 @@ Rules for the response:
         faults: parsed.faults || []
       },
       confidence: parsed.confidence || 85,
-      rawResponse: responseText
+      rawResponse: responseText,
+      model,
     }
   } catch (error: any) {
     console.error('[GEMINI] Error:', error.message)
