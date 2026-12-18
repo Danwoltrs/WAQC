@@ -96,7 +96,8 @@ export function SensoryWheelDialog({ open, onOpenChange, title, value, cap, onSa
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[100dvh] w-screen max-w-none flex-col gap-0 rounded-none p-0 sm:p-0 xl:h-[85vh] xl:w-[95vw] xl:max-w-5xl xl:rounded-[10px]">
+      {/* The wheel takes the whole window on every screen: the bigger it is, the easier the small words are to hit. */}
+      <DialogContent className="flex h-[100dvh] w-screen max-w-none flex-col gap-0 rounded-none border-0 p-0 sm:p-0">
         <div className="flex flex-col gap-2 border-b-[0.5px] border-border px-4 py-3 pr-12">
           <div className="flex items-baseline gap-3">
             <DialogTitle className="text-[14px] font-semibold">{title}</DialogTitle>
