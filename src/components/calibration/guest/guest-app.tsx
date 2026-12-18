@@ -15,6 +15,7 @@ import { DownloadReportButton } from '../download-report'
 import { SampleTabs } from '../sample-tabs'
 import { ResultsView } from '../results/results-view'
 import { AccountPanel } from './account-panel'
+import { CompanyField } from './company-field'
 import { EmailReport, useReportMail } from './email-report'
 import { RegisterCompanyDialog } from './register-company'
 import { ApiError, api, clearToken, getResultsEmail, getToken, initialLocale, savedLocale, saveLocale, setResultsEmail, setToken } from './client'
@@ -638,16 +639,13 @@ function JoinForm({ session, viewer, code, onJoin, onRegister }: {
   onRegister: () => void
 }) {
   const i = useI18n()
-  const hasCompanies = session.companies.length > 0
   const viewerCompany = viewer?.companies[0] ?? ''
-  const listed = viewerCompany ? findTableCompany(session.companies, viewerCompany) : undefined
   const [name, setName] = useState(viewer?.name ?? '')
-  const [companyId, setCompanyId] = useState(listed?.id ?? (viewerCompany && hasCompanies ? 'other' : ''))
-  const [companyName, setCompanyName] = useState(listed ? '' : viewerCompany)
+  // One field: a company already at the table is picked by name, anything else is added
+  const [company, setCompany] = useState(() => (viewerCompany && findTableCompany(session.companies, viewerCompany)?.name) || viewerCompany)
   const [email, setEmail] = useState(() => getResultsEmail(code)?.email ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const other = !hasCompanies || companyId === 'other'
   // A field changed: the last error no longer applies.
   const edit = (set: (v: string) => void, v: string) => {
     set(v)
@@ -656,15 +654,16 @@ function JoinForm({ session, viewer, code, onJoin, onRegister }: {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    const typed = other ? companyName.trim() : ''
+    const typed = company.replace(/\s+/g, ' ').trim()
+    const listed = typed ? findTableCompany(session.companies, typed) : undefined
     const mail = email.trim()
     if (!name.trim()) return setError(i.t('name_required'))
-    if (other ? !typed : !companyId) return setError(i.t('company_required'))
+    if (!typed) return setError(i.t('company_required'))
     if (mail && !isValidEmail(mail)) return setError(i.t('invalid_email'))
     setBusy(true)
     setError(null)
     try {
-      await onJoin({ display_name: name.trim(), session_company_id: other ? undefined : companyId, company_name: typed || undefined }, mail || null)
+      await onJoin(listed ? { display_name: name.trim(), session_company_id: listed.id } : { display_name: name.trim(), company_name: typed }, mail || null)
     } catch (err) {
       const code = err instanceof ApiError ? err.code : ''
       setError(
@@ -702,24 +701,7 @@ function JoinForm({ session, viewer, code, onJoin, onRegister }: {
         <span className="text-[13px] font-medium">{i.t('your_name')}</span>
         <input autoComplete="name" value={name} onChange={(e) => edit(setName, e.target.value)} maxLength={80} className={field} />
       </label>
-      {hasCompanies && (
-        <label className="block space-y-1.5">
-          <span className="text-[13px] font-medium">{i.t('company')}</span>
-          <select value={companyId} onChange={(e) => edit(setCompanyId, e.target.value)} className={cn(field, 'appearance-none')}>
-            <option value="">{i.t('select_company')}</option>
-            {session.companies.map((c) => (
-              <option key={c.id} value={c.id}>{c.role === 'other' ? c.name : `${c.name} (${i.role(c.role)})`}</option>
-            ))}
-            <option value="other">{i.t('other_company')}</option>
-          </select>
-        </label>
-      )}
-      {other && (
-        <label className="block space-y-1.5">
-          <span className="text-[13px] font-medium">{hasCompanies ? i.t('company_name') : i.t('company')}</span>
-          <input autoComplete="organization" value={companyName} onChange={(e) => edit(setCompanyName, e.target.value)} maxLength={120} className={field} />
-        </label>
-      )}
+      <CompanyField companies={session.companies} value={company} onChange={(v) => edit(setCompany, v)} className={field} />
       <label className="block space-y-1.5">
         <span className="text-[13px] font-medium">{i.t('results_email')}</span>
         <input type="email" inputMode="email" autoComplete="email" value={email} onChange={(e) => edit(setEmail, e.target.value)} maxLength={254} className={field} />
