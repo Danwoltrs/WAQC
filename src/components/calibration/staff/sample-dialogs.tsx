@@ -1,9 +1,10 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -23,23 +24,37 @@ export type SampleText = Pick<
   'name' | 'farm' | 'producer' | 'origin' | 'region' | 'exporter' | 'reference' | 'variety' | 'process' | 'crop_year' | 'altitude' | 'screen' | 'quality' | 'notes'
 >
 
-type Field = { key: Exclude<keyof SampleText, 'variety' | 'notes'>; label: string; hint?: string; placeholder?: string }
+type Field = { key: Exclude<keyof SampleText, 'variety' | 'notes'>; label: string; hint?: string; placeholder?: string; wide?: boolean }
 
-/** In the order the dialog lays them out, two to a row. */
+/** In the order the dialog lays them out, two to a row; on a phone the `wide` ones take a row of their own. */
 const FIELDS: Field[] = [
-  { key: 'name', label: 'Lot name', placeholder: 'Cerrado NY2 17/18 fine cup' },
-  { key: 'quality', label: 'Quality', placeholder: 'NY2 fine cup' },
-  { key: 'farm', label: 'Farm', placeholder: 'Fazenda Santa Inês' },
-  { key: 'producer', label: 'Producer', placeholder: 'Producer or cooperative' },
+  { key: 'name', label: 'Lot name', placeholder: 'Cerrado NY2 17/18 fine cup', wide: true },
+  { key: 'quality', label: 'Quality', placeholder: 'NY2 fine cup', wide: true },
+  { key: 'farm', label: 'Farm', placeholder: 'Fazenda Santa Inês', wide: true },
+  { key: 'producer', label: 'Producer', placeholder: 'Producer or cooperative', wide: true },
   { key: 'origin', label: 'Origin', placeholder: 'Brazil' },
   { key: 'region', label: 'Region', placeholder: 'Cerrado Mineiro' },
   { key: 'altitude', label: 'Altitude', hint: 'masl', placeholder: '1100–1250' },
   { key: 'process', label: 'Process', placeholder: 'Natural' },
   { key: 'crop_year', label: 'Crop', placeholder: '25/26' },
   { key: 'screen', label: 'Screen', placeholder: '17/18' },
-  { key: 'exporter', label: 'Exporter', placeholder: 'Exporter name' },
-  { key: 'reference', label: 'Reference', placeholder: "Exporter's or buyer's reference" },
+  { key: 'exporter', label: 'Exporter', placeholder: 'Exporter name', wide: true },
+  { key: 'reference', label: 'Reference', placeholder: "Exporter's or buyer's reference", wide: true },
 ]
+
+/**
+ * On a phone the lot dialog takes the whole screen: no frame, a header and a
+ * footer that stay put while the fields scroll between them.
+ */
+const PHONE_SHEET = [
+  'max-sm:left-0 max-sm:top-0 max-sm:h-[100dvh] max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0',
+  'max-sm:rounded-none max-sm:border-0 max-sm:pt-0',
+  // no diagonal slide from the centre
+  'max-sm:data-[state=open]:slide-in-from-left-0 max-sm:data-[state=open]:slide-in-from-top-0 max-sm:data-[state=open]:zoom-in-100',
+  'max-sm:data-[state=closed]:slide-out-to-left-0 max-sm:data-[state=closed]:slide-out-to-top-0 max-sm:data-[state=closed]:zoom-out-100',
+  // its own close button sits in the sticky header
+  'max-sm:[&>button:last-child]:hidden',
+].join(' ')
 
 export const emptySampleText = (): SampleText => ({
   name: '', farm: null, producer: null, origin: null, region: null, exporter: null, reference: null, variety: null, process: null,
@@ -138,20 +153,32 @@ export function SampleDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
-        <form onSubmit={submit} className="space-y-4">
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>
+      <DialogContent
+        className={cn('max-w-xl overflow-y-auto outline-none sm:max-h-[90vh]', PHONE_SHEET)}
+        onOpenAutoFocus={(e) => {
+          // straight to the name on a computer; on a phone no keyboard until they tap
+          e.preventDefault()
+          if (window.matchMedia('(min-width: 640px)').matches) document.getElementById('smp-name')?.focus()
+        }}
+      >
+        <form onSubmit={submit} className="flex min-h-full flex-col gap-4">
+          <DialogHeader className="max-sm:sticky max-sm:top-0 max-sm:z-10 max-sm:-mx-4 max-sm:space-y-0.5 max-sm:border-b max-sm:bg-background max-sm:px-4 max-sm:py-3 max-sm:text-left">
+            <div className="flex items-center gap-2">
+              <DialogTitle className="flex-1">{title}</DialogTitle>
+              <DialogClose className="-m-2 rounded-md p-2 text-muted-foreground hover:text-foreground sm:hidden" aria-label="Close">
+                <X className="h-5 w-5" />
+              </DialogClose>
+            </div>
+            <DialogDescription className="max-sm:text-xs">
               {saved
                 ? <span className="font-medium text-emerald-700 dark:text-emerald-400">“{saved}” added. Ready for the next lot.</span>
-                : 'Only the name is required. In blind sessions none of this reaches the guests before the reveal.'}
+                : <>Only the name is required.<span className="max-sm:hidden"> In blind sessions none of this reaches the guests before the reveal.</span></>}
             </DialogDescription>
           </DialogHeader>
           <SleevePhotos key={round} onRead={fromLabel} />
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 sm:gap-y-3">
             {FIELDS.map((f) => (
-              <div key={f.key} className="space-y-1.5">
+              <div key={f.key} className={cn('space-y-1 sm:col-span-1 sm:space-y-1.5', f.wide && 'col-span-2')}>
                 <Label htmlFor={`smp-${f.key}`}>
                   {f.label}
                   {f.hint && <span className="ml-1 font-normal text-muted-foreground">({f.hint})</span>}
@@ -166,26 +193,27 @@ export function SampleDialog({
                 />
               </div>
             ))}
-            <div className="space-y-1.5 sm:col-span-2">
+            <div className="col-span-2 space-y-1 sm:space-y-1.5">
               <Label htmlFor="smp-variety">
                 Varieties
                 {marks.variety === 'unsure' && <span className="ml-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">check</span>}
               </Label>
               <VarietyPicker id="smp-variety" value={v.variety} className={cn(marks.variety && MARK[marks.variety])} onChange={(variety) => set('variety', variety)} />
             </div>
-            <div className="space-y-1.5 sm:col-span-2">
+            <div className="col-span-2 space-y-1 sm:space-y-1.5">
               <Label htmlFor="smp-notes">Notes for the guests</Label>
               <Textarea id="smp-notes" rows={2} value={v.notes ?? ''} onChange={(e) => set('notes', e.target.value)} />
             </div>
           </div>
           {error && <p className="text-sm text-destructive">{error}</p>}
-          <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{saved ? 'Done' : 'Cancel'}</Button>
+          {/* like DialogFooter, but one row on a phone: the header's × closes there */}
+          <div className="sticky -bottom-4 z-10 -mx-4 -mb-4 mt-auto flex items-center justify-end gap-2 border-t bg-muted px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-bottom-6 sm:-mx-6 sm:-mb-6 sm:rounded-b-lg sm:px-6 sm:pb-3">
+            <Button type="button" variant="ghost" className="max-sm:hidden" onClick={() => onOpenChange(false)}>{saved ? 'Done' : 'Cancel'}</Button>
             {addAnother && (
-              <Button type="button" variant="secondary" disabled={busy} onClick={() => void save(true)}>Save and add next</Button>
+              <Button type="button" variant="outline" className="max-sm:h-11 max-sm:flex-1" disabled={busy} onClick={() => void save(true)}>Save and add next</Button>
             )}
-            <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button>
-          </DialogFooter>
+            <Button type="submit" className="max-sm:h-11 max-sm:flex-1" disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button>
+          </div>
         </form>
       </DialogContent>
     </Dialog>

@@ -106,10 +106,30 @@ export function SleevePhotos({ onRead }: { onRead: (read: SleeveRead) => number 
   }
 
   const more = photos.length > 0
+  const full = photos.length >= MAX_SLEEVE_PHOTOS
+
+  const status = error ? (
+    <span className="text-destructive">{error}</span>
+  ) : reading ? (
+    <span className="inline-flex items-center gap-1.5"><Loader2 className="h-3.5 w-3.5 animate-spin" />Reading the label…</span>
+  ) : result ? (
+    result.filled === 0 ? (
+      'Nothing new on the label. A closer, sharper photo may help.'
+    ) : (
+      <>
+        Filled {result.filled} {result.filled === 1 ? 'field' : 'fields'}<span className="max-sm:hidden"> from the label</span>
+        {result.unsure > 0 && <> · <span className="font-medium text-amber-700 dark:text-amber-400">{result.unsure} hard to read, check {result.unsure === 1 ? 'it' : 'them'}</span></>}
+        <span className="max-sm:hidden">. Fields you typed are never replaced</span>.
+      </>
+    )
+  ) : (
+    <>Snap the sleeve label and the fields below fill themselves.<span className="max-sm:hidden"> Front and back read better together.</span></>
+  )
 
   return (
+    // a frame on a computer, where photos can be dropped on it; none on a phone
     <div
-      className={cn('rounded-lg border border-dashed p-3 transition-colors', over && 'border-primary bg-primary/5')}
+      className={cn('rounded-lg transition-colors sm:border sm:border-dashed sm:p-3', over && 'border-primary bg-primary/5')}
       onDragOver={(e) => {
         e.preventDefault()
         setOver(true)
@@ -121,15 +141,18 @@ export function SleevePhotos({ onRead }: { onRead: (read: SleeveRead) => number 
         void add(e.dataTransfer.files)
       }}
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex gap-2">
         {touch && (
-          <Button type="button" size="sm" disabled={photos.length >= MAX_SLEEVE_PHOTOS} onClick={() => camera.current?.click()}>
+          <Button type="button" size="sm" className="max-sm:h-11 max-sm:flex-1" disabled={full} onClick={() => camera.current?.click()}>
             <Camera className="mr-2 h-4 w-4" />{more ? 'Another photo' : 'Take a photo'}
           </Button>
         )}
-        <Button type="button" size="sm" variant={touch ? 'outline' : 'default'} disabled={photos.length >= MAX_SLEEVE_PHOTOS} onClick={() => files.current?.click()}>
+        <Button type="button" size="sm" variant={touch ? 'outline' : 'default'} className="max-sm:h-11 max-sm:flex-1" disabled={full} onClick={() => files.current?.click()}>
           <ImagePlus className="mr-2 h-4 w-4" />{touch ? 'Gallery' : more ? 'Add another photo' : 'Photo of the sleeve'}
         </Button>
+      </div>
+
+      <div className="mt-2 flex items-center gap-2">
         {photos.map((p) => (
           <span key={p.id} className="relative h-10 w-10 shrink-0 overflow-hidden rounded-md border bg-muted">
             {p.thumb ? (
@@ -148,30 +171,8 @@ export function SleevePhotos({ onRead }: { onRead: (read: SleeveRead) => number 
             </button>
           </span>
         ))}
-        {reading && (
-          <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" />Reading the label…
-          </span>
-        )}
+        <p className="min-w-0 flex-1 text-xs text-muted-foreground" aria-live="polite">{status}</p>
       </div>
-
-      <p className="mt-2 text-xs text-muted-foreground" aria-live="polite">
-        {error ? (
-          <span className="text-destructive">{error}</span>
-        ) : result && !reading ? (
-          result.filled === 0 ? (
-            'Nothing new on the label to fill in. A closer, sharper photo may help.'
-          ) : (
-            <>
-              Filled {result.filled} {result.filled === 1 ? 'field' : 'fields'} from the label
-              {result.unsure > 0 && <> · <span className="font-medium text-amber-700 dark:text-amber-400">{result.unsure} hard to read, check {result.unsure === 1 ? 'it' : 'them'}</span></>}
-              . Fields you typed are never replaced.
-            </>
-          )
-        ) : (
-          'Snap the label on the sample bag and the fields below fill themselves. Front and back read better together.'
-        )}
-      </p>
 
       {result?.text && !reading && (
         <details className="mt-1.5 text-xs">
