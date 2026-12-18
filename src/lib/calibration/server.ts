@@ -6,6 +6,7 @@ import { accessKindForUser, fetchAccessKind } from '@/lib/auth/access-kind'
 import { REQUEST_COLUMNS, toCompanyRequest, type CompanyRequest } from './company-requests'
 import { parseForm } from './forms'
 import { buildReport, type CalibrationReport } from './report'
+import { keeperOf, samePerson, scoreMoves } from './seats'
 import { canonicalSlug, isSessionId, matchSlug, parseSessionSlug } from './slug'
 import { buildResults, type Results } from './stats'
 import { COMPANY_NAME_MAX, WOLTHERS_COMPANY, withFullNames } from './table-companies'
@@ -349,22 +350,24 @@ export async function accountFromRequest(d: Db, request: NextRequest): Promise<A
 
 /**
  * The guest behind a request, in this session: the participant whose token
- * is in `Authorization: Bearer`, or else the signed-in account's own seat at
- * this table (the guest reopening a past cupping from their history on
- * another phone).
+ * is in `Authorization: Bearer` (the device that took the seat, or one added
+ * to it since), or else the signed-in account's own seat at this table (the
+ * guest reopening a past cupping from their history on another phone).
  */
 export async function guestFromRequest(d: Db, request: NextRequest, sessionId: string): Promise<(Participant & { account_id: string | null }) | null> {
   const token = bearerToken(request.headers.get('authorization'))
   let row: any = null
   if (token) {
+    const hash = hashToken(token)
     const { data, error } = await d
       .from('calibration_participants')
       .select(PARTICIPANT_COLUMNS)
-      .eq('token_hash', hashToken(token))
+      .eq('token_hash', hash)
       .eq('session_id', sessionId)
       .is('removed_at', null)
       .maybeSingle()
     if (!error) row = data
+    if (!row) row = await seatByDevice(d, sessionId, hash)
   }
   if (!row) {
     const account = await accountFromRequest(d, request)
@@ -386,6 +389,150 @@ export async function guestFromRequest(d: Db, request: NextRequest, sessionId: s
     void d.from('calibration_participants').update({ last_seen_at: new Date().toISOString() }).eq('id', row.id).then(undefined, () => {})
   }
   return { ...toParticipant(row), account_id: row.account_id ?? null }
+}
+
+/* ---------- seats: one per person, on any device (seats.ts) ---------- */
+
+type SeatRow = Record<string, any> & { id: string; joined_at: string; account_id: string | null }
+
+/** A seat from a device added to it (calibration_participant_tokens). */
+async function seatByDevice(d: Db, sessionId: string, hash: string): Promise<SeatRow | null> {
+  const { data: link, error } = await d.from('calibration_participant_tokens').select('participant_id').eq('token_hash', hash).maybeSingle()
+  if (error || !link) return null
+  const { data } = await d
+    .from('calibration_participants')
+    .select(PARTICIPANT_COLUMNS)
+    .eq('id', link.participant_id)
+    .eq('session_id', sessionId)
+    .is('removed_at', null)
+    .maybeSingle()
+  return (data as SeatRow | null) ?? null
+}
+
+/** Gives one more device a token on a seat. False when it could not be stored. */
+export async function addSeatDevice(d: Db, participantId: string, token: string): Promise<boolean> {
+  const { error } = await d.from('calibration_participant_tokens').insert({ token_hash: hashToken(token), participant_id: participantId })
+  if (error) console.error('[calibration] adding a device to a seat failed:', error.message)
+  return !error
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * Seats at this table matching `filter`, oldest first. Asks for the seat's
+ * WAQC user too; before that column exists (migration
+ * 20261219000000_calibration_seat_devices) it reads without it.
+ */
+async function seatsWhere(d: Db, sessionId: string, columns: string, filter: (q: any, withUser: boolean) => any): Promise<SeatRow[]> {
+  const read = (withUser: boolean) =>
+    filter(d.from('calibration_participants').select(withUser ? `${columns}, user_id` : columns).eq('session_id', sessionId).is('removed_at', null), withUser).order('joined_at')
+  let res = await read(true)
+  if (res.error) res = await read(false)
+  if (res.error) throw new Error(`calibration seats read failed: ${res.error.message}`)
+  return (res.data ?? []) as SeatRow[]
+}
+
+/** The seat a signed-in WAQC user already has at this table, if any. */
+export async function seatOfUser(d: Db, sessionId: string, userId: string): Promise<SeatRow | null> {
+  if (!UUID.test(userId)) return null
+  const seats = await seatsWhere(d, sessionId, PARTICIPANT_COLUMNS, (q, withUser) => (withUser ? q.or(`user_id.eq.${userId},profile_id.eq.${userId}`) : q.eq('profile_id', userId)))
+  return seats[0] ?? null
+}
+
+/** The seat a guest account already has at this table, if any. */
+export async function seatOfAccount(d: Db, sessionId: string, accountId: string): Promise<SeatRow | null> {
+  const seats = await seatsWhere(d, sessionId, PARTICIPANT_COLUMNS, (q) => q.eq('account_id', accountId))
+  return seats[0] ?? null
+}
+
+/**
+ * A guest's seat by name and company, for someone back on another device
+ * without an account: same name, same company, and a seat no login or
+ * account holds (those are found by signing in) and not the reference.
+ */
+export async function seatByName(d: Db, sessionId: string, name: string, company: { id: string | null; name: string }): Promise<{ seat: SeatRow; scored: number } | null> {
+  const seats = await seatsWhere(d, sessionId, `${PARTICIPANT_COLUMNS}, profile_id`, (q) => q)
+  const seat = seats.find(
+    (s) =>
+      !s.is_host && !s.profile_id && !s.account_id && !s.user_id &&
+      samePerson(s.display_name, name) &&
+      ((company.id !== null && s.session_company_id === company.id) || samePerson(s.company_name, company.name)),
+  )
+  if (!seat) return null
+  const { count } = await d.from('calibration_scores').select('id', { count: 'exact', head: true }).eq('participant_id', seat.id)
+  return { seat, scored: count ?? 0 }
+}
+
+/**
+ * One person, one seat: the seats a WAQC login or a guest account took at
+ * this table on different devices fold into the one with the most lots
+ * scored. Their scores move over (on a lot both scored, the later save
+ * wins), their devices follow, and the emptied seats leave the table.
+ * Returns the seat to use, which may be another than `seatId`.
+ */
+export async function consolidateSeat(d: Db, sessionId: string, seatId: string): Promise<string> {
+  const owner = (await seatsWhere(d, sessionId, 'id, profile_id, account_id', (q) => q.eq('id', seatId)))[0]
+  if (!owner) return seatId
+  const keys = [
+    owner.user_id ? `user_id.eq.${owner.user_id}` : null,
+    owner.profile_id ? `profile_id.eq.${owner.profile_id}` : null,
+    owner.account_id ? `account_id.eq.${owner.account_id}` : null,
+  ].filter(Boolean)
+  if (!keys.length) return seatId
+  const seats = await seatsWhere(d, sessionId, 'id, joined_at, profile_id, account_id, token_hash, preference_order, preference_note', (q, withUser) => {
+    const any = withUser ? keys : keys.filter((k) => !k!.startsWith('user_id'))
+    return any.length ? q.or(any.join(',')) : q.eq('id', seatId)
+  })
+  if (seats.length < 2) return seatId
+
+  const { data: rows, error } = await d.from('calibration_scores').select('id, participant_id, sample_id, updated_at').in('participant_id', seats.map((s) => s.id))
+  if (error) throw new Error(`calibration scores read failed: ${error.message}`)
+  const scores = (rows ?? []) as { id: string; participant_id: string; sample_id: string; updated_at: string }[]
+  const scored = new Map<string, number>()
+  for (const r of scores) scored.set(r.participant_id, (scored.get(r.participant_id) ?? 0) + 1)
+  const keep = keeperOf(seats, scored)
+
+  for (const other of seats.filter((s) => s.id !== keep.id)) {
+    // Devices first: if they cannot follow, the seat stays as it is.
+    const { error: moved } = await d.from('calibration_participant_tokens').update({ participant_id: keep.id }).eq('participant_id', other.id)
+    const { error: added } = moved ? { error: moved } : await d.from('calibration_participant_tokens').upsert({ token_hash: other.token_hash, participant_id: keep.id })
+    if (added) {
+      console.error('[calibration] merging seats skipped, devices could not move:', added.message)
+      return seatId
+    }
+    const mine = scores.filter((r) => r.participant_id === keep.id)
+    const theirs = scores.filter((r) => r.participant_id === other.id)
+    const { move, drop } = scoreMoves(mine, theirs)
+    if (drop.length) {
+      const { error: e } = await d.from('calibration_scores').delete().in('id', drop)
+      if (e) throw new Error(`calibration seat merge failed: ${e.message}`)
+    }
+    if (move.length) {
+      const { error: e } = await d.from('calibration_scores').update({ participant_id: keep.id }).in('id', move)
+      if (e) throw new Error(`calibration seat merge failed: ${e.message}`)
+    }
+    for (const r of scores) if (move.includes(r.id)) r.participant_id = keep.id
+    // The kept seat takes over the ranking if it had none, and every login or account behind the other.
+    const carry: Record<string, unknown> = {}
+    if (!keep.preference_order?.length && other.preference_order?.length) {
+      carry.preference_order = other.preference_order
+      carry.preference_note = keep.preference_note ?? other.preference_note
+    }
+    for (const k of ['profile_id', 'account_id', 'user_id'] as const) if (k in other && other[k] && !keep[k]) carry[k] = other[k]
+    if (Object.keys(carry).length) {
+      const { error: e } = await d.from('calibration_participants').update(carry).eq('id', keep.id)
+      if (e) throw new Error(`calibration seat merge failed: ${e.message}`)
+      Object.assign(keep, carry)
+    }
+    await d.from('calibration_participants').update({ removed_at: new Date().toISOString() }).eq('id', other.id)
+  }
+  return keep.id
+}
+
+/** A seat as the guest routes return it. */
+export async function loadSeat(d: Db, sessionId: string, seatId: string): Promise<(Participant & { account_id: string | null }) | null> {
+  const { data } = await d.from('calibration_participants').select(PARTICIPANT_COLUMNS).eq('id', seatId).eq('session_id', sessionId).is('removed_at', null).maybeSingle()
+  return data ? { ...toParticipant(data), account_id: (data as any).account_id ?? null } : null
 }
 
 export const isRevealed = (s: CalibrationSession) => s.status === 'revealed' || s.status === 'closed'

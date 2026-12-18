@@ -82,8 +82,28 @@ export function initialLocale(fallback: Locale = 'en'): Locale {
   return savedLocale() ?? fallback
 }
 
+/**
+ * Who cupped on this phone last time, to fill in the next join form: kept on
+ * the phone only. With it, a guest without an account is offered their seat
+ * back when they join a table they already sat at from another device.
+ */
+const GUEST_KEY = 'wq_cal_guest'
+
+export function rememberedGuest(): { name: string; company: string } | null {
+  try {
+    const v = JSON.parse(store()?.getItem(GUEST_KEY) ?? 'null')
+    return v && typeof v.name === 'string' && typeof v.company === 'string' ? { name: v.name, company: v.company } : null
+  } catch {
+    return null
+  }
+}
+
+export function rememberGuest(name: string, company: string): void {
+  store()?.setItem(GUEST_KEY, JSON.stringify({ name, company }))
+}
+
 export class ApiError extends Error {
-  constructor(public status: number, public code: string) {
+  constructor(public status: number, public code: string, public data: Record<string, unknown> = {}) {
     super(code)
   }
 }
@@ -95,6 +115,6 @@ export async function api<T>(path: string, init: RequestInit & { token?: string 
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   const res = await fetch(path, { ...init, headers, credentials: 'same-origin', cache: 'no-store' })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new ApiError(res.status, typeof data?.error === 'string' ? data.error : 'error')
+  if (!res.ok) throw new ApiError(res.status, typeof data?.error === 'string' ? data.error : 'error', data && typeof data === 'object' ? data : {})
   return data as T
 }

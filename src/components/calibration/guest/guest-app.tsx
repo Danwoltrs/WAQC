@@ -18,7 +18,7 @@ import { AccountPanel } from './account-panel'
 import { CompanyField } from './company-field'
 import { EmailReport, useReportMail } from './email-report'
 import { RegisterCompanyDialog } from './register-company'
-import { ApiError, api, clearToken, getResultsEmail, getToken, initialLocale, savedLocale, saveLocale, setResultsEmail, setToken } from './client'
+import { ApiError, api, clearToken, getResultsEmail, getToken, initialLocale, rememberGuest, rememberedGuest, savedLocale, saveLocale, setResultsEmail, setToken } from './client'
 import { RankingPanel, sampleTitle } from './ranking-panel'
 import { SamplePanel, type GuestSample } from './sample-panel'
 import { Brand, LanguageSelect, Notice, useWide } from './shell'
@@ -49,6 +49,8 @@ interface GuestData {
   cuppers?: { id: string; name: string }[]
   /** Who is signed in to WAQC on this phone; only on the first look before joining. */
   viewer?: GuestViewer | null
+  /** This device's token on a seat found again: signed in, and already at the table on another device. */
+  token?: string | null
 }
 
 interface GuestResults {
@@ -153,6 +155,11 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
     try {
       const ask = !viewerAsked.current && !tokenRef.current
       const d = await api<GuestData>(`/api/calibrate/${code}${ask ? '?who=1' : ''}`, { token: tokenRef.current })
+      if (d.token) {
+        // Signed in and already at this table on another device: the same seat, here too.
+        setToken(code, d.token)
+        tokenRef.current = d.token
+      }
       if (ask) {
         viewerAsked.current = true
         setViewer(d.viewer ?? null)
@@ -628,6 +635,18 @@ export interface JoinBody {
   display_name: string
   session_company_id?: string
   company_name?: string
+  /** The seat the server offered as this person's: take it on this phone. */
+  rejoin?: string
+  /** Someone else with the same name and company: a seat of their own. */
+  new_seat?: boolean
+}
+
+/** A seat with this name and company, offered back to a guest on a new phone. */
+interface FoundSeat {
+  id: string
+  name: string
+  company: string | null
+  scored: number
 }
 
 /** Join: a name, the company (required; a typed one joins the list), an optional email for the results, and in. */
@@ -639,10 +658,13 @@ function JoinForm({ session, viewer, code, onJoin, onRegister }: {
   onRegister: () => void
 }) {
   const i = useI18n()
-  const viewerCompany = viewer?.companies[0] ?? ''
-  const [name, setName] = useState(viewer?.name ?? '')
+  // Signed in: their own name and company. Otherwise whoever cupped on this phone last.
+  const [last] = useState(() => (viewer ? null : rememberedGuest()))
+  const viewerCompany = viewer?.companies[0] ?? last?.company ?? ''
+  const [name, setName] = useState(viewer?.name ?? last?.name ?? '')
   // One field: a company already at the table is picked by name, anything else is added
   const [company, setCompany] = useState(() => (viewerCompany && findTableCompany(session.companies, viewerCompany)?.name) || viewerCompany)
+  const [found, setFound] = useState<FoundSeat | null>(null)
   const [email, setEmail] = useState(() => getResultsEmail(code)?.email ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -650,10 +672,10 @@ function JoinForm({ session, viewer, code, onJoin, onRegister }: {
   const edit = (set: (v: string) => void, v: string) => {
     set(v)
     setError(null)
+    setFound(null)
   }
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const send = async (extra: Pick<JoinBody, 'rejoin' | 'new_seat'> = {}) => {
     const typed = company.replace(/\s+/g, ' ').trim()
     const listed = typed ? findTableCompany(session.companies, typed) : undefined
     const mail = email.trim()
@@ -663,8 +685,15 @@ function JoinForm({ session, viewer, code, onJoin, onRegister }: {
     setBusy(true)
     setError(null)
     try {
-      await onJoin(listed ? { display_name: name.trim(), session_company_id: listed.id } : { display_name: name.trim(), company_name: typed }, mail || null)
+      await onJoin({ ...(listed ? { display_name: name.trim(), session_company_id: listed.id } : { display_name: name.trim(), company_name: typed }), ...extra }, mail || null)
+      if (!viewer) rememberGuest(name.trim(), listed?.name ?? typed)
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'seat_exists' && err.data.seat && typeof err.data.seat === 'object') {
+        // Same name and company already at the table: ask before taking that seat.
+        setFound(err.data.seat as FoundSeat)
+        setBusy(false)
+        return
+      }
       const code = err instanceof ApiError ? err.code : ''
       setError(
         code === 'name_required' ? i.t('name_required')
@@ -674,6 +703,11 @@ function JoinForm({ session, viewer, code, onJoin, onRegister }: {
       )
       setBusy(false)
     }
+  }
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault()
+    void send()
   }
 
   const field = 'h-12 w-full rounded-[12px] border-[0.5px] border-border bg-background px-3.5 text-[16px] outline-none focus:ring-2 focus:ring-[var(--cal-you)]/40'
@@ -708,9 +742,24 @@ function JoinForm({ session, viewer, code, onJoin, onRegister }: {
         <span className="block text-[12px] text-muted-foreground">{i.t('results_email_hint')}</span>
       </label>
       {error && <p className="text-[13px] text-red-600 dark:text-red-400" role="alert">{error}</p>}
-      <button type="submit" disabled={busy} className="h-12 w-full rounded-full bg-foreground text-[15px] font-medium text-background disabled:opacity-60">
-        {busy ? i.t('joining') : i.t('join')}
-      </button>
+      {found ? (
+        <div className="space-y-3 rounded-[12px] border-[0.5px] border-border bg-card px-3.5 py-3 text-[14px]" role="alert">
+          <p className="font-semibold">{i.t('seat_found_title', { name: found.name })}</p>
+          <p>{i.t(found.scored > 0 ? 'seat_found_scored' : 'seat_found', { who: found.company ? `${found.name} (${found.company})` : found.name })}</p>
+          <div className="flex gap-2">
+            <button type="button" disabled={busy} onClick={() => void send({ rejoin: found.id })} className="h-11 flex-1 rounded-full bg-foreground text-[14px] font-medium text-background disabled:opacity-60">
+              {busy ? i.t('joining') : i.t('seat_its_me')}
+            </button>
+            <button type="button" disabled={busy} onClick={() => void send({ new_seat: true })} className="h-11 flex-1 rounded-full border-[0.5px] border-border text-[14px] font-medium disabled:opacity-60">
+              {i.t('seat_someone_else')}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button type="submit" disabled={busy} className="h-12 w-full rounded-full bg-foreground text-[15px] font-medium text-background disabled:opacity-60">
+          {busy ? i.t('joining') : i.t('join')}
+        </button>
+      )}
       {!viewer && (
         <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 pt-1">
           <a href={`/?next=${encodeURIComponent(`/calibrate/${code}`)}`} className={link}>{i.t('portal_sign_in')}</a>
