@@ -14,8 +14,8 @@ import type { CupLayout } from './types'
  * allows; when they would spread too far, every other one drops to a second
  * band and its line runs down between the labels of the first. Every rejected
  * cup carries how many cuppers rejected it; its label lists every word used
- * on the cup, one per line: how many cuppers named it when more than one
- * ("2× Moldy"), then each cupper's intensity.
+ * on the cup, one per line: how many cuppers named it ("2× Moldy"), then
+ * each cupper's intensity.
  */
 
 /** A clean cup (with a darker outline to hold it on white) and a rejected one. */
@@ -49,9 +49,11 @@ export interface CupMapCallout {
   /** From the cup's edge to the dot by its label: straight runs joined by smooth bends. */
   path: string
   dot: [number, number]
-  /** About how wide the label prints, in units. */
+  /** About how wide the label prints, in units; the dot sits over its middle. */
   width: number
-  /** One line per word, top to bottom, centred on x, y on its middle line. */
+  /** Where every line's "2×" ends: they stand right-aligned in a column of their own. */
+  prefix: number
+  /** One line per word, top to bottom: the word starts at x, y is its middle line. */
   lines: { part: CupMapPart; x: number; y: number }[]
 }
 
@@ -60,6 +62,8 @@ export interface CupMapGeometry {
   height: number
   r: number
   font: number
+  /** The "2×" before each word, smaller than the word. */
+  prefixFont: number
   cups: { cup: number; x: number; y: number; flagged: number }[]
   callouts: CupMapCallout[]
 }
@@ -69,6 +73,9 @@ const GAP = 3.5
 /** Between the words of one cup. */
 const SUB = 5.6
 const FONT = 4.4
+/** The "2×" before a word, and the room between it and the word. */
+const PREFIX_FONT = 3.2
+const PREFIX_GAP = 1
 /** Between two labels side by side. */
 const SIDE = 5
 /** How close a line may pass another cup. */
@@ -94,14 +101,19 @@ export function cupParts(defects: { defect: string; intensities: number[] }[], n
   return defects.map((d) => ({ name: name(d.defect), intensities: d.intensities }))
 }
 
-/** How many cuppers named the word, written before it when more than one: "2× ". */
+/** How many cuppers named the word: "2×". */
 export function cuppersPrefix(part: CupMapPart): string {
-  return part.intensities.length > 1 ? `${part.intensities.length}× ` : ''
+  return `${part.intensities.length}×`
 }
 
-/** "3× Phenol (rio) 4 5 6 · Fermented 3": how many cuppers, the word, then their intensities. */
+/** The word and each cupper's intensity: "Phenol (rio) 4 5 6". */
+export function partWords(part: CupMapPart): string {
+  return [part.name, ...part.intensities].join(' ')
+}
+
+/** "3× Phenol (rio) 4 5 6 · 1× Fermented 3": how many cuppers, the word, then their intensities. */
 export function partsText(parts: CupMapPart[]): string {
-  return parts.map((p) => cuppersPrefix(p) + [p.name, ...p.intensities].join(' ')).join(' · ')
+  return parts.map((p) => `${cuppersPrefix(p)} ${partWords(p)}`).join(' · ')
 }
 
 type Pt = [number, number]
@@ -232,10 +244,12 @@ export function cupMapGeometry(cups: CupMapCup[], layout: CupLayout): CupMapGeom
     })
     routed.sort((a, b) => a.exit - b.exit || a.c.x - b.c.x)
 
-    const sizes = routed.map(({ c }) => ({
-      w: Math.max(FONT, ...c.parts.map((p) => labelWidth(partsText([p])))),
-      h: FONT + Math.max(0, c.parts.length - 1) * SUB,
-    }))
+    // the "2×" column, then the words, left-aligned under each other
+    const sizes = routed.map(({ c }) => {
+      const prefix = Math.max(0, ...c.parts.map((p) => labelWidth(cuppersPrefix(p), PREFIX_FONT)))
+      const words = Math.max(FONT, ...c.parts.map((p) => labelWidth(partWords(p))))
+      return { prefix, w: prefix + PREFIX_GAP + words, h: FONT + Math.max(0, c.parts.length - 1) * SUB }
+    })
     const span = (ks: number[]) => ks.reduce((s, k) => s + sizes[k].w, 0) + Math.max(0, ks.length - 1) * SIDE
     const all = routed.map((_, k) => k)
     const twoBands = routed.length > 2 && span(all) > Math.max(blockW, SPREAD)
@@ -273,8 +287,9 @@ export function cupMapGeometry(cups: CupMapCup[], layout: CupLayout): CupMapGeom
 
     routed.forEach(({ c, route }, k) => {
       const tier = tierOf(k)
-      const { w, h } = sizes[k]
+      const { w, h, prefix } = sizes[k]
       const cx = centres[k]
+      const left = cx - w / 2
       const from = edge + out * (tier ? band1 : band0)
       const dot: Pt = [cx, from - out * DOT]
       const points = [...route]
@@ -285,10 +300,10 @@ export function cupMapGeometry(cups: CupMapCup[], layout: CupLayout): CupMapGeom
       points.push(dot)
       // reading order top to bottom; above the cups the last word is nearest them
       const n = c.parts.length
-      const lines = c.parts.map((part, j) => ({ part, x: f(cx), y: f(from + out * (FONT / 2 + (above ? n - 1 - j : j) * SUB)) }))
+      const lines = c.parts.map((part, j) => ({ part, x: f(left + prefix + PREFIX_GAP), y: f(from + out * (FONT / 2 + (above ? n - 1 - j : j) * SUB)) }))
       extentX.push(cx - w / 2, cx + w / 2)
       extentY.push(from, from + out * h)
-      callouts.push({ cup: c.cup, parts: c.parts, label: partsText(c.parts), above, tier, points, dot, width: f(w), lines })
+      callouts.push({ cup: c.cup, parts: c.parts, label: partsText(c.parts), above, tier, points, dot, width: f(w), prefix: left + prefix, lines })
     })
   }
 
@@ -303,11 +318,13 @@ export function cupMapGeometry(cups: CupMapCup[], layout: CupLayout): CupMapGeom
     height: f(Math.max(...extentY) - minY + PAD * 2),
     r,
     font: FONT,
+    prefixFont: PREFIX_FONT,
     cups: placed.map((c) => ({ cup: c.cup, x: f(c.x + ox), y: f(c.y + oy), flagged: c.flagged })),
     callouts: callouts.map(({ points, ...c }) => ({
       ...c,
       path: pathThrough(points.map(([x, y]): Pt => [x + ox, y + oy])),
       dot: [f(c.dot[0] + ox), f(c.dot[1] + oy)],
+      prefix: f(c.prefix + ox),
       lines: c.lines.map((l) => ({ ...l, x: f(l.x + ox), y: f(l.y + oy) })),
     })),
   }

@@ -19,7 +19,7 @@ export interface CupMapProps {
  * The cups of a lot as they stood on the table: green when nobody rejected
  * them, red with how many cuppers when someone did. Past the cups, side by
  * side, a label for each rejected cup joined to it by a thin line: every word
- * used on it, one per line, "2×" when two cuppers named it, then each
+ * used on it, one per line, after how many cuppers named it ("2×"), then each
  * cupper's intensity.
  */
 export function CupMap({ cups, layout, unit = '0.2em', mine, className }: CupMapProps) {
@@ -70,13 +70,21 @@ export function CupMap({ cups, layout, unit = '0.2em', mine, className }: CupMap
         {g.callouts.map((c) => (
           <g key={`t${c.cup}`}>
             <circle cx={c.dot[0]} cy={c.dot[1]} r={0.75} fill="hsl(var(--muted-foreground))" />
-            {c.lines.map((l, k) => (
-              <text key={k} x={l.x} y={l.y} textAnchor="middle" dominantBaseline="central" fontSize={g.font} fontWeight={500} fill="currentColor" style={{ whiteSpace: 'pre' }}>
-                {cuppersPrefix(l.part) && <tspan fontWeight={700} className="tabular-nums">{cuppersPrefix(l.part)}</tspan>}
-                {l.part.name}
-                <tspan fontWeight={700} fill={CUP_REJECTED} className="tabular-nums">{` ${l.part.intensities.join(' ')}`}</tspan>
-              </text>
-            ))}
+            {c.lines.map((l, k) => {
+              // on one baseline: the smaller "2×" and the word, their capitals centred on the line
+              const base = l.y + g.font * 0.35
+              return (
+                <g key={k}>
+                  <text x={c.prefix} y={base} textAnchor="end" fontSize={g.prefixFont} fontWeight={700} fill="currentColor" fillOpacity={0.75} className="tabular-nums">
+                    {cuppersPrefix(l.part)}
+                  </text>
+                  <text x={l.x} y={base} fontSize={g.font} fontWeight={500} fill="currentColor" style={{ whiteSpace: 'pre' }}>
+                    {l.part.name}
+                    <tspan fontWeight={700} fill={CUP_REJECTED} className="tabular-nums">{` ${l.part.intensities.join(' ')}`}</tspan>
+                  </text>
+                </g>
+              )
+            })}
           </g>
         ))}
       </svg>

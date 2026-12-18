@@ -463,16 +463,18 @@ describe('cup map', () => {
       expect(c.path.startsWith(`M${g.cups[c.cup - 1].x} ${cupY + g.r}`)).toBe(true)
       expect(c.dot[1]).toBeGreaterThan(cupY + g.r)
       expect(c.lines[0].y).toBeGreaterThan(c.dot[1])
-      expect(c.lines[0].x).toBe(c.dot[0])
-      expect(c.lines[0].x - c.width / 2).toBeGreaterThanOrEqual(0)
-      expect(c.lines[0].x + c.width / 2).toBeLessThanOrEqual(g.width)
+      // the label stands centred under its dot: the "1×" column, then the word
+      expect(c.prefix).toBeGreaterThan(c.dot[0] - c.width / 2)
+      expect(c.lines[0].x).toBeGreaterThan(c.prefix)
+      expect(c.dot[0] - c.width / 2).toBeGreaterThanOrEqual(0)
+      expect(c.dot[0] + c.width / 2).toBeLessThanOrEqual(g.width)
       expect(c.lines[0].y).toBeLessThan(g.height)
     }
     // one band, in the cups' order, never touching
     expect(new Set(g.callouts.map((c) => c.lines[0].y)).size).toBe(1)
     for (let k = 1; k < g.callouts.length; k++) {
       const [a, b] = [g.callouts[k - 1], g.callouts[k]]
-      expect(b.lines[0].x - b.width / 2).toBeGreaterThan(a.lines[0].x + a.width / 2)
+      expect(b.dot[0] - b.width / 2).toBeGreaterThan(a.dot[0] + a.width / 2)
     }
     // the lone label sits straight under its cup
     const lone = cupMapGeometry(cups(5, { 3: [2, 'Harsh'] }), 'row').callouts[0]
@@ -499,7 +501,7 @@ describe('cup map', () => {
     const far = g.callouts.filter((c) => c.tier === 1)
     expect(Math.min(...far.map((c) => c.dot[1]))).toBeGreaterThan(Math.max(...near.map((c) => c.lines[c.lines.length - 1].y)))
     for (const band of [near, far])
-      for (let k = 1; k < band.length; k++) expect(band[k].lines[0].x - band[k].width / 2).toBeGreaterThan(band[k - 1].lines[0].x + band[k - 1].width / 2)
+      for (let k = 1; k < band.length; k++) expect(band[k].dot[0] - band[k].width / 2).toBeGreaterThan(band[k - 1].dot[0] + band[k - 1].width / 2)
   })
 
   it('sends the top row of two rows above and the bottom row below', async () => {
@@ -563,14 +565,16 @@ describe('cup map', () => {
     const name = (d: string) => d.toUpperCase()
     const parts = cupParts([{ defect: 'rio', intensities: [4, 5, 6] }, { defect: 'fermented', intensities: [3] }], name)
     expect(parts).toEqual([{ name: 'RIO', intensities: [4, 5, 6] }, { name: 'FERMENTED', intensities: [3] }])
-    expect(partsText(parts)).toBe('3× RIO 4 5 6 · FERMENTED 3')
-    // one word per line, centred under the same line; the band is as deep as its deepest label
+    expect(partsText(parts)).toBe('3× RIO 4 5 6 · 1× FERMENTED 3')
+    // one word per line, the words left-aligned after their counts; the band is as deep as its deepest label
     const g = cupMapGeometry([{ cup: 1, flagged: 4, parts }, { cup: 2, flagged: 1, parts: [{ name: 'HARSH', intensities: [2] }] }, { cup: 3, flagged: 0, parts: [] }], 'row')
     const [rio, harsh] = g.callouts
-    expect(rio.label).toBe('3× RIO 4 5 6 · FERMENTED 3')
+    expect(rio.label).toBe('3× RIO 4 5 6 · 1× FERMENTED 3')
     expect(rio.lines.map((l) => l.part.name)).toEqual(['RIO', 'FERMENTED'])
     expect(rio.lines[1].y).toBeGreaterThan(rio.lines[0].y)
+    // the words start on one edge, after one column of counts
     expect(rio.lines[1].x).toBe(rio.lines[0].x)
+    expect(rio.lines[0].x).toBeGreaterThan(rio.prefix)
     expect(rio.lines[0].y).toBe(harsh.lines[0].y)
     expect(harsh.lines[0].x).toBeGreaterThan(rio.lines[0].x)
     expect(g.height).toBeGreaterThan(rio.lines[1].y)
