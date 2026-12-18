@@ -32,6 +32,11 @@ export interface CalibrationReportPdfProps {
   showNames: boolean
   /** Lot names and details; off for a blind table before the reveal. */
   showLots: boolean
+  /**
+   * Staff copy with names on: every cupper's scores even in a personal
+   * calibration. Never set on a guest copy; the table sharing does that.
+   */
+  everyCupper?: boolean
   /** The Wolthers logo as a PNG data URI; the name in text when missing. */
   logo: string | null
 }
@@ -707,8 +712,8 @@ function GradingBlock({ grading, locale }: { grading: Grading; locale: Locale })
 const hasAttributesPage = (lot: ReportLot, showLots: boolean) =>
   lot.attributes.some((r) => r.values.length > 0) || (showLots && isGraded(lot.sample.grading))
 
-function AttributesPage({ lot, report, locale, showNames, showLots, logo, page }: {
-  lot: ReportLot; report: CalibrationReport; locale: Locale; showNames: boolean; showLots: boolean; logo: string | null; page: Style
+function AttributesPage({ lot, report, locale, showNames, showLots, everyCupper, logo, page }: {
+  lot: ReportLot; report: CalibrationReport; locale: Locale; showNames: boolean; showLots: boolean; everyCupper: boolean; logo: string | null; page: Style
 }) {
   const sample = lot.sample
   const scored = lot.attributes.some((r) => r.values.length > 0)
@@ -724,7 +729,7 @@ function AttributesPage({ lot, report, locale, showNames, showLots, logo, page }
       {scored && (
         <View style={[s.section, { marginBottom: 22 }]}>
           <Text style={[s.sectionTitle, cjk(locale) ? s.untracked : {}]}>{t(locale, 'attribute_profile')}</Text>
-          {report.session.share_results ? (
+          {report.session.share_results || everyCupper ? (
             <AttributeGrid rows={lot.attributes} people={report.people} locale={locale} showNames={showNames} />
           ) : (
             <AttributeRadar rows={lot.attributes} locale={locale} />
@@ -794,7 +799,7 @@ function RankingPage({ report, locale, showNames, showLots, logo, page }: {
   )
 }
 
-export function CalibrationReportDocument({ report, locale, fontFamily, showNames, showLots, logo }: CalibrationReportPdfProps) {
+export function CalibrationReportDocument({ report, locale, fontFamily, showNames, showLots, everyCupper = false, logo }: CalibrationReportPdfProps) {
   const page = { ...s.page, fontFamily }
   return (
     <Document
@@ -807,7 +812,7 @@ export function CalibrationReportDocument({ report, locale, fontFamily, showName
         <React.Fragment key={lot.sample.id}>
           <LotPage lot={lot} layout={report.session.cup_layout} locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} sessionTitle={report.session.title} />
           {hasAttributesPage(lot, showLots) && (
-            <AttributesPage lot={lot} report={report} locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} />
+            <AttributesPage lot={lot} report={report} locale={locale} showNames={showNames} showLots={showLots} everyCupper={everyCupper} logo={logo} page={page} />
           )}
         </React.Fragment>
       ))}

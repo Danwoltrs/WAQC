@@ -82,6 +82,60 @@ export function sessionFormFrom(s: CalibrationSession, companies: SessionCompany
   }
 }
 
+/**
+ * Cups per lot, typed or stepped with − and +, kept between `min` and
+ * MAX_CUPS. A number in range applies as it is typed, so the layouts follow;
+ * anything else settles to the nearest allowed when the field is left.
+ */
+function CupCount({ id, value, min, onChange }: { id: string; value: number; min: number; onChange: (n: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const typed = draft === null ? null : parseInt(draft, 10)
+  const outside = typed !== null && (!Number.isFinite(typed) || typed < min || typed > MAX_CUPS)
+  const settle = () => {
+    if (typed !== null && Number.isFinite(typed)) onChange(Math.min(MAX_CUPS, Math.max(min, typed)))
+    setDraft(null)
+  }
+  const step = (n: number) => {
+    setDraft(null)
+    onChange(Math.min(MAX_CUPS, Math.max(min, n)))
+  }
+  return (
+    <div>
+      <div className="flex h-10 items-center gap-1">
+        <Button type="button" variant="outline" size="icon" disabled={value <= min} onClick={() => step(value - 1)} aria-label="Fewer cups">
+          <Minus className="h-4 w-4" />
+        </Button>
+        <Input
+          id={id}
+          value={draft ?? String(value)}
+          inputMode="numeric"
+          autoComplete="off"
+          aria-invalid={outside || undefined}
+          className="h-10 w-12 px-1 text-center text-lg font-semibold tabular-nums"
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => {
+            const raw = e.target.value.replace(/\D/g, '').slice(0, 2)
+            setDraft(raw)
+            const n = parseInt(raw, 10)
+            if (n >= min && n <= MAX_CUPS) onChange(n)
+          }}
+          onBlur={settle}
+          onKeyDown={(e) => {
+            // Enter settles the number instead of sending the form; arrows step.
+            if (e.key === 'Enter') { e.preventDefault(); settle(); e.currentTarget.select() }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); step(value + 1) }
+            else if (e.key === 'ArrowDown') { e.preventDefault(); step(value - 1) }
+          }}
+        />
+        <Button type="button" variant="outline" size="icon" disabled={value >= MAX_CUPS} onClick={() => step(value + 1)} aria-label="More cups">
+          <Plus className="h-4 w-4" />
+        </Button>
+      </div>
+      {outside && <p className="mt-1 text-xs text-destructive">{min === MAX_CUPS ? `${MAX_CUPS} cups` : `${min} to ${MAX_CUPS} cups`}</p>}
+    </div>
+  )
+}
+
 /** A thumbnail of the cups in one layout, at the session's cup count. */
 function LayoutPreview({ cups, layout }: { cups: number; layout: CupLayout }) {
   const rows = cupRows(cups, layout)
@@ -324,16 +378,8 @@ export function SessionFormDialog({ open, onOpenChange, initial, mode, lockScori
                 <h3 className={heading}>Cupping</h3>
                 <div className="grid gap-4 sm:grid-cols-[170px_1fr]">
                   <div className="space-y-1.5">
-                    <Label>Cups per sample</Label>
-                    <div className="flex h-10 items-center gap-1">
-                      <Button type="button" variant="outline" size="icon" disabled={v.cups_per_sample <= (lockScoring ? initial.cups_per_sample : 1)} onClick={() => set('cups_per_sample', v.cups_per_sample - 1)} aria-label="Fewer cups">
-                        <Minus className="h-4 w-4" />
-                      </Button>
-                      <span className="w-10 text-center text-lg font-semibold tabular-nums">{v.cups_per_sample}</span>
-                      <Button type="button" variant="outline" size="icon" disabled={v.cups_per_sample >= MAX_CUPS} onClick={() => set('cups_per_sample', v.cups_per_sample + 1)} aria-label="More cups">
-                        <Plus className="h-4 w-4" />
-                      </Button>
-                    </div>
+                    <Label htmlFor="cal-cups">Cups per sample</Label>
+                    <CupCount id="cal-cups" value={v.cups_per_sample} min={lockScoring ? initial.cups_per_sample : 1} onChange={(n) => set('cups_per_sample', n)} />
                   </div>
                   <div className="space-y-1.5">
                     <Label>Cupping form</Label>

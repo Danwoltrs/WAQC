@@ -40,18 +40,24 @@ const IDLE_MS = 2500
 const notesUnderProfile = (lot: ReportLot) => ({ budget: Math.max(3, 14 - Math.max(7, lot.attributes.length)), perLine: 58 })
 
 /**
+ * Every cupper's scores on the screen: when the table agreed to share, or
+ * when the presenter turns names on. Otherwise the radar of the table.
+ */
+const everyCupper = (report: CalibrationReport, showNames: boolean) => report.session.share_results || showNames
+
+/**
  * Per lot: flavors, the cups with what they were rejected for, the attribute
  * profile and notes (the notes run on as they need), then the green grading
- * when Wolthers graded the lot. A personal calibration's radar and its numbers
- * share the lot's first slide; the shared grid, a row per cupper, keeps a
- * slide of its own. The grading stays off while the lot names are hidden, as
- * on the guests' phones.
+ * when Wolthers graded the lot. The radar and its numbers share the lot's
+ * first slide; every cupper's scores, a row each, take a slide of their own.
+ * The grading stays off while the lot names are hidden, as on the guests'
+ * phones.
  */
-function slidesFor(report: CalibrationReport, showLots: boolean): Slide[] {
+function slidesFor(report: CalibrationReport, showLots: boolean, showNames: boolean): Slide[] {
   const out: Slide[] = [{ key: 'title', kind: 'title' }]
   for (const lot of report.lots) {
     const scored = lot.attributes.some((r) => r.values.length)
-    const profile = scored && !report.session.share_results
+    const profile = scored && !everyCupper(report, showNames)
     const chunks = chunkNotes(lot.notes, profile ? notesUnderProfile(lot) : undefined)
     chunks.forEach((notes, k) => out.push({ key: `${lot.sample.id}:${k}`, kind: 'lot', lot, notes, part: k + 1, parts: chunks.length, profile: profile && k === 0 }))
     if (scored && !profile) out.push({ key: `${lot.sample.id}:attributes`, kind: 'attributes', lot })
@@ -69,7 +75,9 @@ export function TvReport({ sessionRef }: { sessionRef: string }) {
   const [report, setReport] = useState<CalibrationReport | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [locale, setLocale] = useState<Locale | null>(null)
-  const [showNames, setShowNames] = useState(true)
+  // Names start off in a personal calibration (guests never see each other's
+  // names or scores there) and on when the table agreed to share.
+  const [showNames, setShowNames] = useState<boolean | null>(null)
   const [showLots, setShowLots] = useState<boolean | null>(null)
   const [slideKey, setSlideKey] = useState('title')
   const [idle, setIdle] = useState(false)
@@ -91,6 +99,7 @@ export function TvReport({ sessionRef }: { sessionRef: string }) {
       // A blind session keeps the lot names off the screen until the reveal.
       const revealed = r.report.session.status === 'revealed' || r.report.session.status === 'closed'
       setShowLots((cur) => cur ?? !(r.report.session.blind && !revealed))
+      setShowNames((cur) => cur ?? r.report.session.share_results)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load the report')
     }
@@ -106,10 +115,15 @@ export function TvReport({ sessionRef }: { sessionRef: string }) {
     if (report) document.title = `${report.session.title} · Report`
   }, [report])
 
-  const slides = useMemo(() => (report ? slidesFor(report, showLots ?? true) : []), [report, showLots])
+  const names = showNames ?? false
+  const slides = useMemo(() => (report ? slidesFor(report, showLots ?? true, names) : []), [report, showLots, names])
   // The slide is remembered by key, so a refresh that adds notes keeps the
   // presenter on the lot they were on.
-  const index = Math.max(0, slides.findIndex((s) => s.key === slideKey))
+  // A switch that adds or drops a lot's slides (the scores slide, a page of
+  // notes) keeps the presenter on that lot.
+  const exact = slides.findIndex((s) => s.key === slideKey)
+  const lotId = slideKey.split(':')[0]
+  const index = Math.max(0, exact >= 0 ? exact : slides.findIndex((s) => s.key.startsWith(`${lotId}:`)))
   const go = useCallback((to: number) => {
     const s = slides[Math.max(0, Math.min(slides.length - 1, to))]
     if (s) setSlideKey(s.key)
@@ -175,7 +189,7 @@ export function TvReport({ sessionRef }: { sessionRef: string }) {
               fontSize: 'calc(min(100cqw, calc(100cqh * 16 / 9)) / 64)',
             }}
           >
-            <SlideView slide={slide} report={report} showNames={showNames} showLots={showLots ?? true} />
+            <SlideView slide={slide} report={report} showNames={names} showLots={showLots ?? true} />
             <footer className="flex shrink-0 items-center justify-between px-[3em] pb-[1.4em] text-[0.6em] text-muted-foreground">
               <span className="truncate">{report.session.title}</span>
               <span className="tabular-nums">{index + 1} / {slides.length}</span>
@@ -202,7 +216,7 @@ export function TvReport({ sessionRef }: { sessionRef: string }) {
           >
             {LOCALES.map((l) => <option key={l} value={l}>{LOCALE_NAMES[l]}</option>)}
           </select>
-          <Toggle on={showNames} onClick={() => setShowNames((v) => !v)}>Names</Toggle>
+          <Toggle on={names} onClick={() => setShowNames(!names)}>Names</Toggle>
           {(blindHidden || showLots === false) && <Toggle on={!!showLots} onClick={() => setShowLots((v) => !v)}>Lot names</Toggle>}
           <ControlButton
             label={downloading ? 'Preparing the PDF…' : `Download PDF (${LOCALE_NAMES[locale]})`}
@@ -210,7 +224,7 @@ export function TvReport({ sessionRef }: { sessionRef: string }) {
             onClick={async () => {
               // The PDF follows the screen: its language, names and lot names.
               setDownloading(true)
-              const q = new URLSearchParams({ lang: locale, names: showNames ? '1' : '0', lots: showLots === false ? '0' : '1' })
+              const q = new URLSearchParams({ lang: locale, names: names ? '1' : '0', lots: showLots === false ? '0' : '1' })
               try {
                 await downloadPdf(`/api/calibration/sessions/${report.session.id}/report/pdf?${q}`, { fallbackName: `calibration-report-${locale}.pdf` })
               } catch (e) {
@@ -407,9 +421,9 @@ function LotSlide({ slide, layout, showNames, showLots }: { slide: Extract<Slide
 }
 
 /**
- * The lot's attributes: the radar of the table in a personal calibration,
- * every cupper against the reference when the table agreed to share (names
- * follow the Names switch, companies otherwise).
+ * The lot's attributes: every cupper against the reference when the table
+ * agreed to share or names are on (names follow the Names switch, companies
+ * otherwise); the radar of the table otherwise.
  */
 function AttributesSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide, { kind: 'attributes' }>; report: CalibrationReport; showNames: boolean; showLots: boolean }) {
   const i = useI18n()
@@ -418,7 +432,7 @@ function AttributesSlide({ slide, report, showNames, showLots }: { slide: Extrac
     <>
       <SlideHeader eyebrow={`${i.t('sample_n', { n: s.position })} · ${i.t('attribute_profile')}`} title={lotTitle(s, showLots, i.t)} />
       <Fit key={`${slide.key}:${showNames}:${showLots}:${i.locale}`}>
-        {report.session.share_results ? (
+        {everyCupper(report, showNames) ? (
           <AttributeGrid rows={slide.lot.attributes} people={report.people} showNames={showNames} />
         ) : (
           <AttributeRadar rows={slide.lot.attributes} className="mx-auto max-w-[54em]" />

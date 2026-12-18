@@ -33,7 +33,8 @@ export function reportFilename(report: CalibrationReport, locale: Locale): { asc
   }
 }
 
-type PdfOptions = { locale: Locale; showNames: boolean; showLots: boolean }
+/** `everyCupper`: the staff copy with names on (see CalibrationReportPdfProps); never a guest's. */
+type PdfOptions = { locale: Locale; showNames: boolean; showLots: boolean; everyCupper?: boolean }
 
 /** The report as PDF bytes and its file names. */
 export async function renderReportPdf(report: CalibrationReport, opts: PdfOptions): Promise<{ buffer: Buffer; name: { ascii: string; utf8: string } }> {
@@ -46,6 +47,7 @@ export async function renderReportPdf(report: CalibrationReport, opts: PdfOption
       fontFamily={fontFamily}
       showNames={opts.showNames}
       showLots={opts.showLots}
+      everyCupper={opts.everyCupper ?? false}
       logo={logoDataUri()}
     />,
   )
