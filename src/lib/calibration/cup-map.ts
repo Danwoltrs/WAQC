@@ -2,14 +2,19 @@ import { cupRows } from './cups'
 import type { CupLayout } from './types'
 
 /**
- * The cups of a lot as they stood on the table, with a callout for every
- * rejected cup: a thin curve from the cup to the defects it was rejected for.
- * Pure geometry in units of a 10-unit cup, shared by the screens (SVG) and
- * the PDF. Callouts of the upper rows go above the cups, the rest below, so
- * a curve never runs through another row; each stack starts just right of
- * its rightmost rejected cup and the curves nest without crossing. Every
- * rejected cup carries how many cuppers rejected it; its label lists every
- * word used on the cup, one per line, with each cupper's intensity.
+ * The cups of a lot as they stood on the table, with a label for every
+ * rejected cup: the defects it was rejected for, side by side in a band just
+ * past the cups, each joined to its cup by a thin line. Pure geometry in units
+ * of a 10-unit cup, shared by the screens (SVG) and the PDF.
+ *
+ * Labels of the upper rows sit above the cups, the rest below, so a line
+ * never has to cross the table; a line from an inner row threads the gap
+ * between the cups of the rows it passes. The labels keep the order of their
+ * cups, so no two lines cross, and sit as near under their cups as the room
+ * allows; when they would spread too far, every other one drops to a second
+ * band and its line runs down between the labels of the first. Every rejected
+ * cup carries how many cuppers rejected it; its label lists every word used
+ * on the cup, one per line, with each cupper's intensity.
  */
 
 /** A clean cup (with a darker outline to hold it on white) and a rejected one. */
@@ -36,11 +41,16 @@ export interface CupMapCallout {
   parts: CupMapPart[]
   /** The parts as plain text, for screen readers and sizing. */
   label: string
+  /** The label sits above the cups (upper rows) rather than below. */
   above: boolean
-  /** Cubic curve from the cup's edge to the dot. */
+  /** 0 for the band next to the cups, 1 for the band past it. */
+  tier: 0 | 1
+  /** From the cup's edge to the dot by its label: straight runs joined by smooth bends. */
   path: string
   dot: [number, number]
-  /** One line per word, top to bottom: its left end on its middle line. The dot sits on the line nearest the cup. */
+  /** About how wide the label prints, in units. */
+  width: number
+  /** One line per word, top to bottom, centred on x, y on its middle line. */
   lines: { part: CupMapPart; x: number; y: number }[]
 }
 
@@ -55,13 +65,17 @@ export interface CupMapGeometry {
 
 const D = 10
 const GAP = 3.5
-const LINE = 7
 /** Between the words of one cup. */
 const SUB = 5.6
-const FIRST = 7.5
 const FONT = 4.4
-const DOT_DX = 4
-const TEXT_DX = 2.2
+/** Between two labels side by side. */
+const SIDE = 5
+/** How close a line may pass another cup. */
+const CLEAR = 0.8
+/** The dot sits this far off its label. */
+const DOT = 1.2
+/** How wide the labels may spread before every other one drops a band. */
+const SPREAD = 90
 const PAD = 1.5
 
 /** About how wide a label prints, in units: CJK takes a full em. */
@@ -84,6 +98,64 @@ export function partsText(parts: CupMapPart[]): string {
   return parts.map((p) => [p.name, ...p.intensities].join(' ')).join(' · ')
 }
 
+type Pt = [number, number]
+
+/**
+ * Labels side by side in the order given, each as near its wanted centre as
+ * the others allow, all within [lo, hi]: runs of labels that would overlap
+ * are packed together and centred on what their labels want.
+ */
+export function packLabels(want: number[], widths: number[], lo: number, hi: number, gap = SIDE): number[] {
+  type Run = { first: number; last: number; start: number; span: number }
+  const runs: Run[] = []
+  const place = (run: Run) => {
+    let sum = 0
+    let offset = 0
+    for (let k = run.first; k <= run.last; k++) {
+      sum += want[k] - offset - widths[k] / 2
+      offset += widths[k] + gap
+    }
+    run.start = Math.min(Math.max(sum / (run.last - run.first + 1), lo), hi - run.span)
+  }
+  want.forEach((_, k) => {
+    const run: Run = { first: k, last: k, start: 0, span: widths[k] }
+    place(run)
+    runs.push(run)
+    while (runs.length > 1) {
+      const a = runs[runs.length - 2]
+      const b = runs[runs.length - 1]
+      if (a.start + a.span + gap <= b.start + 1e-9) break
+      runs.splice(-2, 2, { first: a.first, last: b.last, start: 0, span: a.span + gap + b.span })
+      place(runs[runs.length - 1])
+    }
+  })
+  const centres: number[] = []
+  for (const run of runs) {
+    let x = run.start
+    for (let k = run.first; k <= run.last; k++) {
+      centres.push(x + widths[k] / 2)
+      x += widths[k] + gap
+    }
+  }
+  return centres
+}
+
+/** Straight where x holds, a smooth bend (upright at both ends) where it moves. */
+function pathThrough(points: Pt[]): string {
+  const pts = points.filter((p, k) => k === 0 || p[0] !== points[k - 1][0] || p[1] !== points[k - 1][1])
+  let d = `M${f(pts[0][0])} ${f(pts[0][1])}`
+  for (let k = 1; k < pts.length; k++) {
+    const [ax, ay] = pts[k - 1]
+    const [bx, by] = pts[k]
+    if (Math.abs(ax - bx) < 0.01) d += ` L${f(bx)} ${f(by)}`
+    else {
+      const my = (ay + by) / 2
+      d += ` C${f(ax)} ${f(my)} ${f(bx)} ${f(my)} ${f(bx)} ${f(by)}`
+    }
+  }
+  return d
+}
+
 export function cupMapGeometry(cups: CupMapCup[], layout: CupLayout): CupMapGeometry {
   const r = D / 2
   const byCup = new Map(cups.map((c) => [c.cup, c] as const))
@@ -92,6 +164,7 @@ export function cupMapGeometry(cups: CupMapCup[], layout: CupLayout): CupMapGeom
   const widest = Math.max(1, ...rows.map((row) => row.length))
   const blockW = widest * D + (widest - 1) * GAP
   const blockH = rows.length * D + Math.max(0, rows.length - 1) * GAP
+  const mid = blockW / 2
 
   const placed = rows.flatMap((row, k) => {
     const rowW = row.length * D + (row.length - 1) * GAP
@@ -105,60 +178,132 @@ export function cupMapGeometry(cups: CupMapCup[], layout: CupLayout): CupMapGeom
     }))
   })
 
-  const upper = rows.length === 1 ? 0 : Math.ceil(rows.length / 2)
-  // nearest the stack first, so the curves nest
-  const stack = (above: boolean) =>
-    placed
-      .filter((c) => c.flagged > 0 && (c.row < upper) === above)
-      .sort((a, b) => b.x - a.x || (above ? a.y - b.y : b.y - a.y))
-
-  // Lay each stack out in block units first: the dot's line, then the word lines.
-  // A cup's words stack under one curve; the next cup's block follows a LINE on.
-  type Laid = { c: (typeof placed)[number]; above: boolean; dotY: number; ys: number[]; dotX: number }
-  const laid: Laid[] = []
-  for (const above of [true, false]) {
-    const marked = stack(above)
-    if (!marked.length) continue
-    const dotX = marked[0].x + DOT_DX
-    let cursor = above ? -FIRST : blockH + FIRST
-    for (const c of marked) {
-      const n = Math.max(1, c.parts.length)
-      // above, the line nearest the cups is the last one; below, the first
-      const ys = Array.from({ length: n }, (_, j) => (above ? cursor - (n - 1 - j) * SUB : cursor + j * SUB))
-      laid.push({ c, above, dotY: cursor, ys, dotX })
-      cursor = above ? cursor - (n - 1) * SUB - LINE : cursor + (n - 1) * SUB + LINE
+  /** Where a line at x can pass row k: x itself, or the nearer side of the cup in the way (outwards on a tie). */
+  const passRow = (k: number, x: number) => {
+    const blocking = placed
+      .filter((c) => c.row === k)
+      .map((c) => [c.x - r - CLEAR, c.x + r + CLEAR] as const)
+      .sort((a, b) => a[0] - b[0])
+    // cups touching, or nearly, block as one
+    const merged: [number, number][] = []
+    for (const [a, b] of blocking) {
+      const last = merged[merged.length - 1]
+      if (last && a <= last[1]) last[1] = Math.max(last[1], b)
+      else merged.push([a, b])
     }
+    const hit = merged.find(([a, b]) => x > a && x < b)
+    if (!hit) return x
+    const [a, b] = hit
+    return x - a < b - x || (x - a === b - x && x <= mid) ? a : b
   }
-  const ys = laid.flatMap((l) => l.ys)
-  const top = ys.length && Math.min(...ys) < 0 ? -Math.min(...ys) + FONT * 0.65 : 0
-  const bottom = ys.length && Math.max(...ys) > blockH ? Math.max(...ys) - blockH + FONT * 0.65 : 0
-  const ox = PAD
-  const oy = PAD + top
-  const P = (x: number, y: number) => `${f(x + ox)} ${f(y + oy)}`
 
-  let right = blockW
-  const callouts: CupMapCallout[] = laid.map(({ c, above, dotY, ys: lineYs, dotX }) => {
-    const sy = above ? c.y - r : c.y + r
-    const textX = dotX + TEXT_DX
-    for (const p of c.parts) right = Math.max(right, textX + labelWidth(partsText([p])))
-    return {
-      cup: c.cup,
-      parts: c.parts,
-      label: partsText(c.parts),
-      above,
-      path: `M${P(c.x, sy)} C${P(c.x, sy + (dotY - sy) * 0.8)} ${P(c.x + (dotX - c.x) * 0.3, dotY)} ${P(dotX, dotY)}`,
-      dot: [f(dotX + ox), f(dotY + oy)],
-      lines: c.parts.map((part, j) => ({ part, x: f(textX + ox), y: f(lineYs[j] + oy) })),
+  const upper = rows.length === 1 ? 0 : Math.ceil(rows.length / 2)
+  const rowTop = (k: number) => k * (D + GAP)
+
+  const callouts: (Omit<CupMapCallout, 'path'> & { points: Pt[] })[] = []
+  const extentX: number[] = [0, blockW]
+  const extentY: number[] = [0, blockH]
+
+  for (const above of [true, false]) {
+    // outward from the cups: down below them, up above them
+    const out = above ? -1 : 1
+    const edge = above ? 0 : blockH
+    const marked = placed.filter((c) => c.flagged > 0 && (c.row < upper) === above)
+    if (!marked.length) continue
+
+    // each line leaves its cup outwards and threads the rows on its way out
+    const routed = marked.map((c) => {
+      const route: Pt[] = [[c.x, c.y + out * r]]
+      let x = c.x
+      const passing = above ? Array.from({ length: c.row }, (_, j) => c.row - 1 - j) : Array.from({ length: rows.length - 1 - c.row }, (_, j) => c.row + 1 + j)
+      for (const k of passing) {
+        x = passRow(k, x)
+        const near = above ? rowTop(k) + D : rowTop(k)
+        route.push([x, near], [x, near + out * D])
+      }
+      route.push([x, edge])
+      return { c, route, exit: x }
+    })
+    routed.sort((a, b) => a.exit - b.exit || a.c.x - b.c.x)
+
+    const sizes = routed.map(({ c }) => ({
+      w: Math.max(FONT, ...c.parts.map((p) => labelWidth(partsText([p])))),
+      h: FONT + Math.max(0, c.parts.length - 1) * SUB,
+    }))
+    const span = (ks: number[]) => ks.reduce((s, k) => s + sizes[k].w, 0) + Math.max(0, ks.length - 1) * SIDE
+    const all = routed.map((_, k) => k)
+    const twoBands = routed.length > 2 && span(all) > Math.max(blockW, SPREAD)
+    const tierOf = (k: number): 0 | 1 => (twoBands && k % 2 === 1 ? 1 : 0)
+
+    // centre each band on the cups, as wide as it must be
+    const centres: number[] = []
+    for (const tier of [0, 1] as const) {
+      const ks = all.filter((k) => tierOf(k) === tier)
+      if (!ks.length) continue
+      const room = Math.max(blockW, span(ks))
+      const lo = mid - room / 2
+      const packed = packLabels(
+        ks.map((k) => routed[k].exit),
+        ks.map((k) => sizes[k].w),
+        lo,
+        lo + room,
+      )
+      ks.forEach((k, j) => (centres[k] = packed[j]))
     }
-  })
+
+    // a line to the far band runs down the gap between its neighbours in the near band
+    const lane = (k: number) => {
+      const left = k > 0 ? centres[k - 1] + sizes[k - 1].w / 2 + SIDE / 2 : -Infinity
+      const right = k < routed.length - 1 ? centres[k + 1] - sizes[k + 1].w / 2 - SIDE / 2 : Infinity
+      return Math.min(Math.max(routed[k].exit, left), right)
+    }
+    const near = all.filter((k) => tierOf(k) === 0)
+    const far = all.filter((k) => tierOf(k) === 1)
+    // the bands stand off far enough for the bends to stay gentle
+    const drift = (ks: number[], from: (k: number) => number) => Math.max(0, ...ks.map((k) => Math.abs(centres[k] - from(k))))
+    const band0 = Math.min(16, Math.max(9, 0.35 * Math.max(drift(near, (k) => routed[k].exit), drift(far, (k) => routed[k].exit + centres[k] - lane(k)))))
+    const deep0 = Math.max(0, ...near.map((k) => sizes[k].h))
+    const band1 = band0 + deep0 + Math.min(14, Math.max(5, 0.35 * drift(far, lane)))
+
+    routed.forEach(({ c, route }, k) => {
+      const tier = tierOf(k)
+      const { w, h } = sizes[k]
+      const cx = centres[k]
+      const from = edge + out * (tier ? band1 : band0)
+      const dot: Pt = [cx, from - out * DOT]
+      const points = [...route]
+      if (tier) {
+        const x = lane(k)
+        points.push([x, edge + out * (band0 - DOT)], [x, edge + out * (band0 + deep0)])
+      }
+      points.push(dot)
+      // reading order top to bottom; above the cups the last word is nearest them
+      const n = c.parts.length
+      const lines = c.parts.map((part, j) => ({ part, x: f(cx), y: f(from + out * (FONT / 2 + (above ? n - 1 - j : j) * SUB)) }))
+      extentX.push(cx - w / 2, cx + w / 2)
+      extentY.push(from, from + out * h)
+      callouts.push({ cup: c.cup, parts: c.parts, label: partsText(c.parts), above, tier, points, dot, width: f(w), lines })
+    })
+  }
+
+  // shift everything onto the drawing
+  const minX = Math.min(...extentX)
+  const minY = Math.min(...extentY)
+  const ox = PAD - minX
+  const oy = PAD - minY
 
   return {
-    width: f(right + PAD * 2),
-    height: f(top + blockH + bottom + PAD * 2),
+    width: f(Math.max(...extentX) - minX + PAD * 2),
+    height: f(Math.max(...extentY) - minY + PAD * 2),
     r,
     font: FONT,
     cups: placed.map((c) => ({ cup: c.cup, x: f(c.x + ox), y: f(c.y + oy), flagged: c.flagged })),
-    callouts,
+    callouts: callouts.map(({ points, ...c }) => ({
+      ...c,
+      path: pathThrough(points.map(([x, y]): Pt => [x + ox, y + oy])),
+      dot: [f(c.dot[0] + ox), f(c.dot[1] + oy)],
+      lines: c.lines.map((l) => ({ ...l, x: f(l.x + ox), y: f(l.y + oy) })),
+    })),
   }
 }
 

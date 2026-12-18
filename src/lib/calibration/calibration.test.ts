@@ -441,25 +441,54 @@ describe('cup map', () => {
     expect(new Set(g.cups.map((c) => c.y)).size).toBe(1)
   })
 
-  it('stacks the callouts under a row, nearest cup on top, all inside the drawing', async () => {
+  it('lays the labels side by side under a row, each under its own cup where there is room', async () => {
     const { cupMapGeometry } = await import('./cup-map')
-    const g = cupMapGeometry(cups(6, { 2: [3, 'Phenol (rio)'], 5: [1, 'Harsh'] }), 'row')
-    expect(g.callouts.map((c) => c.cup)).toEqual([5, 2])
-    const [first, second] = g.callouts
+    const g = cupMapGeometry(cups(10, { 1: [1, 'Moldy'], 4: [1, 'Musty'], 5: [1, 'Phenolic'] }), 'row')
+    expect(g.callouts.map((c) => c.cup)).toEqual([1, 4, 5])
     const cupY = g.cups[0].y
-    expect(first.above).toBe(false)
-    expect(first.dot[1]).toBeGreaterThan(cupY)
-    expect(second.dot[1]).toBeGreaterThan(first.dot[1])
-    // one column of labels, starting just right of the rightmost rejected cup
-    expect(first.dot[0]).toBe(second.dot[0])
-    expect(first.dot[0]).toBeGreaterThan(g.cups[4].x)
     for (const c of g.callouts) {
-      expect(c.path.startsWith('M')).toBe(true)
-      expect(c.lines[0].x).toBeGreaterThan(c.dot[0])
-      expect(c.lines[0].y).toBe(c.dot[1])
+      expect(c.above).toBe(false)
+      expect(c.tier).toBe(0)
+      expect(c.path.startsWith(`M${g.cups[c.cup - 1].x} ${cupY + g.r}`)).toBe(true)
+      expect(c.dot[1]).toBeGreaterThan(cupY + g.r)
+      expect(c.lines[0].y).toBeGreaterThan(c.dot[1])
+      expect(c.lines[0].x).toBe(c.dot[0])
+      expect(c.lines[0].x - c.width / 2).toBeGreaterThanOrEqual(0)
+      expect(c.lines[0].x + c.width / 2).toBeLessThanOrEqual(g.width)
       expect(c.lines[0].y).toBeLessThan(g.height)
     }
-    expect(g.width).toBeGreaterThan(g.callouts[0].lines[0].x)
+    // one band, in the cups' order, never touching
+    expect(new Set(g.callouts.map((c) => c.lines[0].y)).size).toBe(1)
+    for (let k = 1; k < g.callouts.length; k++) {
+      const [a, b] = [g.callouts[k - 1], g.callouts[k]]
+      expect(b.lines[0].x - b.width / 2).toBeGreaterThan(a.lines[0].x + a.width / 2)
+    }
+    // the lone label sits straight under its cup
+    const lone = cupMapGeometry(cups(5, { 3: [2, 'Harsh'] }), 'row').callouts[0]
+    expect(lone.dot[0]).toBe(cupMapGeometry(cups(5), 'row').cups[2].x)
+    expect(lone.path).toMatch(/^M[\d.]+ [\d.]+ L[\d.]+ [\d.]+$/)
+  })
+
+  it('packs crowded labels as near their cups as they fit', async () => {
+    const { packLabels } = await import('./cup-map')
+    expect(packLabels([10, 50], [10, 10], 0, 100, 4)).toEqual([10, 50])
+    // two wanting the same spot share it, one each side
+    expect(packLabels([50, 50], [10, 10], 0, 100, 4)).toEqual([43, 57])
+    // held inside the room
+    expect(packLabels([0, 2], [10, 10], 0, 100, 4)).toEqual([5, 19])
+    expect(packLabels([100], [10], 0, 100, 4)).toEqual([95])
+  })
+
+  it('drops every other label to a second band when they would spread too far', async () => {
+    const { cupMapGeometry } = await import('./cup-map')
+    const long = 'Phenol (rio) fermented'
+    const g = cupMapGeometry(cups(10, { 2: [1, long], 3: [1, long], 4: [1, long], 6: [1, long], 7: [1, long] }), 'row')
+    expect(g.callouts.map((c) => c.tier)).toEqual([0, 1, 0, 1, 0])
+    const near = g.callouts.filter((c) => c.tier === 0)
+    const far = g.callouts.filter((c) => c.tier === 1)
+    expect(Math.min(...far.map((c) => c.dot[1]))).toBeGreaterThan(Math.max(...near.map((c) => c.lines[c.lines.length - 1].y)))
+    for (const band of [near, far])
+      for (let k = 1; k < band.length; k++) expect(band[k].lines[0].x - band[k].width / 2).toBeGreaterThan(band[k - 1].lines[0].x + band[k - 1].width / 2)
   })
 
   it('sends the top row of two rows above and the bottom row below', async () => {
@@ -470,7 +499,51 @@ describe('cup map', () => {
     expect(byCup.get(6)!.above).toBe(false)
     const topCup = g.cups.find((c) => c.cup === 1)!
     expect(byCup.get(1)!.dot[1]).toBeLessThan(topCup.y)
+    expect(byCup.get(1)!.lines[0].y).toBeLessThan(byCup.get(1)!.dot[1])
     expect(Math.min(...g.callouts.flatMap((c) => c.lines.map((l) => l.y)))).toBeGreaterThan(0)
+  })
+
+  it('never runs a line through another cup, nor two lines into each other', async () => {
+    const { cupMapGeometry } = await import('./cup-map')
+    // every point along a path: M, L and C only
+    const trace = (d: string) => {
+      const n = d.match(/-?\d+(?:\.\d+)?|[MLC]/g)!
+      const pts: [number, number][] = []
+      let at: [number, number] = [0, 0]
+      for (let k = 0; k < n.length; ) {
+        const op = n[k++]
+        const num = () => Number(n[k++])
+        if (op === 'M') pts.push((at = [num(), num()]))
+        else if (op === 'L') {
+          const to: [number, number] = [num(), num()]
+          for (let t = 0.05; t <= 1; t += 0.05) pts.push([at[0] + (to[0] - at[0]) * t, at[1] + (to[1] - at[1]) * t])
+          at = to
+        } else {
+          const [a, b, c] = [[num(), num()], [num(), num()], [num(), num()]]
+          for (let t = 0.05; t <= 1.001; t += 0.05) {
+            const u = 1 - t
+            pts.push([0, 1].map((i) => u * u * u * at[i] + 3 * u * u * t * a[i] + 3 * u * t * t * b[i] + t * t * t * c[i]) as [number, number])
+          }
+          at = c as [number, number]
+        }
+      }
+      return pts
+    }
+    for (const layout of ['row', 'two_rows', 'pyramid', 'triangle'] as const)
+      for (const n of [3, 5, 6, 8, 10, 12])
+        for (const every of [1, 2, 3]) {
+          const marks = Object.fromEntries(Array.from({ length: n }, (_, k) => k + 1).filter((c) => c % every === 0 || c === n).map((c) => [c, [1, 'Moldy'] as [number, string]]))
+          const g = cupMapGeometry(cups(n, marks), layout)
+          const paths = g.callouts.map((c) => ({ c, pts: trace(c.path) }))
+          const nearest = (pts: [number, number][], others: [number, number][]) =>
+            Math.min(...pts.flatMap(([x, y]) => others.map(([ox, oy]) => Math.hypot(x - ox, y - oy))))
+          for (const { c, pts } of paths) {
+            const clear = nearest(pts, g.cups.filter((o) => o.cup !== c.cup).map((o) => [o.x, o.y]))
+            expect(clear, `${layout} ${n}/${every}: cup ${c.cup}'s line through a cup`).toBeGreaterThan(g.r + 0.5)
+            for (const { c: o, pts: other } of paths.filter((p) => p.c.cup > c.cup))
+              expect(nearest(pts.slice(2), other.slice(2)), `${layout} ${n}/${every}: ${c.cup} meets ${o.cup}`).toBeGreaterThan(0.5)
+          }
+        }
   })
 
   it('draws an upright line sideways and names every word with each intensity', async () => {
@@ -480,20 +553,22 @@ describe('cup map', () => {
     const parts = cupParts([{ defect: 'rio', intensities: [4, 5, 6] }, { defect: 'fermented', intensities: [3] }], name)
     expect(parts).toEqual([{ name: 'RIO', intensities: [4, 5, 6] }, { name: 'FERMENTED', intensities: [3] }])
     expect(partsText(parts)).toBe('RIO 4 5 6 · FERMENTED 3')
-    // one word per line under the same curve; the next cup's block starts below the last word
+    // one word per line, centred under the same line; the band is as deep as its deepest label
     const g = cupMapGeometry([{ cup: 1, flagged: 4, parts }, { cup: 2, flagged: 1, parts: [{ name: 'HARSH', intensities: [2] }] }, { cup: 3, flagged: 0, parts: [] }], 'row')
-    const [harsh, rio] = g.callouts
+    const [rio, harsh] = g.callouts
     expect(rio.label).toBe('RIO 4 5 6 · FERMENTED 3')
     expect(rio.lines.map((l) => l.part.name)).toEqual(['RIO', 'FERMENTED'])
     expect(rio.lines[1].y).toBeGreaterThan(rio.lines[0].y)
-    expect(rio.lines[0].y).toBeGreaterThan(harsh.lines[0].y)
+    expect(rio.lines[1].x).toBe(rio.lines[0].x)
+    expect(rio.lines[0].y).toBe(harsh.lines[0].y)
+    expect(harsh.lines[0].x).toBeGreaterThan(rio.lines[0].x)
     expect(g.height).toBeGreaterThan(rio.lines[1].y)
 
-    // above the cups, the word nearest the cups carries the dot and the first word is on top
+    // above the cups, the first word is on top and the last is nearest the cups
     const up = cupMapGeometry([{ cup: 1, flagged: 2, parts }, { cup: 2, flagged: 0, parts: [] }, { cup: 3, flagged: 0, parts: [] }], 'two_rows').callouts[0]
     expect(up.above).toBe(true)
     expect(up.lines[0].y).toBeLessThan(up.lines[1].y)
-    expect(up.lines[1].y).toBe(up.dot[1])
+    expect(up.lines[1].y).toBeLessThan(up.dot[1])
   })
 })
 

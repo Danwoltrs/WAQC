@@ -196,7 +196,7 @@ function CupMapView({ lot, layout, locale }: { lot: ReportLot; layout: CupLayout
         c.lines.map((l, n) => (
           <Text
             key={`t${c.cup}:${n}`}
-            style={{ position: 'absolute', left: l.x * k, top: l.y * k - label * 0.6, width: Math.min(CW, W + 40) - l.x * k, fontSize: label, lineHeight: 1.2, color: INK }}
+            style={{ position: 'absolute', left: (l.x - c.width / 2 - 12) * k, top: l.y * k - label * 0.6, width: (c.width + 24) * k, fontSize: label, lineHeight: 1.2, color: INK, textAlign: 'center' }}
           >
             {l.part.name}
             <Text style={{ fontWeight: 700, color: CUP_REJECTED }}>{` ${l.part.intensities.join(' ')}`}</Text>
