@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo } from 'react'
-import { CUP_CLEAN, CUP_CLEAN_EDGE, CUP_REJECTED, cupMapGeometry, cupParts } from '@/lib/calibration/cup-map'
+import { CUP_CLEAN, CUP_CLEAN_EDGE, CUP_REJECTED, cupMapGeometry, cupParts, cuppersPrefix } from '@/lib/calibration/cup-map'
 import type { CupLayout } from '@/lib/calibration/types'
 import { useI18n } from './i18n-context'
 
@@ -19,7 +19,8 @@ export interface CupMapProps {
  * The cups of a lot as they stood on the table: green when nobody rejected
  * them, red with how many cuppers when someone did. Past the cups, side by
  * side, a label for each rejected cup joined to it by a thin line: every word
- * used on it, one per line, with each cupper's intensity.
+ * used on it, one per line, "2×" when two cuppers named it, then each
+ * cupper's intensity.
  */
 export function CupMap({ cups, layout, unit = '0.2em', mine, className }: CupMapProps) {
   const i = useI18n()
@@ -71,6 +72,7 @@ export function CupMap({ cups, layout, unit = '0.2em', mine, className }: CupMap
             <circle cx={c.dot[0]} cy={c.dot[1]} r={0.75} fill="hsl(var(--muted-foreground))" />
             {c.lines.map((l, k) => (
               <text key={k} x={l.x} y={l.y} textAnchor="middle" dominantBaseline="central" fontSize={g.font} fontWeight={500} fill="currentColor" style={{ whiteSpace: 'pre' }}>
+                {cuppersPrefix(l.part) && <tspan fontWeight={700} className="tabular-nums">{cuppersPrefix(l.part)}</tspan>}
                 {l.part.name}
                 <tspan fontWeight={700} fill={CUP_REJECTED} className="tabular-nums">{` ${l.part.intensities.join(' ')}`}</tspan>
               </text>

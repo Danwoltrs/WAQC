@@ -563,11 +563,11 @@ describe('cup map', () => {
     const name = (d: string) => d.toUpperCase()
     const parts = cupParts([{ defect: 'rio', intensities: [4, 5, 6] }, { defect: 'fermented', intensities: [3] }], name)
     expect(parts).toEqual([{ name: 'RIO', intensities: [4, 5, 6] }, { name: 'FERMENTED', intensities: [3] }])
-    expect(partsText(parts)).toBe('RIO 4 5 6 · FERMENTED 3')
+    expect(partsText(parts)).toBe('3× RIO 4 5 6 · FERMENTED 3')
     // one word per line, centred under the same line; the band is as deep as its deepest label
     const g = cupMapGeometry([{ cup: 1, flagged: 4, parts }, { cup: 2, flagged: 1, parts: [{ name: 'HARSH', intensities: [2] }] }, { cup: 3, flagged: 0, parts: [] }], 'row')
     const [rio, harsh] = g.callouts
-    expect(rio.label).toBe('RIO 4 5 6 · FERMENTED 3')
+    expect(rio.label).toBe('3× RIO 4 5 6 · FERMENTED 3')
     expect(rio.lines.map((l) => l.part.name)).toEqual(['RIO', 'FERMENTED'])
     expect(rio.lines[1].y).toBeGreaterThan(rio.lines[0].y)
     expect(rio.lines[1].x).toBe(rio.lines[0].x)

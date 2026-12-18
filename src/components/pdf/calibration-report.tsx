@@ -10,7 +10,7 @@ import { defectBars, isGraded, screenBars, type Grading } from '@/lib/calibratio
 import { NODES, VIEW, arcPathD } from '@/lib/cva/flavor-wheel-data'
 import type { CalibrationReport, ReportLot, ReportNote, ReportPerson } from '@/lib/calibration/report'
 import type { CalibrationSample, CupLayout } from '@/lib/calibration/types'
-import { CUP_CLEAN, CUP_CLEAN_EDGE, CUP_REJECTED, cupMapGeometry, cupParts } from '@/lib/calibration/cup-map'
+import { CUP_CLEAN, CUP_CLEAN_EDGE, CUP_REJECTED, cupMapGeometry, cupParts, cuppersPrefix } from '@/lib/calibration/cup-map'
 
 /**
  * The calibration report as a PDF: what the TV shows, slide for page, in the
@@ -198,6 +198,7 @@ function CupMapView({ lot, layout, locale }: { lot: ReportLot; layout: CupLayout
             key={`t${c.cup}:${n}`}
             style={{ position: 'absolute', left: (l.x - c.width / 2 - 12) * k, top: l.y * k - label * 0.6, width: (c.width + 24) * k, fontSize: label, lineHeight: 1.2, color: INK, textAlign: 'center' }}
           >
+            {cuppersPrefix(l.part) ? <Text style={{ fontWeight: 700 }}>{cuppersPrefix(l.part)}</Text> : null}
             {l.part.name}
             <Text style={{ fontWeight: 700, color: CUP_REJECTED }}>{` ${l.part.intensities.join(' ')}`}</Text>
           </Text>

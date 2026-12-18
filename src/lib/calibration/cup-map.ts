@@ -14,7 +14,8 @@ import type { CupLayout } from './types'
  * allows; when they would spread too far, every other one drops to a second
  * band and its line runs down between the labels of the first. Every rejected
  * cup carries how many cuppers rejected it; its label lists every word used
- * on the cup, one per line, with each cupper's intensity.
+ * on the cup, one per line: how many cuppers named it when more than one
+ * ("2× Moldy"), then each cupper's intensity.
  */
 
 /** A clean cup (with a darker outline to hold it on white) and a rejected one. */
@@ -93,9 +94,14 @@ export function cupParts(defects: { defect: string; intensities: number[] }[], n
   return defects.map((d) => ({ name: name(d.defect), intensities: d.intensities }))
 }
 
-/** "Phenol (rio) 4 5 6 · Fermented 3": the words, then their intensities. */
+/** How many cuppers named the word, written before it when more than one: "2× ". */
+export function cuppersPrefix(part: CupMapPart): string {
+  return part.intensities.length > 1 ? `${part.intensities.length}× ` : ''
+}
+
+/** "3× Phenol (rio) 4 5 6 · Fermented 3": how many cuppers, the word, then their intensities. */
 export function partsText(parts: CupMapPart[]): string {
-  return parts.map((p) => [p.name, ...p.intensities].join(' ')).join(' · ')
+  return parts.map((p) => cuppersPrefix(p) + [p.name, ...p.intensities].join(' ')).join(' · ')
 }
 
 type Pt = [number, number]
