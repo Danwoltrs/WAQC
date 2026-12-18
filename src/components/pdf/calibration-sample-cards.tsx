@@ -49,9 +49,9 @@ const NAME_LINE = 20
 const INK = '#2a1d13'
 const COPPER = '#8b5a2b'
 const MUTED = '#7a6a5a'
-const PAPER = '#fbf7ee'
+const PAPER = '#ffffff'
 /** The staves, barely there behind the print. */
-const STAVE = '#efe5d2'
+const STAVE = '#f1eadd'
 /** A stave's width. */
 const STAVE_W = 23
 
