@@ -269,7 +269,6 @@ function TitleSlide({ report }: { report: CalibrationReport }) {
           {report.companies.map((c) => (
             <span key={c.id} className="rounded-full bg-muted px-[0.8em] py-[0.3em] text-[0.9em] font-medium">
               {c.name}
-              <span className="ml-[0.5em] font-normal text-muted-foreground">{i.role(c.role)}</span>
             </span>
           ))}
         </div>

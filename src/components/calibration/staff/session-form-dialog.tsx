@@ -11,7 +11,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { LOCALES, LOCALE_NAMES, type Locale } from '@/lib/calibration/i18n'
 import { cupRows } from '@/lib/calibration/cups'
-import { COMPANY_ROLES, CUP_LAYOUTS, MAX_CUPS, type CalibrationSession, type CompanyRole, type CupLayout, type FormChanges, type SessionCompany } from '@/lib/calibration/types'
+import { CUP_LAYOUTS, MAX_CUPS, type CalibrationSession, type CompanyRole, type CupLayout, type FormChanges, type SessionCompany } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
 import { staffApi, type CompanyDraft, type FormChoice } from './api'
 import { NO_CHANGES, ScaleSetting, carryChanges, changesProblem, changesToSend } from './scale-setting'
@@ -103,7 +103,6 @@ function LayoutPreview({ cups, layout }: { cups: number; layout: CupLayout }) {
 function CompanyPicker({ value, onChange }: { value: CompanyDraft[]; onChange: (v: CompanyDraft[]) => void }) {
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<{ id: string; name: string; legal_name: string }[]>([])
-  const [role, setRole] = useState<CompanyRole>('buyer')
   const seq = useRef(0)
 
   useEffect(() => {
@@ -139,12 +138,6 @@ function CompanyPicker({ value, onChange }: { value: CompanyDraft[]; onChange: (
             <li key={c.name} className="flex items-center gap-2 rounded-md border bg-card px-2 py-1.5">
               <span className="min-w-0 flex-1 truncate text-sm font-medium">{c.name}</span>
               {c.company_id && <span className="text-[11px] text-muted-foreground">in register</span>}
-              <Select value={c.role} onValueChange={(r) => onChange(value.map((v, k) => (k === idx ? { ...v, role: r as CompanyRole } : v)))}>
-                <SelectTrigger className="h-8 w-[120px]"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {COMPANY_ROLES.map((r) => <SelectItem key={r} value={r}>{ROLE_LABEL[r]}</SelectItem>)}
-                </SelectContent>
-              </Select>
               <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label={`Remove ${c.name}`} onClick={() => onChange(value.filter((_, k) => k !== idx))}>
                 <X className="h-4 w-4" />
               </Button>
@@ -159,25 +152,19 @@ function CompanyPicker({ value, onChange }: { value: CompanyDraft[]; onChange: (
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault()
-              add({ company_id: null, name: q, role })
+              add({ company_id: null, name: q, role: 'other' })
             }
           }}
           placeholder="Search a company or type a name (Dunkin', Ahold, an exporter…)"
         />
-        <Select value={role} onValueChange={(r) => setRole(r as CompanyRole)}>
-          <SelectTrigger className="w-[130px] shrink-0"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            {COMPANY_ROLES.map((r) => <SelectItem key={r} value={r}>{ROLE_LABEL[r]}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <Button type="button" variant="outline" onClick={() => add({ company_id: null, name: q, role })} disabled={!q.trim()}>
+        <Button type="button" variant="outline" onClick={() => add({ company_id: null, name: q, role: 'other' })} disabled={!q.trim()}>
           Add
         </Button>
         {hits.length > 0 && (
           <ul className="absolute left-0 right-[230px] top-full z-50 mt-1 max-h-60 overflow-y-auto rounded-md border bg-popover p-1 shadow-md">
             {hits.map((h) => (
               <li key={h.id}>
-                <button type="button" className="w-full rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent" onClick={() => add({ company_id: h.id, name: h.name, role })}>
+                <button type="button" className="w-full rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent" onClick={() => add({ company_id: h.id, name: h.name, role: 'other' })}>
                   <span className="font-medium">{h.name}</span>
                   {h.legal_name !== h.name && <span className="ml-1.5 text-xs text-muted-foreground">{h.legal_name}</span>}
                 </button>

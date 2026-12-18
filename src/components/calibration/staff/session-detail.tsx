@@ -193,7 +193,7 @@ export function SessionDetailView({ id }: { id: string }) {
                 {` · ${session.cups_per_sample} ${session.cups_per_sample === 1 ? 'cup' : 'cups'} per lot, ${CUP_LAYOUT_LABEL[session.cup_layout].toLowerCase()}`}
               </span>
               {companies.map((c) => (
-                <Badge key={c.id} variant="secondary" className="font-normal">{c.name}{c.role !== 'other' && <span className="ml-1 text-muted-foreground">{c.role}</span>}</Badge>
+                <Badge key={c.id} variant="secondary" className="font-normal">{c.name}</Badge>
               ))}
             </div>
           </div>

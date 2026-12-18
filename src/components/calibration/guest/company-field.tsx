@@ -2,7 +2,6 @@
 
 import { useId, useState } from 'react'
 import { COMPANY_NAME_MAX, companyKey, findTableCompany } from '@/lib/calibration/table-companies'
-import type { CompanyRole } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
 import { useI18n } from '../i18n-context'
 
@@ -12,7 +11,6 @@ const SHOWN = 6
 interface TableCompany {
   id: string
   name: string
-  role: CompanyRole
 }
 
 /**
@@ -90,10 +88,9 @@ export function CompanyField({ companies, value, onChange, className }: {
               // Keep the field focused so the tap lands before the list closes
               onPointerDown={(e) => e.preventDefault()}
               onClick={() => pick(c)}
-              className={cn('flex min-h-[44px] cursor-pointer items-center justify-between gap-3 px-3.5 text-[15px] hover:bg-muted', k === active && 'bg-muted')}
+              className={cn('flex min-h-[44px] cursor-pointer items-center px-3.5 text-[15px] hover:bg-muted', k === active && 'bg-muted')}
             >
               <span className="min-w-0 truncate">{c.name}</span>
-              {c.role !== 'other' && <span className="shrink-0 text-[12px] text-muted-foreground">{i.role(c.role)}</span>}
             </li>
           ))}
         </ul>
