@@ -62,9 +62,8 @@ export const POST = handle('join', async (request: NextRequest, { params }: Ctx)
     if (found && body?.rejoin === found.seat.id) {
       const token = newToken()
       if (await addSeatDevice(d, found.seat.id, token)) return json({ token, me: toParticipant(found.seat) })
-      return fail('error', 503)
-    }
-    if (found) {
+      // The seat cannot take another device yet (migration not run): a seat of their own, as before.
+    } else if (found) {
       return json({ error: 'seat_exists', seat: { id: found.seat.id, name: found.seat.display_name, company: found.seat.company_name, scored: found.scored } }, 409)
     }
   }
