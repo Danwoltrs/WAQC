@@ -46,12 +46,13 @@ const INFO_LINES = 10
 /** Name characters to a line. */
 const NAME_LINE = 20
 
-const INK = '#2a1d13'
-const COPPER = '#8b5a2b'
-const MUTED = '#7a6a5a'
+const INK = '#1c2622'
+/** The green of the Wolthers logo: frame, hoops, the house's name, the stamp. */
+const GREEN = '#2d5a47'
+const MUTED = '#66716c'
 const PAPER = '#ffffff'
 /** The staves, barely there behind the print. */
-const STAVE = '#f1eadd'
+const STAVE = '#eaf0ed'
 /** A stave's width. */
 const STAVE_W = 23
 
@@ -72,7 +73,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  house: { fontSize: 6.5, fontFamily: 'Helvetica-Bold', letterSpacing: 2.2, color: COPPER },
+  house: { fontSize: 6.5, fontFamily: 'Helvetica-Bold', letterSpacing: 2.2, color: GREEN },
   session: { fontSize: 6.5, fontFamily: 'Times-Italic', color: MUTED, letterSpacing: 0.3 },
   body: {
     position: 'absolute',
@@ -85,7 +86,7 @@ const s = StyleSheet.create({
   qrCol: { width: 98, alignItems: 'center', justifyContent: 'center' },
   scan: { fontSize: 7, fontFamily: 'Times-Italic', color: MUTED, marginTop: 3, textAlign: 'center' },
   info: { flex: 1, paddingLeft: 12, justifyContent: 'center' },
-  number: { fontSize: 6.5, fontFamily: 'Helvetica-Bold', letterSpacing: 2, color: COPPER },
+  number: { fontSize: 6.5, fontFamily: 'Helvetica-Bold', letterSpacing: 2, color: GREEN },
   name: { fontSize: 12.5, fontFamily: 'Times-Bold', textTransform: 'uppercase', letterSpacing: 0.5, lineHeight: 1.1, marginTop: 3 },
   grower: { fontSize: 8.5, fontFamily: 'Times-Italic', color: MUTED, marginTop: 2, lineHeight: 1.2 },
   stamp: {
@@ -95,19 +96,19 @@ const s = StyleSheet.create({
     paddingTop: 1.6,
     paddingBottom: 1,
     borderWidth: 0.8,
-    borderColor: COPPER,
+    borderColor: GREEN,
     borderRadius: 1.5,
   },
-  stampText: { fontSize: 6.5, fontFamily: 'Helvetica-Bold', letterSpacing: 1.2, color: COPPER, textTransform: 'uppercase' },
+  stampText: { fontSize: 6.5, fontFamily: 'Helvetica-Bold', letterSpacing: 1.2, color: GREEN, textTransform: 'uppercase' },
   facts: { marginTop: 6 },
   fact: { flexDirection: 'row', alignItems: 'flex-end', marginBottom: 2.2 },
   factLabel: { fontSize: 5.6, fontFamily: 'Helvetica-Bold', letterSpacing: 1, color: MUTED, textTransform: 'uppercase', paddingBottom: 1 },
-  leader: { flex: 1, minWidth: 6, marginHorizontal: 2.5, marginBottom: 2.2, borderBottomWidth: 0.6, borderBottomColor: '#b9a993', borderStyle: 'dotted' },
+  leader: { flex: 1, minWidth: 6, marginHorizontal: 2.5, marginBottom: 2.2, borderBottomWidth: 0.6, borderBottomColor: '#b3c2bb', borderStyle: 'dotted' },
   factValue: { fontSize: 8, maxWidth: '70%', textAlign: 'right', lineHeight: 1.15 },
   // blind
   blindBody: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   blindSide: { paddingLeft: 18, alignItems: 'center' },
-  blindNo: { fontSize: 9, fontFamily: 'Helvetica-Bold', letterSpacing: 2.5, color: COPPER },
+  blindNo: { fontSize: 9, fontFamily: 'Helvetica-Bold', letterSpacing: 2.5, color: GREEN },
   blindNumber: { fontSize: 60, fontFamily: 'Times-Bold', lineHeight: 1, marginTop: 2 },
 })
 
@@ -130,22 +131,22 @@ function Cask() {
     const right = x + w - 3
     return (
       <>
-        <Path d={`M${left} ${at} H${right}`} stroke={COPPER} strokeWidth={1.4} />
-        <Path d={`M${left} ${at + dir * 2.4} H${right}`} stroke={COPPER} strokeWidth={0.45} />
+        <Path d={`M${left} ${at} H${right}`} stroke={GREEN} strokeWidth={1.4} />
+        <Path d={`M${left} ${at + dir * 2.4} H${right}`} stroke={GREEN} strokeWidth={0.45} />
         {[left + 8, right - 8].map((cx) => (
-          <Path key={cx} d={`M${cx - 1.7} ${at} a1.7 1.7 0 1 0 3.4 0 a1.7 1.7 0 1 0 -3.4 0`} fill={PAPER} stroke={COPPER} strokeWidth={0.6} />
+          <Path key={cx} d={`M${cx - 1.7} ${at} a1.7 1.7 0 1 0 3.4 0 a1.7 1.7 0 1 0 -3.4 0`} fill={PAPER} stroke={GREEN} strokeWidth={0.6} />
         ))}
       </>
     )
   }
   return (
     <Svg width={CARD_W} height={CARD_H} style={{ position: 'absolute', left: 0, top: 0 }}>
-      <Path d={notched(x, y, w, h, NOTCH)} fill={PAPER} stroke={COPPER} strokeWidth={1.3} />
+      <Path d={notched(x, y, w, h, NOTCH)} fill={PAPER} stroke={GREEN} strokeWidth={1.3} />
       {Array.from({ length: Math.floor((w - 6) / STAVE_W) }, (_, k) => {
         const sx = x + 3 + (w - 6 - Math.floor((w - 6) / STAVE_W - 1) * STAVE_W) / 2 + k * STAVE_W
         return <Path key={`st${k}`} d={`M${sx.toFixed(2)} ${y + 3.5} V${y + h - 3.5}`} stroke={STAVE} strokeWidth={0.6} />
       })}
-      <Path d={notched(x + 3, y + 3, w - 6, h - 6, NOTCH - 1.2)} fill="none" stroke={COPPER} strokeWidth={0.45} />
+      <Path d={notched(x + 3, y + 3, w - 6, h - 6, NOTCH - 1.2)} fill="none" stroke={GREEN} strokeWidth={0.45} />
       {hoop(y + HOOP_TOP, 1)}
       {hoop(y + h - HOOP_BOTTOM, -1)}
     </Svg>
