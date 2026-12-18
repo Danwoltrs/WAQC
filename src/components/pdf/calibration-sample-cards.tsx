@@ -7,8 +7,8 @@ import { Document, Image, Page, Path, StyleSheet, Svg, Text, View } from '@react
  * phone, on that lot. The sample number sits in the middle of the QR (its H
  * error correction reads through it).
  *
- * Each card is dressed like the head of a whisky cask: a double frame with
- * cut corners over faint staves, two hoops riveted across it (the house's name in the top one,
+ * Each card is dressed like the head of a whisky cask: a rounded frame over
+ * faint staves, two hoops riveted across it (the house's name in the top one,
  * the session in the bottom one) and the lot stencilled between them: its
  * number, its name, the farm and producer, its quality stamped in a box and
  * its details on dotted leaders. Blind cards carry the QR and the number only.
@@ -36,8 +36,8 @@ const CARD_W = 595.28 / 2
 const CARD_H = 841.89 / 4
 /** The frame's distance from the cut line, so a rough cut still leaves it whole. */
 const INSET = 9
-/** The corners cut off the frame. */
-const NOTCH = 7
+/** The frame's rounded corners. */
+const RADIUS = 9
 /** Where the hoops cross, from the frame's top and bottom. */
 const HOOP_TOP = 19
 const HOOP_BOTTOM = 17
@@ -73,8 +73,8 @@ const s = StyleSheet.create({
   },
   band: {
     position: 'absolute',
-    left: INSET + NOTCH,
-    right: INSET + NOTCH,
+    left: INSET + RADIUS,
+    right: INSET + RADIUS,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -117,14 +117,14 @@ const s = StyleSheet.create({
   blindNumber: { fontSize: 60, fontFamily: 'Times-Bold', lineHeight: 1, marginTop: 2 },
 })
 
-/** A rectangle with its corners cut, as a path. */
-function notched(x: number, y: number, w: number, h: number, c: number): string {
-  return `M${x + c} ${y} H${x + w - c} L${x + w} ${y + c} V${y + h - c} L${x + w - c} ${y + h} H${x + c} L${x} ${y + h - c} V${y + c} Z`
+/** A rectangle with rounded corners, as a path. */
+function rounded(x: number, y: number, w: number, h: number, r: number): string {
+  return `M${x + r} ${y} H${x + w - r} A${r} ${r} 0 0 1 ${x + w} ${y + r} V${y + h - r} A${r} ${r} 0 0 1 ${x + w - r} ${y + h} H${x + r} A${r} ${r} 0 0 1 ${x} ${y + h - r} V${y + r} A${r} ${r} 0 0 1 ${x + r} ${y} Z`
 }
 
 /**
- * The cask: paper, the double frame with cut corners, and the two hoops
- * (a heavy band over a fine one) with a rivet at each end.
+ * The cask: paper in a single rounded frame, and the two hoops (a heavy band
+ * over a fine one) across it, with a rivet at each end.
  */
 function Cask() {
   const x = INSET
@@ -132,8 +132,8 @@ function Cask() {
   const w = CARD_W - 2 * INSET
   const h = CARD_H - 2 * INSET
   const hoop = (at: number, dir: 1 | -1) => {
-    const left = x + 3
-    const right = x + w - 3
+    const left = x
+    const right = x + w
     return (
       <>
         <Path d={`M${left} ${at} H${right}`} stroke={GREEN} strokeWidth={1.4} />
@@ -146,12 +146,12 @@ function Cask() {
   }
   return (
     <Svg width={CARD_W} height={CARD_H} style={{ position: 'absolute', left: 0, top: 0 }}>
-      <Path d={notched(x, y, w, h, NOTCH)} fill={PAPER} stroke={GREEN} strokeWidth={1.3} />
-      {Array.from({ length: Math.floor((w - 6) / STAVE_W) }, (_, k) => {
-        const sx = x + 3 + (w - 6 - Math.floor((w - 6) / STAVE_W - 1) * STAVE_W) / 2 + k * STAVE_W
-        return <Path key={`st${k}`} d={`M${sx.toFixed(2)} ${y + 3.5} V${y + h - 3.5}`} stroke={STAVE} strokeWidth={0.6} />
+      <Path d={rounded(x, y, w, h, RADIUS)} fill={PAPER} />
+      {Array.from({ length: Math.floor(w / STAVE_W) }, (_, k) => {
+        const sx = x + (w - Math.floor(w / STAVE_W - 1) * STAVE_W) / 2 + k * STAVE_W
+        return <Path key={`st${k}`} d={`M${sx.toFixed(2)} ${y + 0.7} V${y + h - 0.7}`} stroke={STAVE} strokeWidth={0.6} />
       })}
-      <Path d={notched(x + 3, y + 3, w - 6, h - 6, NOTCH - 1.2)} fill="none" stroke={GREEN} strokeWidth={0.45} />
+      <Path d={rounded(x, y, w, h, RADIUS)} fill="none" stroke={GREEN} strokeWidth={1.3} />
       {hoop(y + HOOP_TOP, 1)}
       {hoop(y + h - HOOP_BOTTOM, -1)}
     </Svg>
