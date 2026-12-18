@@ -39,6 +39,8 @@ export function NoteTally({ notes, columns, rows, className }: { notes: ReportNo
     [notes, i.locale, rows],
   )
   if (!notes.length) return <p className="text-muted-foreground">{i.t('no_notes')}</p>
+  // a running list reads in lowercase, as the terms were written
+  const lower = (s: string) => s.toLocaleLowerCase(i.locale)
   const groups = ([[i.t('notes_flavors'), flavors], [i.t('notes_structure'), others]] as const).filter(([, list]) => list.length > 0)
   return (
     <div className={className}>
@@ -54,7 +56,7 @@ export function NoteTally({ notes, columns, rows, className }: { notes: ReportNo
       </div>
       {rest.length > 0 && (
         <p className="mt-[0.9em] text-[0.7em] text-muted-foreground">
-          {i.t('also_named', { list: rest.map((t) => (t.cuppers > 1 ? `${t.label} (${t.cuppers})` : t.label)).join(', ') })}
+          {i.t('also_named', { list: rest.map((t) => (t.cuppers > 1 ? `${lower(t.label)} (${t.cuppers})` : lower(t.label))).join(', ') })}
         </p>
       )}
       {same.map((s) => (
