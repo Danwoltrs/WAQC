@@ -22,7 +22,9 @@ export function useGuestLocale(): [Locale, (l: Locale) => void] {
   ]
 }
 
-const WIDE = '(min-width: 1024px)'
+// An unfolded foldable held sideways (about 900 × 640) is short: the side-by-side
+// layout drops the bottom bar and shows the scores sooner.
+const WIDE = '(min-width: 1024px), (min-width: 880px) and (orientation: landscape)'
 
 function subscribeWide(cb: () => void) {
   const mq = window.matchMedia(WIDE)

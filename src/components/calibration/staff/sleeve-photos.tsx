@@ -143,11 +143,11 @@ export function SleevePhotos({ onRead }: { onRead: (read: SleeveRead) => number 
     >
       <div className="flex gap-2">
         {touch && (
-          <Button type="button" size="sm" className="max-sm:h-11 max-sm:flex-1" disabled={full} onClick={() => camera.current?.click()}>
+          <Button type="button" size="sm" className="max-sm:flex-1 coarse:h-11" disabled={full} onClick={() => camera.current?.click()}>
             <Camera className="mr-2 h-4 w-4" />{more ? 'Another photo' : 'Take a photo'}
           </Button>
         )}
-        <Button type="button" size="sm" variant={touch ? 'outline' : 'default'} className="max-sm:h-11 max-sm:flex-1" disabled={full} onClick={() => files.current?.click()}>
+        <Button type="button" size="sm" variant={touch ? 'outline' : 'default'} className="max-sm:flex-1 coarse:h-11" disabled={full} onClick={() => files.current?.click()}>
           <ImagePlus className="mr-2 h-4 w-4" />{touch ? 'Gallery' : more ? 'Add another photo' : 'Photo of the sleeve'}
         </Button>
       </div>

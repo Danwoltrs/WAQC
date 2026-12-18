@@ -85,6 +85,7 @@ const en = {
 
   notes: 'Notes',
   notes_tally_hint: '{n} notes, the same words together in any language',
+  turn_sideways: 'Turn the phone sideways for a bigger view',
   notes_flavors: 'Flavors',
   notes_structure: 'Body, acidity, finish and more',
   notes_placeholder: 'Your notes on this sample',
@@ -296,6 +297,7 @@ const pt: Dict = {
 
   notes: 'Observações',
   notes_tally_hint: '{n} notas, juntando palavras iguais em qualquer língua',
+  turn_sideways: 'Vire o celular de lado para ver maior',
   notes_flavors: 'Sabores',
   notes_structure: 'Corpo, acidez, final e mais',
   notes_placeholder: 'Suas observações sobre esta amostra',
@@ -504,6 +506,7 @@ const zh: Dict = {
 
   notes: '备注',
   notes_tally_hint: '{n} 条备注，相同词语合并，不分语言',
+  turn_sideways: '横置手机，画面更大',
   notes_flavors: '风味',
   notes_structure: '醇厚度、酸度、余韵等',
   notes_placeholder: '您对该样品的备注',
@@ -712,6 +715,7 @@ const ja: Dict = {
 
   notes: 'メモ',
   notes_tally_hint: '{n} 件のメモ（同じ言葉は言語を問わずまとめて）',
+  turn_sideways: '端末を横向きにすると大きく表示されます',
   notes_flavors: 'フレーバー',
   notes_structure: 'ボディ・酸味・余韻など',
   notes_placeholder: 'このサンプルについてのメモ',

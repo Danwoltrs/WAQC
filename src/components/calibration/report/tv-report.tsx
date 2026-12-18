@@ -83,6 +83,9 @@ export function TvReport({ sessionRef }: { sessionRef: string }) {
   const [slideKey, setSlideKey] = useState('title')
   const [idle, setIdle] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
+  // An iPhone has no full screen for a page: no button there
+  const [canFullscreen, setCanFullscreen] = useState(true)
+  useEffect(() => setCanFullscreen(document.fullscreenEnabled !== false), [])
   const [downloading, setDownloading] = useState(false)
 
   // Once loaded, the session is read by its id: renaming it or moving its date
@@ -150,14 +153,19 @@ export function TvReport({ sessionRef }: { sessionRef: string }) {
     return () => { window.removeEventListener('keydown', onKey); document.removeEventListener('fullscreenchange', onFs) }
   }, [go, index, slides.length, toggleFullscreen])
 
-  // The controls and the pointer fade out while the room is reading.
+  // The controls and the pointer fade out while the room is reading; a move,
+  // a click or a tap brings them back.
+  const wakeRef = useRef<() => void>(() => {})
   useEffect(() => {
     let t: ReturnType<typeof setTimeout>
     const wake = () => { setIdle(false); clearTimeout(t); t = setTimeout(() => setIdle(true), IDLE_MS) }
+    wakeRef.current = wake
     wake()
     window.addEventListener('pointermove', wake)
     return () => { clearTimeout(t); window.removeEventListener('pointermove', wake) }
   }, [])
+  // On a phone or tablet: swipe to turn the page
+  const swipe = useRef<{ x: number; y: number } | null>(null)
 
   if (!report || !locale) {
     return (
@@ -178,7 +186,25 @@ export function TvReport({ sessionRef }: { sessionRef: string }) {
           className="absolute inset-0 grid place-items-center"
           onClick={(e) => {
             if ((e.target as HTMLElement).closest('[data-controls]')) return
+            // with a finger, the first tap on a quiet screen only brings the controls back
+            const touch = window.matchMedia('(pointer: coarse)').matches
+            wakeRef.current()
+            if (idle && touch) return
             go(e.clientX < window.innerWidth / 4 ? index - 1 : index + 1)
+          }}
+          onTouchStart={(e) => {
+            const t = e.touches[0]
+            swipe.current = e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null
+          }}
+          onTouchEnd={(e) => {
+            const from = swipe.current
+            swipe.current = null
+            if (!from) return
+            const t = e.changedTouches[0]
+            const dx = t.clientX - from.x
+            if (Math.abs(dx) < 50 || Math.abs(dx) < 1.5 * Math.abs(t.clientY - from.y)) return
+            e.preventDefault() // no click after the swipe
+            go(dx < 0 ? index + 1 : index - 1)
           }}
         >
           <div
@@ -201,19 +227,20 @@ export function TvReport({ sessionRef }: { sessionRef: string }) {
         <div
           data-controls
           className={cn(
-            'absolute right-4 top-4 flex items-center gap-1 rounded-full border-[0.5px] border-border bg-background/90 p-1 text-[13px] shadow-sm backdrop-blur transition-opacity',
+            'absolute right-4 top-4 flex max-w-[calc(100%-1rem)] items-center gap-1 overflow-x-auto rounded-full border-[0.5px] border-border bg-background/90 p-1 text-[13px] shadow-sm backdrop-blur transition-opacity max-sm:right-2 max-sm:top-[max(0.5rem,env(safe-area-inset-top))]',
             idle ? 'pointer-events-none opacity-0' : 'opacity-100',
           )}
         >
           <ControlButton label="Previous" onClick={() => go(index - 1)} disabled={index === 0}><ChevronLeft className="h-4 w-4" /></ControlButton>
-          <span className="w-14 text-center tabular-nums">{index + 1} / {slides.length}</span>
+          {/* the slide footer carries the page count on a phone */}
+          <span className="w-14 shrink-0 text-center tabular-nums max-sm:hidden">{index + 1} / {slides.length}</span>
           <ControlButton label="Next" onClick={() => go(index + 1)} disabled={index === slides.length - 1}><ChevronRight className="h-4 w-4" /></ControlButton>
-          <span className="mx-1 h-5 w-px bg-border" aria-hidden />
+          <span className="mx-1 h-5 w-px shrink-0 bg-border max-sm:hidden" aria-hidden />
           <select
             aria-label="Language"
             value={locale}
             onChange={(e) => setLocale(e.target.value as Locale)}
-            className="h-8 rounded-full bg-transparent px-2 font-medium outline-none hover:bg-muted"
+            className="h-8 shrink-0 rounded-full bg-transparent px-2 font-medium outline-none hover:bg-muted coarse:h-10"
           >
             {LOCALES.map((l) => <option key={l} value={l}>{LOCALE_NAMES[l]}</option>)}
           </select>
@@ -237,10 +264,14 @@ export function TvReport({ sessionRef }: { sessionRef: string }) {
           >
             {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
           </ControlButton>
-          <ControlButton label={fullscreen ? 'Exit full screen' : 'Full screen (F)'} onClick={toggleFullscreen}>
-            {fullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-          </ControlButton>
+          {canFullscreen && (
+            <ControlButton label={fullscreen ? 'Exit full screen' : 'Full screen (F)'} onClick={toggleFullscreen}>
+              {fullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            </ControlButton>
+          )}
         </div>
+
+        <RotateHint />
       </div>
     </CalibrationI18nProvider>
   )
@@ -248,7 +279,7 @@ export function TvReport({ sessionRef }: { sessionRef: string }) {
 
 function ControlButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
   return (
-    <button type="button" aria-label={label} title={label} onClick={onClick} disabled={disabled} className="grid h-8 w-8 place-items-center rounded-full hover:bg-muted disabled:opacity-30">
+    <button type="button" aria-label={label} title={label} onClick={onClick} disabled={disabled} className="grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-muted disabled:opacity-30 coarse:h-10 coarse:w-10">
       {children}
     </button>
   )
@@ -256,7 +287,7 @@ function ControlButton({ label, onClick, disabled, children }: { label: string; 
 
 function Toggle({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" aria-pressed={on} onClick={onClick} className={cn('h-8 rounded-full px-3 font-medium', on ? 'bg-foreground text-background' : 'hover:bg-muted')}>
+    <button type="button" aria-pressed={on} onClick={onClick} className={cn('h-8 shrink-0 rounded-full px-3 font-medium coarse:h-10', on ? 'bg-foreground text-background' : 'hover:bg-muted')}>
       {children}
     </button>
   )
@@ -283,6 +314,16 @@ function Logo({ className }: { className?: string }) {
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src="/logos/wolthers-logo-off-white.svg" alt="" aria-hidden className={cn('hidden w-auto dark:block', className)} />
     </>
+  )
+}
+
+/** A 16:9 deck on a phone held upright is small: say so. */
+function RotateHint() {
+  const i = useI18n()
+  return (
+    <p className="pointer-events-none absolute inset-x-0 bottom-[max(1.5rem,env(safe-area-inset-bottom))] hidden px-4 text-center text-[13px] text-muted-foreground [@media(orientation:portrait)_and_(max-width:639px)]:block">
+      {i.t('turn_sideways')}
+    </p>
   )
 }
 

@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss"
+import plugin from "tailwindcss/plugin"
 
 const config: Config = {
   darkMode: ["class"],
@@ -90,7 +91,15 @@ const config: Config = {
   		}
   	}
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [
+    require("tailwindcss-animate"),
+    // `coarse:` a finger, not a mouse (phones, tablets): bigger targets.
+    // `short:` a screen with little height (a fold opened flat, a phone or tablet on its side).
+    plugin(({ addVariant }) => {
+      addVariant("coarse", "@media (pointer: coarse)")
+      addVariant("short", "@media (max-height: 760px)")
+    }),
+  ],
 } satisfies Config
 
 export default config

@@ -174,11 +174,12 @@ export function SessionDetailView({ id }: { id: string }) {
   })()
 
   return (
-    <div className="space-y-3 px-6 py-4">
+    <div className="space-y-3 px-4 py-4 sm:px-6">
       <div>
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-[320px] flex-1 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-[min(320px,100%)] flex-1 space-y-1">
+            {/* below lg the app's menu floats at the top left: the title starts after it */}
+            <div className="flex flex-wrap items-center gap-2 max-lg:min-h-10 max-lg:pl-11">
               <Link href="/calibration" aria-label="Back to calibration" title="Calibration" className="-ml-1.5 grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
                 <ChevronLeft className="h-5 w-5" />
               </Link>
@@ -200,7 +201,8 @@ export function SessionDetailView({ id }: { id: string }) {
               ))}
             </div>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          {/* on a phone the actions wrap under the title, finger-sized */}
+          <div className="flex flex-wrap items-center gap-2 max-sm:w-full sm:shrink-0 sm:justify-end coarse:[&>button]:h-10">
             <Button variant="outline" onClick={() => setCardsOpen(true)} disabled={!samples.length}>
               <Printer className="mr-2 h-4 w-4" />
               Print cards
@@ -250,7 +252,7 @@ export function SessionDetailView({ id }: { id: string }) {
           // eslint-disable-next-line @next/next/no-img-element
           <img src={qr} alt="QR code to join" className="h-16 w-16 rounded-md bg-white p-0.5" />
         )}
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[12rem] flex-1">
           <p className="flex min-w-0 items-baseline gap-2 text-sm">
             <span className="shrink-0 font-medium">Guest link</span>
             <span className="truncate font-mono text-muted-foreground">{link}</span>
@@ -261,7 +263,7 @@ export function SessionDetailView({ id }: { id: string }) {
               : 'Show this on a screen or let guests scan any sample card. Staff marked as cuppers who join on their phone while signed in cup as the Wolthers reference.'}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 max-sm:w-full max-sm:[&>*]:flex-1 coarse:[&>*]:h-10">
           <Button variant="outline" size="sm" onClick={() => navigator.clipboard.writeText(link).then(() => toast({ title: 'Link copied' }))}>
             <Copy className="mr-2 h-4 w-4" />Copy
           </Button>
@@ -294,9 +296,9 @@ export function SessionDetailView({ id }: { id: string }) {
                 const g = gradingSummary(s.grading)
                 const ps = perSample.find((p) => p.sample_id === s.id)
                 return (
-                  <li key={s.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
+                  <li key={s.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5 sm:px-4">
                     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold tabular-nums">{s.position}</span>
-                    <div className="min-w-[220px] flex-1">
+                    <div className="min-w-[min(220px,70%)] flex-1">
                       <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <span className="font-medium">{s.name}</span>
                         {s.quality && <Badge variant="outline" className="font-normal">{s.quality}</Badge>}
@@ -307,7 +309,8 @@ export function SessionDetailView({ id }: { id: string }) {
                     {participants.length > 0 && (
                       <span className="text-sm tabular-nums text-muted-foreground" title="Cuppers with a complete sheet">{ps?.complete ?? 0}/{participants.length} scored</span>
                     )}
-                    <div className="flex items-center gap-1">
+                    {/* finger-sized on a touchscreen; on a phone the row's own line, the edit actions at the end */}
+                    <div className="flex items-center gap-1 max-sm:w-full max-sm:justify-end coarse:[&>*]:h-10 coarse:[&>[aria-label]]:w-10">
                       <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Move up" disabled={idx === 0}
                         onClick={() => act(() => staffApi(`/api/calibration/sessions/${id}/samples`, { method: 'PUT', body: JSON.stringify({ order: swap(samples.map((x) => x.id), idx, idx - 1) }) }))}>
                         <ArrowUp className="h-4 w-4" />
