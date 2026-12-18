@@ -2,7 +2,8 @@
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Table2, BarChart3 } from 'lucide-react'
-import { quarter, type Results, type SampleStats } from '@/lib/calibration/stats'
+import { quarter, type ParticipantStats, type Results, type SampleStats } from '@/lib/calibration/stats'
+import { scaleValues } from '@/lib/calibration/forms'
 import { attributeRows } from '@/lib/calibration/attributes'
 import { isGraded, type Grading } from '@/lib/calibration/grading'
 import type { CalibrationForm, CupLayout, ScoreRow } from '@/lib/calibration/types'
@@ -13,6 +14,7 @@ import { AgreementList } from '../agreement-chart'
 import { AttributeGrid, AttributeRadar, GradingChart } from '../attribute-charts'
 import { SampleTabs } from '../sample-tabs'
 import { useI18n } from '../i18n-context'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { FlavorSunburst } from './flavor-sunburst'
 
 export interface ResultsSample {
@@ -102,15 +104,59 @@ function ticks([lo, hi]: [number, number], count = 5): number[] {
   return out
 }
 
-/** Each lot on one row: every cupper a dot, the table mean a tick, the reference a diamond, you a ring. */
-function ScoreStrip({ results, samples, people }: Pick<ResultsViewProps, 'results' | 'samples' | 'people'>) {
+const TOTAL = ' total'
+
+/** One lot's row on the strip: the totals, or one attribute's scores. */
+interface StripRow {
+  s: SampleStats
+  values: { by: string; v: number }[]
+  mean: number | null
+  sd: number | null
+  min: number | null
+  max: number | null
+  ref: number | null
+  n: number
+}
+
+function stripRows(results: Results, metric: string): StripRow[] {
+  return results.samples.map((s) => {
+    if (metric === TOTAL) {
+      return { s, values: s.totals.map((t) => ({ by: t.participant_id, v: t.total })), mean: s.mean, sd: s.sd, min: s.min, max: s.max, ref: s.host_mean, n: s.n }
+    }
+    const a = s.attributes.find((x) => x.attribute === metric)
+    const values = a?.values ?? []
+    return {
+      s,
+      values,
+      mean: a?.mean ?? null,
+      sd: a?.sd ?? null,
+      min: values.length ? Math.min(...values.map((x) => x.v)) : null,
+      max: values.length ? Math.max(...values.map((x) => x.v)) : null,
+      ref: a?.host ?? null,
+      n: a?.n ?? 0,
+    }
+  })
+}
+
+/**
+ * Each lot on one row: every cupper a dot, the table mean a tick, the
+ * reference a diamond, you a ring. The totals by default; one attribute at a
+ * time shows where the table split.
+ */
+function ScoreStrip({ results, form, samples, people }: Pick<ResultsViewProps, 'results' | 'form' | 'samples' | 'people'>) {
   const i = useI18n()
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null)
   const [table, setTable] = useState(false)
+  const [metric, setMetric] = useState(TOTAL)
   const personOf = new Map(people.map((p) => [p.id, p] as const))
   const me = people.find((p) => p.is_me)
-  const all = results.samples.flatMap((s) => s.totals.map((t) => t.total))
-  const domain = niceDomain(all, results.total_range)
+  const scored = form.attributes.filter((a) => a.scale.type !== 'boolean')
+  const picked = scored.find((a) => a.attribute === metric)
+  const rows = stripRows(results, picked ? picked.attribute : TOTAL)
+  const all = rows.flatMap((r) => r.values.map((t) => t.v))
+  const steps = picked ? scaleValues(picked.scale) : []
+  const range = picked ? { min: steps[0] ?? 0, max: steps[steps.length - 1] ?? 1 } : results.total_range
+  const domain = niceDomain(all, range)
   // Drawn at the box's real width so the text stays readable on a phone. Narrow
   // boxes put each lot's name above its row instead of beside it.
   const box = useRef<HTMLDivElement>(null)
@@ -134,16 +180,29 @@ function ScoreStrip({ results, samples, people }: Pick<ResultsViewProps, 'result
     const smp = samples.find((x) => x.id === s.sample_id)
     return smp ? (smp.hidden || !smp.name ? i.t('sample_n', { n: smp.position }) : `${smp.position}. ${smp.name}`) : ''
   }
-  const hasRef = results.samples.some((s) => s.host_mean !== null)
+  const hasRef = rows.some((r) => r.ref !== null)
 
   return (
     <Card
       title={i.t('scores_by_sample')}
-      hint={i.t('scores_by_sample_hint', { max: i.num(results.total_range.max) })}
+      hint={picked ? i.t('scores_by_sample_hint_attr', { attribute: picked.attribute }) : i.t('scores_by_sample_hint', { max: i.num(results.total_range.max) })}
       aside={
-        <button type="button" onClick={() => setTable((v) => !v)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border-[0.5px] border-border" aria-label={table ? 'Chart' : 'Table'} aria-pressed={table}>
-          {table ? <BarChart3 className="h-4 w-4" /> : <Table2 className="h-4 w-4" />}
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          {scored.length > 0 && (
+            <Select value={metric} onValueChange={(v) => { setMetric(v); setTip(null) }}>
+              <SelectTrigger aria-label={i.t('scores_by_sample')} className="h-9 w-[8.5rem] rounded-full text-[13px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={TOTAL}>{i.t('total')}</SelectItem>
+                {scored.map((a) => <SelectItem key={a.attribute} value={a.attribute}>{a.attribute}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )}
+          <button type="button" onClick={() => setTable((v) => !v)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border-[0.5px] border-border" aria-label={table ? 'Chart' : 'Table'} aria-pressed={table}>
+            {table ? <BarChart3 className="h-4 w-4" /> : <Table2 className="h-4 w-4" />}
+          </button>
+        </div>
       }
     >
       {all.length === 0 ? (
@@ -163,15 +222,15 @@ function ScoreStrip({ results, samples, people }: Pick<ResultsViewProps, 'result
               </tr>
             </thead>
             <tbody>
-              {results.samples.map((s) => (
-                <tr key={s.sample_id} className="border-t-[0.5px] border-border">
-                  <td className="max-w-[180px] truncate py-1.5 pr-2">{label(s)}</td>
-                  <td className="px-2 font-semibold">{i.num(quarter(s.mean))}</td>
-                  <td className="px-2">{i.num(s.sd)}</td>
-                  <td className="px-2">{s.min === null ? '–' : `${i.num(quarter(s.min))}–${i.num(quarter(s.max))}`}</td>
-                  <td className="px-2">{s.n}</td>
-                  {hasRef && <td className="px-2">{i.num(quarter(s.host_mean))}</td>}
-                  {me && <td className="px-2">{i.num(quarter(s.totals.find((t) => t.participant_id === me.id)?.total))}</td>}
+              {rows.map((r) => (
+                <tr key={r.s.sample_id} className="border-t-[0.5px] border-border">
+                  <td className="max-w-[180px] truncate py-1.5 pr-2">{label(r.s)}</td>
+                  <td className="px-2 font-semibold">{i.num(quarter(r.mean))}</td>
+                  <td className="px-2">{i.num(r.sd)}</td>
+                  <td className="px-2">{r.min === null ? '–' : `${i.num(quarter(r.min))}–${i.num(quarter(r.max))}`}</td>
+                  <td className="px-2">{r.n}</td>
+                  {hasRef && <td className="px-2">{i.num(quarter(r.ref))}</td>}
+                  {me && <td className="px-2">{i.num(quarter(r.values.find((t) => t.by === me.id)?.v))}</td>}
                 </tr>
               ))}
             </tbody>
@@ -186,12 +245,13 @@ function ScoreStrip({ results, samples, people }: Pick<ResultsViewProps, 'result
                 <text x={x(v)} y={12} textAnchor="middle" fontSize={11} className="fill-muted-foreground">{i.num(v, 1)}</text>
               </g>
             ))}
-            {results.samples.map((s, r) => {
+            {rows.map((row, r) => {
+              const s = row.s
               const cy = top + r * rowH + labelH + (rowH - labelH) / 2
-              const mine = me ? s.totals.find((t) => t.participant_id === me.id) : undefined
+              const mine = me ? row.values.find((t) => t.by === me.id) : undefined
               // Grades read to the nearest quarter point, the table's and the reference's too.
-              const avg = quarter(s.mean)
-              const ref = quarter(s.host_mean)
+              const avg = quarter(row.mean)
+              const ref = quarter(row.ref)
               return (
                 <g key={s.sample_id}>
                   {stacked ? (
@@ -199,23 +259,23 @@ function ScoreStrip({ results, samples, people }: Pick<ResultsViewProps, 'result
                   ) : (
                     <text x={0} y={cy} dominantBaseline="middle" fontSize={12.5} className="fill-foreground">{truncate(label(s), 21)}</text>
                   )}
-                  {s.min !== null && <line x1={x(s.min)} x2={x(s.max!)} y1={cy} y2={cy} stroke="currentColor" strokeOpacity={0.18} strokeWidth={2} strokeLinecap="round" />}
-                  {s.totals.map((t, k) => {
-                    const p = personOf.get(t.participant_id)
+                  {row.min !== null && <line x1={x(row.min)} x2={x(row.max!)} y1={cy} y2={cy} stroke="currentColor" strokeOpacity={0.18} strokeWidth={2} strokeLinecap="round" />}
+                  {row.values.map((t, k) => {
+                    const p = personOf.get(t.by)
                     if (p?.is_me) return null
                     const jitter = ((k % 5) - 2) * 3
                     const who = p?.name ? `${p.name}${p.company ? ` (${p.company})` : ''}` : p?.company ?? i.t('cuppers')
                     return (
                       <circle
-                        key={t.participant_id}
-                        cx={x(t.total)}
+                        key={t.by}
+                        cx={x(t.v)}
                         cy={cy + jitter}
                         r={5}
                         fill="var(--cal-dot)"
                         stroke="hsl(var(--card))"
                         strokeWidth={1.5}
-                        onPointerEnter={() => setTip({ x: x(t.total), y: cy + jitter, text: `${who}: ${i.num(quarter(t.total))}` })}
-                        onClick={() => setTip({ x: x(t.total), y: cy + jitter, text: `${who}: ${i.num(quarter(t.total))}` })}
+                        onPointerEnter={() => setTip({ x: x(t.v), y: cy + jitter, text: `${who}: ${i.num(quarter(t.v))}` })}
+                        onClick={() => setTip({ x: x(t.v), y: cy + jitter, text: `${who}: ${i.num(quarter(t.v))}` })}
                       />
                     )
                   })}
@@ -225,12 +285,12 @@ function ScoreStrip({ results, samples, people }: Pick<ResultsViewProps, 'result
                       onPointerEnter={() => setTip({ x: x(ref), y: cy, text: `${i.t('wolthers_reference')}: ${i.num(ref)}` })} />
                   )}
                   {mine && (
-                    <circle cx={x(mine.total)} cy={cy} r={7.5} fill="none" stroke="var(--cal-you)" strokeWidth={3}
-                      onPointerEnter={() => setTip({ x: x(mine.total), y: cy, text: `${i.t('you')}: ${i.num(quarter(mine.total))}` })} />
+                    <circle cx={x(mine.v)} cy={cy} r={7.5} fill="none" stroke="var(--cal-you)" strokeWidth={3}
+                      onPointerEnter={() => setTip({ x: x(mine.v), y: cy, text: `${i.t('you')}: ${i.num(quarter(mine.v))}` })} />
                   )}
                   <text x={W - right + 10} y={cy} dominantBaseline="middle" fontSize={12} className="fill-foreground tabular-nums">
                     <tspan fontWeight={600}>{i.num(avg)}</tspan>
-                    <tspan className="fill-muted-foreground" fontSize={11}>{s.sd !== null ? ` ±${i.num(s.sd, 1)}` : ''}</tspan>
+                    <tspan className="fill-muted-foreground" fontSize={11}>{row.sd !== null ? ` ±${i.num(row.sd, picked ? 2 : 1)}` : ''}</tspan>
                   </text>
                 </g>
               )
@@ -250,7 +310,18 @@ function ScoreStrip({ results, samples, people }: Pick<ResultsViewProps, 'result
 
 const truncate = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 
-/** Guest: how close they sat to the table. Staff: every cupper, closest first. */
+const signed = (n: number, fmt: (n: number) => string) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${fmt(Math.abs(n))}`
+
+/** The attribute a cupper is furthest from the table on, in one direction; none within a quarter point. */
+function furthestOn(p: ParticipantStats) {
+  const top = [...p.attributes].sort((a, b) => Math.abs(b.bias ?? 0) - Math.abs(a.bias ?? 0))[0]
+  return top && Math.abs(top.bias ?? 0) > 0.25 ? { attribute: top.attribute, bias: top.bias ?? 0 } : null
+}
+
+/**
+ * Guest: how close they sat to the table. Staff: every cupper, closest first.
+ * Distances are per attribute, in points of the form's scale.
+ */
 function CalibrationSummary({ results, people, mode }: Pick<ResultsViewProps, 'results' | 'people' | 'mode'>) {
   const i = useI18n()
   const me = people.find((p) => p.is_me)
@@ -259,22 +330,28 @@ function CalibrationSummary({ results, people, mode }: Pick<ResultsViewProps, 'r
     const mine = me ? byId.get(me.id) : undefined
     if (!mine || mine.mean_abs_dev === null) return null
     const bias = mine.bias ?? 0
-    const sentence = Math.abs(bias) < 0.25 ? i.t('bias_even') : bias > 0 ? i.t('bias_higher', { n: i.num(Math.abs(bias), 1) }) : i.t('bias_lower', { n: i.num(Math.abs(bias), 1) })
+    const sentence = Math.abs(bias) < 0.1 ? i.t('bias_even') : bias > 0 ? i.t('bias_higher', { n: i.num(Math.abs(bias)) }) : i.t('bias_lower', { n: i.num(Math.abs(bias)) })
+    const gap = furthestOn(mine)
     return (
       <Card title={i.t('your_calibration')}>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <p className="text-[32px] font-semibold leading-none tabular-nums">{i.num(mine.mean_abs_dev, 1)}</p>
+            <p className="text-[32px] font-semibold leading-none tabular-nums">{i.num(mine.mean_abs_dev)}</p>
             <p className="mt-1 text-[12px] text-muted-foreground">{i.t('distance_from_table')}</p>
           </div>
           {mine.host_abs_dev !== null && (
             <div>
-              <p className="text-[32px] font-semibold leading-none tabular-nums text-[var(--cal-ref)]">{i.num(mine.host_abs_dev, 1)}</p>
+              <p className="text-[32px] font-semibold leading-none tabular-nums text-[var(--cal-ref)]">{i.num(mine.host_abs_dev)}</p>
               <p className="mt-1 text-[12px] text-muted-foreground">{i.t('distance_from_reference')}</p>
             </div>
           )}
         </div>
         <p className="mt-3 text-[13px]">{sentence}</p>
+        {gap && (
+          <p className="mt-1 text-[13px]">
+            {i.t(gap.bias > 0 ? 'furthest_higher' : 'furthest_lower', { attribute: gap.attribute, n: i.num(Math.abs(gap.bias)) })}
+          </p>
+        )}
       </Card>
     )
   }
@@ -283,9 +360,12 @@ function CalibrationSummary({ results, people, mode }: Pick<ResultsViewProps, 'r
     .filter((r) => r.s && r.s.scored > 0)
     .sort((a, b) => (a.s!.mean_abs_dev ?? 99) - (b.s!.mean_abs_dev ?? 99))
   if (!rows.length) return null
-  const maxDev = Math.max(1, ...rows.map((r) => r.s!.mean_abs_dev ?? 0))
+  const maxDev = Math.max(0.5, ...rows.map((r) => r.s!.mean_abs_dev ?? 0))
   return (
-    <Card title="Calibration by cupper" hint="Average distance of each cupper's totals from the mean of the others. Closest to the table first.">
+    <Card
+      title="Calibration by cupper"
+      hint="How far each cupper's scores sit from the average of the others, attribute by attribute, in points of the form's scale. A high and a low don't cancel out. Closest to the table first."
+    >
       <div className="overflow-x-auto">
         <table className="w-full min-w-[560px] text-[13px] tabular-nums">
           <thead className="text-left text-[11px] text-muted-foreground">
@@ -295,12 +375,15 @@ function CalibrationSummary({ results, people, mode }: Pick<ResultsViewProps, 'r
               <th className="px-2 font-medium">Lots</th>
               <th className="w-[30%] px-2 font-medium">Distance from table</th>
               <th className="px-2 font-medium">Bias</th>
+              <th className="px-2 font-medium">Furthest on</th>
               <th className="px-2 font-medium">From reference</th>
               <th className="px-2 font-medium">Cups flagged</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ p, s }) => (
+            {rows.map(({ p, s }) => {
+              const gap = furthestOn(s!)
+              return (
               <tr key={p.id} className="border-t-[0.5px] border-border">
                 <td className="py-1.5 pr-2 font-medium">{p.name}{p.is_host && <span className="ml-1.5 rounded-full bg-[var(--cal-ref)]/15 px-1.5 text-[10px] font-semibold text-[var(--cal-ref)]">REF</span>}</td>
                 <td className="px-2 text-muted-foreground">{p.company ?? '–'}</td>
@@ -311,11 +394,13 @@ function CalibrationSummary({ results, people, mode }: Pick<ResultsViewProps, 'r
                     <span>{i.num(s!.mean_abs_dev, 2)}</span>
                   </span>
                 </td>
-                <td className="px-2">{s!.bias === null ? '–' : `${s!.bias > 0 ? '+' : ''}${i.num(s!.bias, 2)}`}</td>
+                <td className="px-2">{s!.bias === null ? '–' : signed(s!.bias, (n) => i.num(n))}</td>
+                <td className="whitespace-nowrap px-2">{gap ? <>{gap.attribute} <span className="text-muted-foreground">{signed(gap.bias, (n) => i.num(n))}</span></> : '–'}</td>
                 <td className="px-2">{i.num(s!.host_abs_dev, 2)}</td>
                 <td className="px-2">{s!.cups_flagged}</td>
               </tr>
-            ))}
+              )
+            })}
           </tbody>
         </table>
       </div>
@@ -524,7 +609,7 @@ export function ResultsView({ results, form, layout, samples, people, myScores =
     <FlatCards.Provider value={mode === 'guest'}>
       <div className="cal-viz space-y-3 sm:space-y-4">
         <CalibrationSummary results={results} people={people} mode={mode} />
-        <ScoreStrip results={results} samples={samples} people={people} />
+        <ScoreStrip results={results} form={form} samples={samples} people={people} />
         {mode === 'staff' && <StaffMatrix results={results} samples={samples} people={people} />}
 
         <SampleTabs

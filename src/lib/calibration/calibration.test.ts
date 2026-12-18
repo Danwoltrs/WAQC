@@ -305,9 +305,9 @@ describe('stats', () => {
         { id: 'g2', company: 'Dunkin', is_host: false, preference_order: [] },
       ],
       scores: [
-        row('s1', 'host', 20),
-        row('s1', 'g1', 22, { cup_defects: [{ cup: 2, defect: 'Earthy', intensity: 2 }], descriptors: [['Sweet', 'Brown Sugar', 'Honey']] }),
-        row('s1', 'g2', 18, { cup_defects: [{ cup: 2, defect: 'Earthy', intensity: 4 }], descriptors: [['Sweet', 'Brown Sugar', 'Honey'], ['Floral']] }),
+        row('s1', 'host', 20, { attributes: { Aroma: 3, Acidity: 3 } }),
+        row('s1', 'g1', 22, { attributes: { Aroma: 4, Acidity: 2 }, cup_defects: [{ cup: 2, defect: 'Earthy', intensity: 2 }], descriptors: [['Sweet', 'Brown Sugar', 'Honey']] }),
+        row('s1', 'g2', 18, { attributes: { Aroma: 3, Acidity: 3 }, cup_defects: [{ cup: 2, defect: 'Earthy', intensity: 4 }], descriptors: [['Sweet', 'Brown Sugar', 'Honey'], ['Floral']] }),
         row('s2', 'g1', 15),
         row('s2', 'removed', 99),
       ],
@@ -324,8 +324,15 @@ describe('stats', () => {
     expect(s1.by_company).toEqual([{ company: 'Dunkin', n: 2, mean: 20 }, { company: 'Wolthers', n: 1, mean: 20 }])
     expect(res.samples[1].n).toBe(1) // the removed participant's 99 is ignored
 
+    // Attribute by attribute: a point high on Aroma and a point low on Acidity
+    // put g1 a point from the table, though the two cancel out on average.
     const g1 = res.participants.find((p) => p.participant_id === 'g1')!
-    expect(g1).toMatchObject({ scored: 2, mean_abs_dev: 3, bias: 3, host_abs_dev: 2, cups_flagged: 1 })
+    expect(g1).toMatchObject({ scored: 2, mean_abs_dev: 1, bias: 0, host_abs_dev: 1, cups_flagged: 1 })
+    expect(g1.attributes).toEqual([
+      { attribute: 'Aroma', mean_abs_dev: 1, bias: 1 },
+      { attribute: 'Acidity', mean_abs_dev: 1, bias: -1 },
+    ])
+    expect(res.participants.find((p) => p.participant_id === 'g2')!).toMatchObject({ mean_abs_dev: 0.5, bias: 0 })
     expect(res.participants.find((p) => p.participant_id === 'host')!.host_abs_dev).toBeNull()
 
     expect(res.voters).toBe(2)

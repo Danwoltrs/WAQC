@@ -48,16 +48,24 @@ export interface SampleStats {
   preference: { points: number; mean_rank: number | null; first_votes: number }
 }
 
+/**
+ * How far a cupper sat from the table, attribute by attribute: on every lot,
+ * each attribute they scored against the mean of the others on it, in points
+ * of the attribute's scale. Totals would let a high acidity and a low body
+ * cancel out; attributes don't.
+ */
 export interface ParticipantStats {
   participant_id: string
   /** Lots with a total. */
   scored: number
-  /** Mean |own total - mean of the others| over the lots: lower is closer to the table. */
+  /** Mean |own score - mean of the others| per attribute, over every lot: lower is closer to the table. */
   mean_abs_dev: number | null
-  /** Mean (own total - mean of the others): above 0 scores higher than the table. */
+  /** Mean (own score - mean of the others) per attribute: above 0 scores higher than the table. */
   bias: number | null
-  /** Mean |own total - Wolthers reference|, when there is a reference and this is not a host. */
+  /** Mean |own score - Wolthers reference| per attribute, when there is a reference and this is not a host. */
   host_abs_dev: number | null
+  /** The same per attribute, in the form's order: where this cupper is furthest from the table. */
+  attributes: { attribute: string; mean_abs_dev: number | null; bias: number | null }[]
   cups_flagged: number
 }
 
@@ -257,26 +265,36 @@ export function buildResults(input: ResultsInput): Results {
       }
     })
 
+  // Yes / no attributes (clean cup and the like) have no distance to speak of.
+  const scaled = new Set(form.attributes.filter((a) => a.scale.type !== 'boolean').map((a) => a.attribute))
   const participants: ParticipantStats[] = input.participants.map((p) => {
-    const devs: number[] = []
+    const devs = new Map<string, number[]>()
     const hostDevs: number[] = []
     let scored = 0
     let flagged = 0
     for (const s of samples) {
-      const own = s.totals.find((t) => t.participant_id === p.id)
       flagged += (bySample.get(s.sample_id) ?? []).filter((r) => r.participant_id === p.id).reduce((n, r) => n + r.cup_defects.length, 0)
-      if (!own) continue
-      scored += 1
-      const others = s.totals.filter((t) => t.participant_id !== p.id).map((t) => t.total)
-      if (others.length > 0) devs.push(own.total - others.reduce((a, b) => a + b, 0) / others.length)
-      if (!p.is_host && s.host_mean !== null) hostDevs.push(Math.abs(own.total - s.host_mean))
+      if (s.totals.some((t) => t.participant_id === p.id)) scored += 1
+      for (const a of s.attributes) {
+        if (!scaled.has(a.attribute)) continue
+        const own = a.values.find((x) => x.by === p.id)
+        if (!own) continue
+        const others = a.values.filter((x) => x.by !== p.id).map((x) => x.v)
+        if (others.length > 0) devs.set(a.attribute, [...(devs.get(a.attribute) ?? []), own.v - others.reduce((x, y) => x + y, 0) / others.length])
+        const ref = a.values.filter((x) => hosts.has(x.by)).map((x) => x.v)
+        if (!p.is_host && ref.length > 0) hostDevs.push(Math.abs(own.v - ref.reduce((x, y) => x + y, 0) / ref.length))
+      }
     }
+    const all = [...devs.values()].flat()
     return {
       participant_id: p.id,
       scored,
-      mean_abs_dev: mean(devs.map(Math.abs)),
-      bias: mean(devs),
+      mean_abs_dev: mean(all.map(Math.abs)),
+      bias: mean(all),
       host_abs_dev: mean(hostDevs),
+      attributes: form.attributes
+        .filter((a) => devs.has(a.attribute))
+        .map((a) => ({ attribute: a.attribute, mean_abs_dev: mean(devs.get(a.attribute)!.map(Math.abs)), bias: mean(devs.get(a.attribute)!) })),
       cups_flagged: flagged,
     }
   })
