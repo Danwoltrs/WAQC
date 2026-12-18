@@ -1,7 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { sampleFieldPatch } from '@/lib/calibration/sample-fields'
 import { sanitizeGrading } from '@/lib/calibration/grading'
-import { SAMPLE_COLUMNS, db, fail, handle, json, loadSamples, loadSessionById, requireStaff, toSample } from '@/lib/calibration/server'
+import {
+  LOT_DETAILS_PENDING, SAMPLE_COLUMNS, SAMPLE_COLUMNS_BEFORE_DETAILS, db, fail, handle, json, loadSamples, loadSessionById, missingLotDetails, requireStaff,
+  toSample, withoutLotDetails,
+} from '@/lib/calibration/server'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,13 +26,15 @@ export const PATCH = handle('update sample', async (request: NextRequest, { para
   if ('grading' in body) update.grading = body.grading === null ? null : sanitizeGrading(body.grading, staff.name)
   if (Object.keys(update).length === 0) return fail('Nothing to update', 400)
 
-  const { data, error } = await d
-    .from('calibration_samples')
-    .update(update)
-    .eq('id', sampleId)
-    .eq('session_id', id)
-    .select(SAMPLE_COLUMNS)
-    .maybeSingle()
+  const write = (row: Record<string, unknown>, columns: string) =>
+    d.from('calibration_samples').update(row).eq('id', sampleId).eq('session_id', id).select(columns).maybeSingle()
+  let { data, error } = await write(update, SAMPLE_COLUMNS)
+  // Before migration 20261220000000: the lot saves without farm, producer and altitude
+  if (missingLotDetails(error)) {
+    const bare = withoutLotDetails([update])
+    if (!bare) return fail(LOT_DETAILS_PENDING, 409)
+    ;({ data, error } = await write(bare[0], SAMPLE_COLUMNS_BEFORE_DETAILS))
+  }
   if (error) throw new Error(error.message)
   if (!data) return fail('Not found', 404)
   return json({ sample: toSample(data) })

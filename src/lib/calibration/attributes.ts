@@ -198,5 +198,11 @@ export function deviationStep(v: number, ref: number | null): -2 | -1 | 0 | 1 | 
  */
 export function labelLines(label: string): string[] {
   const k = label.indexOf('/')
-  return k > 0 && label.length > 11 ? [label.slice(0, k + 1), label.slice(k + 1)] : [label]
+  if (k > 0 && label.length > 11) return [label.slice(0, k + 1), label.slice(k + 1)]
+  // A long Chinese or Japanese name breaks in the middle, as kana and hanzi may ("アフター" "テイスト")
+  if (k < 0 && label.length > 6 && /^[\u3000-\u9fff\uff00-\uffef]+$/.test(label)) {
+    const half = Math.ceil(label.length / 2)
+    return [label.slice(0, half), label.slice(half)]
+  }
+  return [label]
 }

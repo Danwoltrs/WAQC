@@ -8,6 +8,7 @@ import { scaleValues, snapScore } from '@/lib/calibration/forms'
 import { scaleWord } from '@/lib/calibration/attributes'
 import { DECIMAL_TYPING, parseDecimal } from '@/lib/decimal-input'
 import { cn } from '@/lib/utils'
+import { EnglishName } from '../attribute-charts'
 import { useI18n } from '../i18n-context'
 
 export interface AttributeInputProps {
@@ -111,11 +112,17 @@ export function AttributeInput({ attribute, value, onChange, disabled, onOpen }:
       aria-label={i.t('score_attribute', { name: label })}
       className="-my-2 inline-flex min-h-[40px] min-w-0 items-center gap-1 py-2 text-left text-[14px] font-semibold leading-tight"
     >
-      <span className="min-w-0">{breakAtSlash(label)}</span>
+      <span className="min-w-0">
+        {breakAtSlash(label)}
+        <EnglishName word={attribute.attribute} className="text-[11px]" />
+      </span>
       <ChevronUp aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
     </button>
   ) : (
-    <span className="min-w-0 text-[14px] font-semibold">{breakAtSlash(label)}</span>
+    <span className="min-w-0 text-[14px] font-semibold">
+      {breakAtSlash(label)}
+      <EnglishName word={attribute.attribute} className="text-[11px]" />
+    </span>
   )
 
   if (scale.type === 'wording') {
@@ -250,12 +257,16 @@ export function AttributeRow({ attribute, value, onChange, disabled, onOpen, wor
       type="button"
       onClick={onOpen}
       aria-label={i.t('score_attribute', { name: label })}
-      className="min-w-0 text-left text-[14px] font-medium underline decoration-muted-foreground/50 decoration-dotted underline-offset-4 hover:decoration-foreground"
+      className="min-w-0 text-left text-[14px] font-medium"
     >
-      {label}
+      <span className="underline decoration-muted-foreground/50 decoration-dotted underline-offset-4 hover:decoration-foreground">{label}</span>
+      <EnglishName word={attribute.attribute} className="text-[11px]" />
     </button>
   ) : (
-    <span className="min-w-0 text-[14px] font-medium">{label}</span>
+    <span className="min-w-0 text-[14px] font-medium">
+      {label}
+      <EnglishName word={attribute.attribute} className="text-[11px]" />
+    </span>
   )
   const range = scale.type === 'numeric' ? `${i.num(values[0])}–${i.num(values[values.length - 1])}` : ''
 

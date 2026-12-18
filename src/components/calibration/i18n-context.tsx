@@ -3,13 +3,15 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import { buildLabels, type LabelGeo } from '@/components/cupping/cva/wheel/labels'
 import {
-  defectTerm, formatNumber, formTerm, roleTerm, t, wheelLeaf, wheelTerm, type Locale, type UiKey,
+  defectTerm, formEnglish, formatNumber, formTerm, roleTerm, t, wheelLeaf, wheelTerm, type Locale, type UiKey,
 } from '@/lib/calibration/i18n'
 
 export interface CalibrationI18n {
   locale: Locale
   t: (key: UiKey, vars?: Record<string, string | number>) => string
   form: (word: string) => string
+  /** The English under an attribute's name in Chinese and Japanese; null otherwise. */
+  formEn: (word: string) => string | null
   defect: (word: string) => string
   role: (role: string) => string
   wheel: (name: string) => string
@@ -36,6 +38,7 @@ export function makeI18n(locale: Locale): CalibrationI18n {
     locale,
     t: (key, vars) => t(locale, key, vars),
     form: (w) => formTerm(locale, w),
+    formEn: (w) => formEnglish(locale, w),
     defect: (w) => defectTerm(locale, w),
     role: (r) => roleTerm(locale, r),
     wheel: (n) => wheelTerm(locale, n),

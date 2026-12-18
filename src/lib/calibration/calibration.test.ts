@@ -708,6 +708,8 @@ describe('calibration report', () => {
     // Axis and column names break after their slash, never mid-word.
     expect(labelLines('Fragrance/Aroma')).toEqual(['Fragrance/', 'Aroma'])
     expect(labelLines('Body')).toEqual(['Body'])
+    expect(labelLines('アフターテイスト')).toEqual(['アフター', 'テイスト'])
+    expect(labelLines('ボディ')).toEqual(['ボディ'])
     expect(labelLines('Rioy/Rio')).toEqual(['Rioy/Rio'])
   })
 

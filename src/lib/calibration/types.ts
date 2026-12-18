@@ -122,13 +122,18 @@ export interface CalibrationSample {
   id: string
   position: number
   name: string
+  farm: string | null
+  producer: string | null
   origin: string | null
   region: string | null
   exporter: string | null
   reference: string | null
+  /** One variety or several, comma separated ("Yellow Catuaí, Mundo Novo"). */
   variety: string | null
   process: string | null
   crop_year: string | null
+  /** Metres above sea level: "1250" or a range "1100–1250". */
+  altitude: string | null
   screen: string | null
   quality: string | null
   notes: string | null

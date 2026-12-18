@@ -19,6 +19,7 @@ import { useToast } from '@/hooks/use-toast'
 import { scalesNote } from '@/lib/calibration/forms'
 import { isGraded, type Grading } from '@/lib/calibration/grading'
 import { LOCALE_NAMES, LOCALES, type Locale } from '@/lib/calibration/i18n'
+import { farmBesideName, formatAltitude } from '@/lib/calibration/lot-facts'
 import type { CalibrationSample, SessionStatus } from '@/lib/calibration/types'
 import { CalibrationI18nProvider } from '../i18n-context'
 import { ResultsView } from '../results/results-view'
@@ -55,7 +56,9 @@ function gradingSummary(g: Grading | null): string | null {
 }
 
 /** Shown under the lot name; the quality sits beside it. */
-const FACT_KEYS: (keyof CalibrationSample)[] = ['origin', 'region', 'exporter', 'reference', 'variety', 'process', 'crop_year', 'screen']
+const lotFacts = (s: CalibrationSample): string[] =>
+  [farmBesideName(s), s.producer, s.origin, s.region, formatAltitude('en', s.altitude), s.variety, s.process, s.crop_year, s.screen, s.exporter, s.reference]
+    .filter((v): v is string => !!v)
 
 export function SessionDetailView({ id }: { id: string }) {
   const router = useRouter()
@@ -287,7 +290,7 @@ export function SessionDetailView({ id }: { id: string }) {
           ) : (
             <ul className="divide-y rounded-lg border bg-card">
               {samples.map((s, idx) => {
-                const facts = FACT_KEYS.map((k) => s[k]).filter((v): v is string => typeof v === 'string' && !!v)
+                const facts = lotFacts(s)
                 const g = gradingSummary(s.grading)
                 const ps = perSample.find((p) => p.sample_id === s.id)
                 return (
@@ -496,8 +499,8 @@ function swap(ids: string[], a: number, b: number): string[] {
 
 function pickText(s: CalibrationSample): SampleText {
   return {
-    name: s.name, origin: s.origin, region: s.region, exporter: s.exporter, reference: s.reference, variety: s.variety,
-    process: s.process, crop_year: s.crop_year, screen: s.screen, quality: s.quality, notes: s.notes,
+    name: s.name, farm: s.farm, producer: s.producer, origin: s.origin, region: s.region, exporter: s.exporter, reference: s.reference,
+    variety: s.variety, process: s.process, crop_year: s.crop_year, altitude: s.altitude, screen: s.screen, quality: s.quality, notes: s.notes,
   }
 }
 

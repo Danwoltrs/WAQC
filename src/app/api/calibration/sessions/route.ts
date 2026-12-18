@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { newSessionCode } from '@/lib/calibration/tokens'
-import { cleanText, db, fail, handle, json, requireStaff, sanitizeLocale, toSession } from '@/lib/calibration/server'
+import { cleanText, db, fail, handle, insertLots, json, requireStaff, sanitizeLocale, toSession } from '@/lib/calibration/server'
 import { MAX_CUPS, isCupLayout } from '@/lib/calibration/types'
 import { sampleFields } from '@/lib/calibration/sample-fields'
 import { cleanCompanies, resolveForm } from '@/lib/calibration/session-input'
@@ -91,8 +91,9 @@ export const POST = handle('create session', async (request: NextRequest) => {
     })
     .filter(Boolean)
   if (rows.length) {
-    const { error } = await d.from('calibration_samples').insert(rows)
-    if (error) throw new Error(error.message)
+    // The session and its lots stand either way; farm, producer and altitude wait for the migration
+    const pending = await insertLots(d, rows, { lossy: true })
+    if (pending) return json({ id: session.id, warning: pending }, 201)
   }
 
   return json({ id: session.id }, 201)

@@ -5,6 +5,7 @@ import { serviceRoleClient } from '@/lib/supabase-service'
 import { accessKindForUser, fetchAccessKind } from '@/lib/auth/access-kind'
 import { REQUEST_COLUMNS, toCompanyRequest, type CompanyRequest } from './company-requests'
 import { parseForm } from './forms'
+import { LOT_DETAIL_FIELDS } from './sample-fields'
 import { buildReport, type CalibrationReport } from './report'
 import { keeperOf, samePerson, scoreMoves } from './seats'
 import { canonicalSlug, isSessionId, matchSlug, parseSessionSlug } from './slug'
@@ -113,7 +114,45 @@ const SESSION_COLUMNS =
   'id, code, title, session_date, location, laboratory_id, status, blind, cups_per_sample, cup_layout, form, show_grading, share_results, default_locale, notes, created_at, opened_at, revealed_at, closed_at, deleted_at'
 
 export const SAMPLE_COLUMNS =
+  'id, session_id, position, name, farm, producer, origin, region, exporter, reference, variety, process, crop_year, altitude, screen, quality, notes, grading'
+
+/** The lot columns before migration 20261220000000 added farm, producer and altitude. */
+export const SAMPLE_COLUMNS_BEFORE_DETAILS =
   'id, session_id, position, name, origin, region, exporter, reference, variety, process, crop_year, screen, quality, notes, grading'
+
+/** The database has not had migration 20261220000000 (farm, producer, altitude) yet. */
+export function missingLotDetails(error: { message?: string } | null | undefined): boolean {
+  const m = error?.message ?? ''
+  return /\b(farm|producer|altitude)\b/.test(m) && /does not exist|schema cache/i.test(m)
+}
+
+export const LOT_DETAILS_PENDING = 'Farm, producer and altitude can be saved once the database is updated (migration 20261220000000).'
+
+/**
+ * Lots as rows to write, without farm, producer and altitude for a database
+ * not yet migrated; null when one of them holds something that would be lost.
+ */
+export function withoutLotDetails<R extends Record<string, unknown>>(rows: R[], { lossy = false } = {}): R[] | null {
+  if (!lossy && rows.some((r) => LOT_DETAIL_FIELDS.some((k) => r[k] != null))) return null
+  return rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !(LOT_DETAIL_FIELDS as readonly string[]).includes(k))) as R)
+}
+
+/**
+ * Insert lots, falling back to the columns before migration 20261220000000
+ * while it has not run. Returns what to tell the user when farm, producer or
+ * altitude could not be kept: then nothing is written, or with `lossy` the
+ * lots are written without them.
+ */
+export async function insertLots(d: Db, rows: Record<string, unknown>[], { lossy = false } = {}): Promise<string | null> {
+  const { error } = await d.from('calibration_samples').insert(rows)
+  if (!error) return null
+  if (!missingLotDetails(error)) throw new Error(error.message)
+  const bare = withoutLotDetails(rows, { lossy })
+  if (!bare) return LOT_DETAILS_PENDING
+  const { error: again } = await d.from('calibration_samples').insert(bare)
+  if (again) throw new Error(again.message)
+  return withoutLotDetails(rows) ? null : LOT_DETAILS_PENDING
+}
 
 export const PARTICIPANT_COLUMNS =
   'id, session_id, display_name, company_name, session_company_id, is_host, locale, preference_order, preference_note, joined_at, last_seen_at, account_id, removed_at'
@@ -151,6 +190,8 @@ export function toSample(row: any): CalibrationSample {
     id: row.id,
     position: row.position,
     name: row.name,
+    farm: row.farm ?? null,
+    producer: row.producer ?? null,
     origin: row.origin ?? null,
     region: row.region ?? null,
     exporter: row.exporter ?? null,
@@ -158,6 +199,7 @@ export function toSample(row: any): CalibrationSample {
     variety: row.variety ?? null,
     process: row.process ?? null,
     crop_year: row.crop_year ?? null,
+    altitude: row.altitude ?? null,
     screen: row.screen ?? null,
     quality: row.quality ?? null,
     notes: row.notes ?? null,
@@ -275,7 +317,9 @@ export async function loadCompanyRequests(d: Db, sessionId: string): Promise<Com
 }
 
 export async function loadSamples(d: Db, sessionId: string): Promise<CalibrationSample[]> {
-  const { data, error } = await d.from('calibration_samples').select(SAMPLE_COLUMNS).eq('session_id', sessionId).order('position')
+  const read = (columns: string) => d.from('calibration_samples').select(columns).eq('session_id', sessionId).order('position')
+  let { data, error } = await read(SAMPLE_COLUMNS)
+  if (missingLotDetails(error)) ({ data, error } = await read(SAMPLE_COLUMNS_BEFORE_DETAILS))
   if (error) throw new Error(`calibration samples read failed: ${error.message}`)
   return (data ?? []).map(toSample)
 }
@@ -549,8 +593,8 @@ export function guestSample(s: CalibrationSample, session: CalibrationSession): 
   const showGrading = revealed || (session.show_grading && !session.blind)
   if (hidden) {
     return {
-      id: s.id, position: s.position, name: '', origin: null, region: null, exporter: null, reference: null, variety: null,
-      process: null, crop_year: null, screen: null, quality: null, notes: null, grading: null, hidden: true,
+      id: s.id, position: s.position, name: '', farm: null, producer: null, origin: null, region: null, exporter: null, reference: null,
+      variety: null, process: null, crop_year: null, altitude: null, screen: null, quality: null, notes: null, grading: null, hidden: true,
     }
   }
   return { ...s, grading: showGrading ? s.grading : null, hidden: false }

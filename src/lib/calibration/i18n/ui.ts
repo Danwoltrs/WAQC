@@ -96,6 +96,10 @@ const en = {
 
   origin: 'Origin',
   region: 'Region',
+  farm: 'Farm',
+  producer: 'Producer',
+  altitude: 'Altitude',
+  altitude_value: '{alt} masl',
   exporter: 'Exporter',
   reference: 'Reference',
   variety: 'Variety',
@@ -303,6 +307,10 @@ const pt: Dict = {
 
   origin: 'Origem',
   region: 'Região',
+  farm: 'Fazenda',
+  producer: 'Produtor',
+  altitude: 'Altitude',
+  altitude_value: '{alt} m',
   exporter: 'Exportador',
   reference: 'Referência',
   variety: 'Variedade',
@@ -507,6 +515,10 @@ const zh: Dict = {
 
   origin: '产地',
   region: '产区',
+  farm: '庄园',
+  producer: '生产者',
+  altitude: '海拔',
+  altitude_value: '{alt} 米',
   exporter: '出口商',
   reference: '编号',
   variety: '品种',
@@ -711,6 +723,10 @@ const ja: Dict = {
 
   origin: '生産国',
   region: '地域',
+  farm: '農園',
+  producer: '生産者',
+  altitude: '標高',
+  altitude_value: '{alt} m',
   exporter: '輸出業者',
   reference: '参照番号',
   variety: '品種',

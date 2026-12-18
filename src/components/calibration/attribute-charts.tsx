@@ -22,6 +22,12 @@ import { useI18n } from './i18n-context'
  * scale with their font size; the PDF draws the same.
  */
 
+/** The English name under an attribute in Chinese and Japanese, small. */
+export function EnglishName({ word, className }: { word: string; className?: string }) {
+  const en = useI18n().formEn(word)
+  return en ? <span className={cn('block text-[0.72em] font-normal leading-[1.2] text-muted-foreground', className)}>{en}</span> : null
+}
+
 /* ---------- personal: radar with the table's range ---------- */
 
 const W = 380
@@ -67,12 +73,15 @@ function Radar({ rows, label = LABEL }: { rows: AttributeRow[]; label?: number }
         const [x, y] = radarXY(k, n, 1, R + 8, CX, CY)
         const dx = x - CX
         const lines = labelLines(i.form(r.attribute))
+        const en = i.formEn(r.attribute)
+        const all = en ? [...lines, en] : lines
         const mid = Math.abs(dx) < R * 0.3
         const anchor = mid ? 'middle' : dx > 0 ? 'start' : 'end'
-        const first = mid ? (y < CY ? y - 4 - (lines.length - 1) * label * 1.15 : y + label) : y + label * 0.35 - ((lines.length - 1) * label * 1.15) / 2
+        const first = mid ? (y < CY ? y - 4 - (all.length - 1) * label * 1.15 : y + label) : y + label * 0.35 - ((all.length - 1) * label * 1.15) / 2
         return (
           <text key={`l${k}`} x={x} y={first} textAnchor={anchor} fontSize={label} className="fill-muted-foreground">
             {lines.map((l, j) => <tspan key={j} x={x} dy={j ? label * 1.15 : 0}>{l}</tspan>)}
+            {en && <tspan x={x} dy={label * 1.1} fontSize={label * 0.74} fillOpacity={0.75}>{en}</tspan>}
           </text>
         )
       })}
@@ -127,7 +136,8 @@ export function ScoreRadar({ form, scores, className }: { form: Pick<Calibration
       {rows.map((r, k) => {
         const [x, y] = radarXY(k, n, 1, MR + 10, MCX, MCY)
         const dx = x - MCX
-        const lines = labelLines(i.form(r.attribute))
+        const en = i.formEn(r.attribute)
+        const lines = [...labelLines(i.form(r.attribute)), ...(en ? [en] : [])]
         const all = r.me === null ? lines : [...lines, i.num(r.me)]
         const mid = Math.abs(dx) < MR * 0.3
         const anchor = mid ? 'middle' : dx > 0 ? 'start' : 'end'
@@ -135,7 +145,15 @@ export function ScoreRadar({ form, scores, className }: { form: Pick<Calibration
         return (
           <text key={`l${k}`} x={x} y={first} textAnchor={anchor} fontSize={LABEL}>
             {all.map((l, j) => (
-              <tspan key={j} x={x} dy={j ? LABEL * 1.2 : 0} className={r.me !== null && j === all.length - 1 ? 'fill-foreground font-semibold' : 'fill-muted-foreground'}>{l}</tspan>
+              <tspan
+                key={j}
+                x={x}
+                dy={j ? LABEL * 1.2 : 0}
+                fontSize={en && j === lines.length - 1 ? LABEL * 0.78 : undefined}
+                className={r.me !== null && j === all.length - 1 ? 'fill-foreground font-semibold' : 'fill-muted-foreground'}
+              >
+                {l}
+              </tspan>
             ))}
           </text>
         )
@@ -166,7 +184,10 @@ function ValuesTable({ rows, compact = false }: { rows: AttributeRow[]; compact?
           const range = valueRange(r)
           return (
             <tr key={r.attribute} className="border-b-[0.5px] border-border">
-              <td className={cn('pr-[0.4em]', compact ? 'py-[0.18em]' : 'py-[0.3em]')}>{i.form(r.attribute)}</td>
+              <td className={cn('pr-[0.4em] leading-[1.15]', compact ? 'py-[0.18em]' : 'py-[0.3em]')}>
+                {i.form(r.attribute)}
+                <EnglishName word={r.attribute} />
+              </td>
               <td className="px-[0.4em] text-right font-semibold">{i.num(r.mean)}</td>
               {hasRef && <td className="px-[0.4em] text-right text-[var(--cal-ref)]">{i.num(r.host)}</td>}
               {hasMe && <td className="px-[0.4em] text-right font-semibold text-[var(--cal-you)]">{i.num(r.me)}</td>}
@@ -272,6 +293,7 @@ export function AttributeGrid({ rows, people, showNames = true, className }: { r
           {rows.map((r) => (
             <span key={r.attribute} className="self-end pb-[0.2em] text-center text-[0.72em] leading-[1.2] text-muted-foreground [overflow-wrap:anywhere]">
               {labelLines(i.form(r.attribute)).map((l, j) => <span key={j} className="block">{l}</span>)}
+              <EnglishName word={r.attribute} />
             </span>
           ))}
           {scored.map((p) => {

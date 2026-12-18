@@ -12,25 +12,35 @@ import {
   SIEVES, defectTemplate, defectTemplateOptions, emptyGrading, greenAspectOptions, roastAspectOptions, type Grading,
 } from '@/lib/calibration/grading'
 import type { CalibrationSample } from '@/lib/calibration/types'
+import { VarietyPicker } from './variety-picker'
 import { calculatePrimaryDefects, calculateSecondaryDefects } from '@/types/defect-configuration'
 
-export type SampleText = Pick<CalibrationSample, 'name' | 'origin' | 'region' | 'exporter' | 'reference' | 'variety' | 'process' | 'crop_year' | 'screen' | 'quality' | 'notes'>
+export type SampleText = Pick<
+  CalibrationSample,
+  'name' | 'farm' | 'producer' | 'origin' | 'region' | 'exporter' | 'reference' | 'variety' | 'process' | 'crop_year' | 'altitude' | 'screen' | 'quality' | 'notes'
+>
 
-const FIELDS: { key: keyof SampleText; label: string; placeholder?: string; wide?: boolean }[] = [
+type Field = { key: Exclude<keyof SampleText, 'variety' | 'notes'>; label: string; hint?: string; placeholder?: string }
+
+/** In the order the dialog lays them out, two to a row. */
+const FIELDS: Field[] = [
   { key: 'name', label: 'Lot name', placeholder: 'Cerrado NY2 17/18 fine cup' },
   { key: 'quality', label: 'Quality', placeholder: 'NY2 fine cup' },
+  { key: 'farm', label: 'Farm', placeholder: 'Fazenda Santa Inês' },
+  { key: 'producer', label: 'Producer', placeholder: 'Producer or cooperative' },
   { key: 'origin', label: 'Origin', placeholder: 'Brazil' },
   { key: 'region', label: 'Region', placeholder: 'Cerrado Mineiro' },
-  { key: 'exporter', label: 'Exporter', placeholder: 'Exporter name' },
-  { key: 'reference', label: 'Reference', placeholder: "Exporter's or buyer's reference" },
-  { key: 'variety', label: 'Variety', placeholder: 'Mundo Novo, Catuai' },
+  { key: 'altitude', label: 'Altitude', hint: 'masl', placeholder: '1100–1250' },
   { key: 'process', label: 'Process', placeholder: 'Natural' },
   { key: 'crop_year', label: 'Crop', placeholder: '25/26' },
   { key: 'screen', label: 'Screen', placeholder: '17/18' },
+  { key: 'exporter', label: 'Exporter', placeholder: 'Exporter name' },
+  { key: 'reference', label: 'Reference', placeholder: "Exporter's or buyer's reference" },
 ]
 
 export const emptySampleText = (): SampleText => ({
-  name: '', origin: null, region: null, exporter: null, reference: null, variety: null, process: null, crop_year: null, screen: null, quality: null, notes: null,
+  name: '', farm: null, producer: null, origin: null, region: null, exporter: null, reference: null, variety: null, process: null,
+  crop_year: null, altitude: null, screen: null, quality: null, notes: null,
 })
 
 /** Add or edit a lot's details: what the guests see (unless blind) and what the cards print. */
@@ -82,11 +92,18 @@ export function SampleDialog({
           </DialogHeader>
           <div className="grid gap-3 sm:grid-cols-2">
             {FIELDS.map((f) => (
-              <div key={f.key} className={f.wide ? 'space-y-1.5 sm:col-span-2' : 'space-y-1.5'}>
-                <Label htmlFor={`smp-${f.key}`}>{f.label}</Label>
+              <div key={f.key} className="space-y-1.5">
+                <Label htmlFor={`smp-${f.key}`}>
+                  {f.label}
+                  {f.hint && <span className="ml-1 font-normal text-muted-foreground">({f.hint})</span>}
+                </Label>
                 <Input id={`smp-${f.key}`} value={v[f.key] ?? ''} placeholder={f.placeholder} onChange={(e) => setV({ ...v, [f.key]: e.target.value })} />
               </div>
             ))}
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="smp-variety">Varieties</Label>
+              <VarietyPicker id="smp-variety" value={v.variety} onChange={(variety) => setV({ ...v, variety })} />
+            </div>
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="smp-notes">Notes for the guests</Label>
               <Textarea id="smp-notes" rows={2} value={v.notes ?? ''} onChange={(e) => setV({ ...v, notes: e.target.value })} />

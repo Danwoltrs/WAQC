@@ -2,7 +2,7 @@ import React from 'react'
 import { Circle, Document, Image, Page, Path, StyleSheet, Svg, Text, View, type Styles } from '@react-pdf/renderer'
 import { PALETTE } from '@/components/cupping/cva/wheel/palette'
 import { MAX_DOTS, dots, mixWhite, splitRows, wedgeCounts, wedgeDepth, type Dot } from '@/lib/calibration/agreement'
-import { LOCALE_TAGS, defectTerm, formTerm, formatNumber, roleTerm, t, wheelLeaf, type Locale } from '@/lib/calibration/i18n'
+import { LOCALE_TAGS, defectTerm, formEnglish, formTerm, formatNumber, roleTerm, t, wheelLeaf, type Locale } from '@/lib/calibration/i18n'
 import {
   canRadar, deviationStep, labelLines, radarGrid, radarPath, radarRows, radarXY, scalePos, valueRange, type AttributeRow,
 } from '@/lib/calibration/attributes'
@@ -11,6 +11,7 @@ import { NODES, VIEW, arcPathD } from '@/lib/cva/flavor-wheel-data'
 import type { CalibrationReport, ReportLot, ReportNote, ReportPerson } from '@/lib/calibration/report'
 import type { CalibrationSample, CupLayout } from '@/lib/calibration/types'
 import { CUP_CLEAN, CUP_CLEAN_EDGE, CUP_REJECTED, cupMapGeometry, cupParts, cuppersPrefix } from '@/lib/calibration/cup-map'
+import { lotFactsLine } from '@/lib/calibration/lot-facts'
 import { noteTerms, tallyTerms, type NoteTerm } from '@/lib/calibration/note-terms'
 
 /**
@@ -148,11 +149,6 @@ function lotTitle(locale: Locale, sample: CalibrationSample, showLots: boolean):
   return showLots && sample.name ? sample.name : t(locale, 'sample_n', { n: sample.position })
 }
 
-function lotFacts(sample: CalibrationSample): string {
-  return [[sample.origin, sample.region].filter(Boolean).join(', '), sample.exporter, sample.process, sample.crop_year, sample.quality]
-    .filter(Boolean)
-    .join(' · ')
-}
 
 function Logo({ logo, style }: { logo: string | null; style: Style }) {
   // eslint-disable-next-line jsx-a11y/alt-text -- react-pdf images take no alt
@@ -442,7 +438,7 @@ function CoverPage({ report, locale, showLots, logo, page }: { report: Calibrati
       {report.lots.length > 0 && (
         <View style={s.contents}>
           {report.lots.map((l) => {
-            const facts = showLots ? lotFacts(l.sample) : ''
+            const facts = showLots ? lotFactsLine(locale, l.sample) : ''
             return (
               <View key={l.sample.id} style={s.contentsRow} wrap={false}>
                 <Text style={s.contentsN}>{l.sample.position}</Text>
@@ -465,7 +461,7 @@ function LotPage({ lot, layout, locale, showNames, showLots, logo, page, session
 }) {
   const sample = lot.sample
   const title = lotTitle(locale, sample, showLots)
-  const facts = showLots ? lotFacts(sample) : ''
+  const facts = showLots ? lotFactsLine(locale, sample) : ''
   // a tally of one note would only repeat it
   const tally = lot.notes.length > 1
   return (
@@ -555,7 +551,8 @@ function RadarView({ rows, locale }: { rows: AttributeRow[]; locale: Locale }) {
         const [x, y] = radarXY(k, n, 1, RADAR_R + 6, cx, cy)
         const dx = x - cx
         const lines = headerLines(formTerm(locale, r.attribute), LABEL_W / 7.6)
-        const lh = lines.length * 7.5 * 1.2
+        const en = formEnglish(locale, r.attribute)
+        const lh = lines.length * 7.5 * 1.2 + (en ? 6 * 1.2 : 0)
         const side = Math.abs(dx) < RADAR_R * 0.3 ? 'mid' : dx > 0 ? 'right' : 'left'
         const top = side === 'mid' ? (y < cy ? y - lh - 1 : y + 1) : y - lh / 2
         const left = side === 'mid' ? x - LABEL_W / 2 : side === 'right' ? x + 1 : x - 1 - LABEL_W
@@ -564,6 +561,7 @@ function RadarView({ rows, locale }: { rows: AttributeRow[]; locale: Locale }) {
             {lines.map((line, j) => (
               <Text key={j} style={{ fontSize: 7.5, color: MUTED, lineHeight: 1.2, textAlign: side === 'mid' ? 'center' : side === 'right' ? 'left' : 'right' }}>{line}</Text>
             ))}
+            {en && <Text style={{ fontSize: 6, color: MUTED, lineHeight: 1.2, textAlign: side === 'mid' ? 'center' : side === 'right' ? 'left' : 'right' }}>{en}</Text>}
           </View>
         )
       })}
@@ -578,6 +576,12 @@ function LineKey({ color, label, band = false }: { color: string; label: string;
       <Text>{label}</Text>
     </View>
   )
+}
+
+/** The English under an attribute's name in Chinese and Japanese. */
+function EnglishName({ locale, word, size, center = false }: { locale: Locale; word: string; size: number; center?: boolean }) {
+  const en = formEnglish(locale, word)
+  return en ? <Text style={{ fontSize: size, color: MUTED, lineHeight: 1.2, textAlign: center ? 'center' : 'left' }}>{en}</Text> : null
 }
 
 /** Personal calibration: the radar with the table's range, the numbers beside it. */
@@ -606,7 +610,11 @@ function AttributeRadar({ rows, locale }: { rows: AttributeRow[]; locale: Locale
             return (
               <View key={r.attribute} style={{ flexDirection: 'row', paddingVertical: 3.5, borderBottomWidth: 0.5, borderBottomColor: RULE, alignItems: 'center' }} wrap={false}>
                 <View style={{ flex: 1, paddingRight: 4 }}>
-                  {labelLines(formTerm(locale, r.attribute)).map((l, j) => <Text key={j} style={{ fontSize: 8, lineHeight: 1.25 }}>{l}</Text>)}
+                  {/* a Chinese or Japanese name has the row to itself, the English under it */}
+                  {(cjk(locale) ? [formTerm(locale, r.attribute)] : labelLines(formTerm(locale, r.attribute))).map((l, j) => (
+                    <Text key={j} style={{ fontSize: 8, lineHeight: 1.25 }}>{l}</Text>
+                  ))}
+                  <EnglishName locale={locale} word={r.attribute} size={6.5} />
                 </View>
                 <Text style={{ width: cols.table, textAlign: 'right', fontSize: 8.5, fontWeight: 700 }}>{n(r.mean)}</Text>
                 {hasRef && <Text style={{ width: cols.ref, textAlign: 'right', fontSize: 8.5, color: REF }}>{n(r.host)}</Text>}
@@ -677,6 +685,7 @@ function AttributeGrid({ rows, people, locale, showNames }: { rows: AttributeRow
       {row('head', <Text> </Text>, rows.map((r) => (
         <View key={r.attribute} style={{ width: colW, paddingHorizontal: 2 }}>
           {headerLines(formTerm(locale, r.attribute), (colW - 4) / 7.05).map((l, j) => <Text key={j} style={{ fontSize: 7, color: MUTED, textAlign: 'center', lineHeight: 1.2 }}>{l}</Text>)}
+          <EnglishName locale={locale} word={r.attribute} size={5.5} center />
         </View>
       )))}
       {scored.map((p) => {

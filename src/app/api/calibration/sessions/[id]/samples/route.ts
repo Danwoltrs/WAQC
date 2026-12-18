@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { sampleFields } from '@/lib/calibration/sample-fields'
-import { db, fail, handle, json, loadSamples, loadSessionById, requireStaff } from '@/lib/calibration/server'
+import { db, fail, handle, insertLots, json, loadSamples, loadSessionById, requireStaff } from '@/lib/calibration/server'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,8 +26,8 @@ export const POST = handle('add samples', async (request: NextRequest, { params 
   const existing = await loadSamples(d, id)
   if (existing.length + fields.length > MAX_LOTS) return fail(`A session holds at most ${MAX_LOTS} lots`, 400)
   const start = existing.reduce((m, s) => Math.max(m, s.position), 0)
-  const { error } = await d.from('calibration_samples').insert(fields.map((f, i) => ({ ...f, session_id: id, position: start + i + 1 })))
-  if (error) throw new Error(error.message)
+  const pending = await insertLots(d, fields.map((f, i) => ({ ...f, session_id: id, position: start + i + 1 })))
+  if (pending) return fail(pending, 409)
   return json({ samples: await loadSamples(d, id) }, 201)
 })
 

@@ -6,22 +6,30 @@ import QRCode from 'qrcode'
 import { PrintPreviewDialog } from '@/components/print/print-preview-dialog'
 import { Segmented } from '@/components/ui/segmented'
 import { CalibrationCardsDocument, type CalibrationCardData } from '@/components/pdf/calibration-sample-cards'
+import { farmBesideName, formatAltitude } from '@/lib/calibration/lot-facts'
 import type { CalibrationSample, CalibrationSession } from '@/lib/calibration/types'
 import { guestUrl } from './api'
 
 // Large enough to scan off a cut card across a cupping table; H so a coffee ring does not kill it.
 const QR_OPTIONS = { width: 300, margin: 1, errorCorrectionLevel: 'H' as const }
 
-const FACTS: [keyof CalibrationSample, string][] = [
-  ['origin', 'Origin'],
-  ['region', 'Region'],
-  ['exporter', 'Exporter'],
-  ['reference', 'Reference'],
-  ['variety', 'Variety'],
-  ['process', 'Process'],
-  ['crop_year', 'Crop'],
-  ['screen', 'Screen'],
-]
+/** A lot's details for its card, the ones that matter most first: the last drop when the card is full. */
+function cardFacts(smp: CalibrationSample): [string, string][] {
+  const facts: [string, string | null][] = [
+    ['Origin', [smp.origin, smp.region].filter(Boolean).join(', ') || null],
+    ['Altitude', formatAltitude('en', smp.altitude)],
+    ['Variety', smp.variety],
+    ['Process', smp.process],
+    ['Crop', smp.crop_year],
+    ['Screen', smp.screen],
+    ['Exporter', smp.exporter],
+    ['Reference', smp.reference],
+  ]
+  return facts.filter((f): f is [string, string] => !!f[1])
+}
+
+/** The farm (when the lot is not named after it) and the producer. */
+const grower = (smp: CalibrationSample) => [farmBesideName(smp), smp.producer].filter(Boolean).join(' · ') || null
 
 /** Preview and print the QR cards of every lot, with details or blind. */
 export function CardsDialog({ open, onOpenChange, session, samples }: { open: boolean; onOpenChange: (o: boolean) => void; session: CalibrationSession; samples: CalibrationSample[] }) {
@@ -47,8 +55,9 @@ export function CardsDialog({ open, onOpenChange, session, samples }: { open: bo
         const cards: CalibrationCardData[] = []
         for (const smp of samples) {
           const qr = await QRCode.toDataURL(guestUrl(session.code, smp.position), QR_OPTIONS)
-          const facts = FACTS.map(([k, label]) => [label, smp[k]] as [string, unknown]).filter((f): f is [string, string] => typeof f[1] === 'string' && f[1].length > 0)
-          const card: CalibrationCardData = { position: smp.position, qr, name: blind ? null : smp.name, quality: blind ? null : smp.quality || null, facts: blind ? [] : facts }
+          const card: CalibrationCardData = blind
+            ? { position: smp.position, qr, name: null, quality: null, grower: null, facts: [] }
+            : { position: smp.position, qr, name: smp.name, quality: smp.quality || null, grower: grower(smp), facts: cardFacts(smp) }
           for (let n = 0; n < Number(copies); n++) cards.push(card)
         }
         const date = new Date(`${session.session_date}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })

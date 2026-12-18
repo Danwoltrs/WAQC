@@ -6,6 +6,7 @@ import { ScoreSheet } from '@/components/cupping/score-sheet'
 import { computeTotal, totalRange } from '@/lib/calibration/forms'
 import { quarter } from '@/lib/calibration/stats'
 import { isGraded, type Grading } from '@/lib/calibration/grading'
+import { farmBesideName, formatAltitude } from '@/lib/calibration/lot-facts'
 import { DESCRIPTOR_CAP, type CalibrationForm, type CalibrationSample, type CupLayout, type ScoreInput } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
 import { useI18n } from '../i18n-context'
@@ -47,13 +48,16 @@ function Section({ title, children, aside }: { title: string; children: React.Re
 export function SampleInfo({ sample, inline }: { sample: GuestSample; inline?: boolean }) {
   const i = useI18n()
   const rows: [string, string | null][] = [
+    [i.t('farm'), farmBesideName(sample)],
+    [i.t('producer'), sample.producer],
     [i.t('origin'), [sample.origin, sample.region].filter(Boolean).join(' · ') || null],
-    [i.t('exporter'), sample.exporter],
-    [i.t('reference'), sample.reference],
+    [i.t('altitude'), formatAltitude(i.locale, sample.altitude)],
     [i.t('variety'), sample.variety],
     [i.t('process'), sample.process],
     [i.t('crop'), sample.crop_year],
     [i.t('screen'), sample.screen],
+    [i.t('exporter'), sample.exporter],
+    [i.t('reference'), sample.reference],
     [i.t('quality'), sample.quality],
   ]
   const shown = rows.filter(([, v]) => v)
@@ -116,7 +120,7 @@ export function SamplePanel({ sample, form, cups, layout, value, onChange, readO
 
   const scoreSheet = (
     <ScoreSheet
-      items={form.attributes.map((a) => ({ key: a.attribute, label: i.form(a.attribute), scale: a.scale, value: value.attributes[a.attribute] ?? null }))}
+      items={form.attributes.map((a) => ({ key: a.attribute, label: i.form(a.attribute), hint: i.formEn(a.attribute), scale: a.scale, value: value.attributes[a.attribute] ?? null }))}
       index={readOnly ? null : sheet}
       onIndexChange={setSheet}
       onChange={setAttribute}

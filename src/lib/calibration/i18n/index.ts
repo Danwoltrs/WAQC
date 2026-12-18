@@ -46,6 +46,16 @@ export function formTerm(locale: Locale, word: string): string {
   return lookup(FORM_TERMS, termLocale(locale), word, true)
 }
 
+/**
+ * The English name under a form attribute where the page is in Chinese or
+ * Japanese ("フレグランス/アロマ" over "Fragrance/Aroma"): the forms, the SCA
+ * and the trade say them in English. Null where nothing would differ.
+ */
+export function formEnglish(locale: Locale, word: string): string | null {
+  if (locale !== 'zh' && locale !== 'ja') return null
+  return formTerm(locale, word) === word ? null : word
+}
+
 /** A cup defect ("Phenolic"). */
 export function defectTerm(locale: Locale, word: string): string {
   return lookup(DEFECT_TERMS, termLocale(locale), word, true)

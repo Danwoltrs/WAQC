@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Download, Loader2, Maximize2, Minimize2 } from 'lucide-react'
 import { LOCALE_TAGS, LOCALES, LOCALE_NAMES, isLocale, type Locale } from '@/lib/calibration/i18n'
+import { lotFactsLine } from '@/lib/calibration/lot-facts'
 import type { CalibrationReport, ReportLot, ReportNote } from '@/lib/calibration/report'
 import type { CalibrationSample, CupLayout } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
@@ -364,7 +365,7 @@ function LotSlide({ slide, layout, showNames, showLots }: { slide: Extract<Slide
   const { lot } = slide
   const s = lot.sample
   const facts = showLots
-    ? [[s.origin, s.region].filter(Boolean).join(', '), s.exporter, s.process, s.crop_year, s.quality].filter(Boolean).join(' · ')
+    ? lotFactsLine(i.locale, s)
     : ''
   const eyebrow = i.t('sample_n', { n: s.position })
   const notesBlock = (
