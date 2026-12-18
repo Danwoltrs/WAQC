@@ -667,4 +667,39 @@ describe('calibration report', () => {
     expect(reportFontFamily('pt', 'ナッツとミルクチョコレート')).toEqual(['NotoSans', 'NotoSansJP', 'NotoSansSC'])
     expect(reportFontFamily('zh', 'ナッツ')).toEqual(['NotoSans', 'NotoSansSC'])
   })
+
+  it('addresses a session by its title and date, the later of two twins by the start of its id', async () => {
+    const { canonicalSlug, isSessionId, matchSlug, parseSessionSlug, sessionSlug, slugify } = await import('./slug')
+    expect(slugify('Calibração Sul de Minas · Dezembro')).toBe('calibracao-sul-de-minas-dezembro')
+    expect(slugify('x'.repeat(59) + ' y')).toBe('x'.repeat(59))
+
+    const rich = { id: '7ab39daa-56d1-4b86-92e9-397b2f73787b', title: 'RICH', session_date: '2026-12-18' }
+    const twin = { id: 'c0ffee00-0000-4000-8000-000000000001', title: 'Rich', session_date: '2026-12-18' }
+    const other = { id: '11111111-2222-4333-8444-555555555555', title: 'RICH', session_date: '2026-12-19' }
+    const cjk = { id: '22222222-2222-4222-8222-222222222222', title: '杯测', session_date: '2026-12-18' }
+    expect(sessionSlug(rich)).toBe('rich-2026-12-18')
+    expect(sessionSlug(cjk)).toBe('calibration-2026-12-18')
+    expect(isSessionId(rich.id)).toBe(true)
+    expect(isSessionId('rich-2026-12-18')).toBe(false)
+
+    // Oldest first: RICH was made before its twin.
+    const day = [rich, twin, cjk]
+    expect(canonicalSlug(day, rich)).toBe('rich-2026-12-18')
+    expect(canonicalSlug(day, twin)).toBe('rich-2026-12-18-c0ffee')
+    expect(canonicalSlug([rich], rich)).toBe('rich-2026-12-18')
+    expect(matchSlug(day, 'rich-2026-12-18')).toBe(rich)
+    expect(matchSlug(day, 'RICH-2026-12-18')).toBe(rich)
+    expect(matchSlug(day, 'rich-2026-12-18-c0ffee')).toBe(twin)
+    expect(matchSlug(day, 'calibration-2026-12-18')).toBe(cjk)
+    expect(matchSlug(day, 'rich-2026-12-18-abcdef')).toBeNull()
+    expect(matchSlug([other], 'rich-2026-12-18')).toBeNull()
+    expect(matchSlug(day, 'nonsense')).toBeNull()
+    expect(parseSessionSlug('rich-2026-13-45')).toBeNull()
+    expect(parseSessionSlug('rich-2026-02-30')).toBeNull()
+
+    // A date inside the title stays part of the title.
+    const dated = { id: '33333333-3333-4333-8333-333333333333', title: 'Lot 2025-01-01', session_date: '2026-12-18' }
+    expect(parseSessionSlug(sessionSlug(dated))).toEqual({ base: 'lot-2025-01-01', date: '2026-12-18', short: null })
+    expect(matchSlug([dated], sessionSlug(dated))).toBe(dated)
+  })
 })

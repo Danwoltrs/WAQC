@@ -32,6 +32,8 @@ export interface ParticipantProgress {
 
 export interface SessionDetail {
   session: CalibrationSession
+  /** The session's title-and-date address ("rich-2026-12-18"). */
+  slug?: string
   companies: SessionCompany[]
   samples: CalibrationSample[]
   participants: Participant[]

@@ -7,6 +7,7 @@ import { CalibrationReportDocument } from '@/components/pdf/calibration-report'
 import { registerReportFonts, reportFontFamily } from '@/components/pdf/calibration-report-fonts'
 import { t, type Locale } from './i18n'
 import type { CalibrationReport } from './report'
+import { slugify } from './slug'
 
 /** Server only: renders the report PDF, as a download or an email attachment. */
 
@@ -23,13 +24,9 @@ function logoDataUri(): string | null {
   return logo
 }
 
-/** "Brazil Calibration · June" → "brazil-calibration-june"; ASCII for the plain filename. */
-function asciiSlug(s: string): string {
-  return s.normalize('NFKD').replace(/[^\x20-\x7e]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60)
-}
-
 export function reportFilename(report: CalibrationReport, locale: Locale): { ascii: string; utf8: string } {
-  const slug = asciiSlug(report.session.title)
+  // ASCII for the plain filename.
+  const slug = slugify(report.session.title)
   return {
     ascii: `${slug ? `${slug}-` : ''}calibration-report-${locale}.pdf`,
     utf8: `${report.session.title} · ${t(locale, 'report_title')}.pdf`.replace(/[\\/:*?"<>|]+/g, ' '),

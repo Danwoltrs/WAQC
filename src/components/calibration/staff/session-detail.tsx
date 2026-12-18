@@ -204,7 +204,7 @@ export function SessionDetailView({ id }: { id: string }) {
             </Button>
             <Button
               variant="outline"
-              onClick={() => window.open(`/calibration/${id}/report`, `calibration-report-${id}`, 'popup,width=1280,height=720')}
+              onClick={() => window.open(`/calibration/${d.slug ?? id}/report`, `calibration-report-${id}`, 'popup,width=1280,height=720')}
               disabled={!samples.length}
               title="Opens in its own window: drag it to the TV and press F for full screen"
             >

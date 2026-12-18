@@ -6,6 +6,7 @@ import { accessKindForUser, fetchAccessKind } from '@/lib/auth/access-kind'
 import { REQUEST_COLUMNS, toCompanyRequest, type CompanyRequest } from './company-requests'
 import { parseForm } from './forms'
 import { buildReport, type CalibrationReport } from './report'
+import { canonicalSlug, isSessionId, matchSlug, parseSessionSlug } from './slug'
 import { buildResults, type Results } from './stats'
 import { COMPANY_NAME_MAX, WOLTHERS_COMPANY } from './table-companies'
 import { bearerToken, hashToken, normalizeCode } from './tokens'
@@ -199,6 +200,36 @@ export async function loadSessionById(d: Db, id: string): Promise<CalibrationSes
   const { data, error } = await d.from('calibration_sessions').select(SESSION_COLUMNS).eq('id', id).is('deleted_at', null).maybeSingle()
   if (error) throw new Error(`calibration session read failed: ${error.message}`)
   return toSession(data)
+}
+
+/** Live sessions on a day, oldest first: the ones a title-and-date address picks among. */
+async function sessionsOn(d: Db, date: string): Promise<any[]> {
+  const { data, error } = await d
+    .from('calibration_sessions')
+    .select(SESSION_COLUMNS)
+    .eq('session_date', date)
+    .is('deleted_at', null)
+    .order('created_at', { ascending: true })
+    .order('id', { ascending: true })
+  if (error) throw new Error(`calibration sessions read failed: ${error.message}`)
+  return data ?? []
+}
+
+/**
+ * A session by its id or by its title and date ("rich-2026-12-18", see
+ * slug.ts), with the address to show for it.
+ */
+export async function loadSessionByRef(d: Db, ref: string): Promise<{ session: CalibrationSession; slug: string } | null> {
+  if (isSessionId(ref)) {
+    const session = await loadSessionById(d, ref)
+    if (!session) return null
+    return { session, slug: canonicalSlug(await sessionsOn(d, session.session_date), session) }
+  }
+  const parsed = parseSessionSlug(ref)
+  if (!parsed) return null
+  const rows = await sessionsOn(d, parsed.date)
+  const session = toSession(matchSlug(rows, ref))
+  return session ? { session, slug: canonicalSlug(rows, session) } : null
 }
 
 export async function loadSessionByCode(d: Db, rawCode: string): Promise<CalibrationSession | null> {

@@ -61,7 +61,11 @@ function slidesFor(report: CalibrationReport, showLots: boolean): Slide[] {
   return out
 }
 
-export function TvReport({ id }: { id: string }) {
+/**
+ * `sessionRef` is the session's id or its title-and-date address, as the page
+ * was opened; the address bar then shows the title and date.
+ */
+export function TvReport({ sessionRef }: { sessionRef: string }) {
   const [report, setReport] = useState<CalibrationReport | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [locale, setLocale] = useState<Locale | null>(null)
@@ -72,10 +76,16 @@ export function TvReport({ id }: { id: string }) {
   const [fullscreen, setFullscreen] = useState(false)
   const [downloading, setDownloading] = useState(false)
 
+  // Once loaded, the session is read by its id: renaming it or moving its date
+  // keeps the TV going, and the address follows.
+  const idRef = useRef<string | null>(null)
   const load = useCallback(async () => {
     try {
-      const r = await staffApi<{ report: CalibrationReport }>(`/api/calibration/sessions/${id}/report`)
+      const r = await staffApi<{ report: CalibrationReport; slug?: string }>(`/api/calibration/sessions/${encodeURIComponent(idRef.current ?? sessionRef)}/report`)
       setReport(r.report)
+      idRef.current = r.report.session.id
+      const path = r.slug ? `/calibration/${r.slug}/report` : null
+      if (path && window.location.pathname !== path) window.history.replaceState(window.history.state, '', `${path}${window.location.search}`)
       setError(null)
       setLocale((cur) => cur ?? (isLocale(r.report.session.default_locale) ? r.report.session.default_locale : 'en'))
       // A blind session keeps the lot names off the screen until the reveal.
@@ -84,7 +94,7 @@ export function TvReport({ id }: { id: string }) {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load the report')
     }
-  }, [id])
+  }, [sessionRef])
 
   useEffect(() => {
     load()
@@ -202,7 +212,7 @@ export function TvReport({ id }: { id: string }) {
               setDownloading(true)
               const q = new URLSearchParams({ lang: locale, names: showNames ? '1' : '0', lots: showLots === false ? '0' : '1' })
               try {
-                await downloadPdf(`/api/calibration/sessions/${id}/report/pdf?${q}`, { fallbackName: `calibration-report-${locale}.pdf` })
+                await downloadPdf(`/api/calibration/sessions/${report.session.id}/report/pdf?${q}`, { fallbackName: `calibration-report-${locale}.pdf` })
               } catch (e) {
                 window.alert(e instanceof Error ? e.message : 'Could not create the PDF')
               } finally {
