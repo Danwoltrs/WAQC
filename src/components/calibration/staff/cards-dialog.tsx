@@ -56,8 +56,8 @@ export function CardsDialog({ open, onOpenChange, session, samples }: { open: bo
         for (const smp of samples) {
           const qr = await QRCode.toDataURL(guestUrl(session.code, smp.position), QR_OPTIONS)
           const card: CalibrationCardData = blind
-            ? { position: smp.position, qr, name: null, quality: null, grower: null, facts: [] }
-            : { position: smp.position, qr, name: smp.name, quality: smp.quality || null, grower: grower(smp), facts: cardFacts(smp) }
+            ? { position: smp.position, qr, name: null, grower: null, facts: [] }
+            : { position: smp.position, qr, name: smp.name, grower: grower(smp), facts: cardFacts(smp) }
           for (let n = 0; n < Number(copies); n++) cards.push(card)
         }
         const date = new Date(`${session.session_date}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })

@@ -9,16 +9,16 @@ import { Document, Image, Page, Path, StyleSheet, Svg, Text, View } from '@react
  *
  * Each card is dressed like the head of a whisky cask: a rounded frame over
  * faint staves, two hoops across it (the house's name in the top one,
- * the session in the bottom one) and the lot stencilled between them: its
- * number, its name, the farm and producer, its quality stamped in a box and
- * its details on dotted leaders. Blind cards carry the QR and the number only.
+ * the session in the bottom one) and the lot between them: its name across
+ * the top (the quality is in it), then the QR beside the farm and producer
+ * and the details on dotted leaders. Blind cards carry the QR and the number
+ * only.
  */
 
 export interface CalibrationCardData {
   position: number
   qr: string
   name: string | null
-  quality: string | null
   /** The farm (when the lot is not named after it) and the producer, under the name. */
   grower: string | null
   facts: [string, string][]
@@ -41,7 +41,7 @@ const RADIUS = 9
 /** Where the hoops cross, from the frame's top and bottom. */
 const HOOP_TOP = 19
 const HOOP_BOTTOM = 17
-/** Lines beside the QR: farm and producer, the quality and the details. */
+/** Lines beside the QR: farm and producer, and the details. */
 const INFO_LINES = 9
 /** The name runs the card's width, above the QR: its type shrinks to keep it on one line. */
 const NAME_W = CARD_W - 2 * INSET - 22 - 3
@@ -52,7 +52,7 @@ const QR = 92
 const QR_COL = 98
 
 const INK = '#1c2622'
-/** The green of the Wolthers logo: frame, hoops, the house's name, the stamp. */
+/** The green of the Wolthers logo: frame, hoops, the house's name. */
 const GREEN = '#2d5a47'
 const MUTED = '#66716c'
 const PAPER = '#ffffff'
@@ -89,22 +89,10 @@ const s = StyleSheet.create({
     flexDirection: 'row',
   },
   qrCol: { width: QR_COL, alignItems: 'center', justifyContent: 'center' },
-  scan: { fontSize: 7, fontFamily: 'Times-Italic', color: MUTED, marginTop: 3, textAlign: 'center' },
   info: { flex: 1, paddingLeft: 12, justifyContent: 'center' },
   // starts over the QR's left edge
   name: { fontFamily: 'Times-Bold', textTransform: 'uppercase', letterSpacing: 0.5, lineHeight: 1.1, marginLeft: (QR_COL - QR) / 2, marginBottom: 6 },
   grower: { fontSize: 8.5, fontFamily: 'Times-Italic', color: MUTED, lineHeight: 1.2 },
-  stamp: {
-    alignSelf: 'flex-start',
-    marginTop: 5,
-    paddingHorizontal: 4,
-    paddingTop: 1.6,
-    paddingBottom: 1,
-    borderWidth: 0.8,
-    borderColor: GREEN,
-    borderRadius: 1.5,
-  },
-  stampText: { fontSize: 6.5, fontFamily: 'Helvetica-Bold', letterSpacing: 1.2, color: GREEN, textTransform: 'uppercase' },
   facts: { marginTop: 6 },
   fact: { flexDirection: 'row', alignItems: 'flex-end', marginBottom: 2.2 },
   factLabel: { fontSize: 5.6, fontFamily: 'Helvetica-Bold', letterSpacing: 1, color: MUTED, textTransform: 'uppercase', paddingBottom: 1 },
@@ -207,8 +195,8 @@ function QrWithNumber({ src, position, size }: { src: string; position: number; 
 const nameSize = (name: string) => Math.max(NAME_MIN, Math.min(NAME_MAX, (NAME_W / Math.max(1, name.length) - 0.5) / 0.7))
 
 function InfoCard({ card, title, date }: { card: CalibrationCardData; title: string; date: string }) {
-  // The details get what the grower and the quality leave; the last ones drop first.
-  const facts = card.facts.slice(0, Math.max(2, INFO_LINES - (card.grower ? 1 : 0) - (card.quality ? 1 : 0)))
+  // The details get what the grower leaves; the last ones drop first.
+  const facts = card.facts.slice(0, Math.max(2, INFO_LINES - (card.grower ? 1 : 0)))
   return (
     <View style={s.card} wrap={false}>
       <Cask />
@@ -219,16 +207,10 @@ function InfoCard({ card, title, date }: { card: CalibrationCardData; title: str
         <View style={{ flex: 1, flexDirection: 'row' }}>
           <View style={s.qrCol}>
             <QrWithNumber src={card.qr} position={card.position} size={QR} />
-            <Text style={s.scan}>Scan to cup</Text>
           </View>
           <View style={s.info}>
             {card.grower && <Text style={s.grower}>{card.grower}</Text>}
-            {card.quality && (
-              <View style={s.stamp}>
-                <Text style={s.stampText}>{card.quality}</Text>
-              </View>
-            )}
-            <View style={s.facts}>
+            <View style={[s.facts, card.grower ? {} : { marginTop: 0 }]}>
               {facts.map(([label, value]) => (
                 <View key={label} style={s.fact}>
                   <Text style={s.factLabel}>{label}</Text>
