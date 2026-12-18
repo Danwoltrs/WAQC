@@ -139,7 +139,7 @@ function ScoreStrip({ results, samples, people }: Pick<ResultsViewProps, 'result
   return (
     <Card
       title={i.t('scores_by_sample')}
-      hint={i.t('scores_by_sample_hint')}
+      hint={i.t('scores_by_sample_hint', { max: i.num(results.total_range.max) })}
       aside={
         <button type="button" onClick={() => setTable((v) => !v)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border-[0.5px] border-border" aria-label={table ? 'Chart' : 'Table'} aria-pressed={table}>
           {table ? <BarChart3 className="h-4 w-4" /> : <Table2 className="h-4 w-4" />}

@@ -24,7 +24,7 @@ import { staffApi } from '../staff/api'
 
 type Slide =
   | { key: string; kind: 'title' }
-  | { key: string; kind: 'lot'; lot: ReportLot; notes: ReportNote[]; part: number; parts: number }
+  | { key: string; kind: 'lot'; lot: ReportLot; notes: ReportNote[]; part: number; parts: number; profile: boolean }
   | { key: string; kind: 'attributes'; lot: ReportLot }
   | { key: string; kind: 'grading'; lot: ReportLot }
   | { key: string; kind: 'ranking' }
@@ -33,17 +33,28 @@ const REFRESH_MS = 20_000
 const IDLE_MS = 2500
 
 /**
- * Per lot: flavors, the cups with what they were rejected for, and notes (the
- * notes run on as they need), then the attributes, then the green grading
- * when Wolthers graded the lot. The grading stays off while the lot names
- * are hidden, as on the guests' phones.
+ * Notes on a lot slide that also carries the attribute profile: the space
+ * under the radar, less a line for each attribute past seven (the radar is
+ * about as tall as seven rows of its table, and a row as tall as a line).
+ */
+const notesUnderProfile = (lot: ReportLot) => ({ budget: Math.max(3, 14 - Math.max(7, lot.attributes.length)), perLine: 58 })
+
+/**
+ * Per lot: flavors, the cups with what they were rejected for, the attribute
+ * profile and notes (the notes run on as they need), then the green grading
+ * when Wolthers graded the lot. A personal calibration's radar and its numbers
+ * share the lot's first slide; the shared grid, a row per cupper, keeps a
+ * slide of its own. The grading stays off while the lot names are hidden, as
+ * on the guests' phones.
  */
 function slidesFor(report: CalibrationReport, showLots: boolean): Slide[] {
   const out: Slide[] = [{ key: 'title', kind: 'title' }]
   for (const lot of report.lots) {
-    const chunks = chunkNotes(lot.notes)
-    chunks.forEach((notes, k) => out.push({ key: `${lot.sample.id}:${k}`, kind: 'lot', lot, notes, part: k + 1, parts: chunks.length }))
-    if (lot.attributes.some((r) => r.values.length)) out.push({ key: `${lot.sample.id}:attributes`, kind: 'attributes', lot })
+    const scored = lot.attributes.some((r) => r.values.length)
+    const profile = scored && !report.session.share_results
+    const chunks = chunkNotes(lot.notes, profile ? notesUnderProfile(lot) : undefined)
+    chunks.forEach((notes, k) => out.push({ key: `${lot.sample.id}:${k}`, kind: 'lot', lot, notes, part: k + 1, parts: chunks.length, profile: profile && k === 0 }))
+    if (scored && !profile) out.push({ key: `${lot.sample.id}:attributes`, kind: 'attributes', lot })
     if (showLots && isGraded(lot.sample.grading)) out.push({ key: `${lot.sample.id}:grading`, kind: 'grading', lot })
   }
   if (report.lots.length > 1) out.push({ key: 'ranking', kind: 'ranking' })
@@ -337,28 +348,45 @@ function LotSlide({ slide, layout, showNames, showLots }: { slide: Extract<Slide
       )}
     </section>
   )
+  const flavors = (
+    <section>
+      <h3 className={cn(heading, 'mb-[0.8em]')}>{i.t('aromas_flavors')}</h3>
+      {lot.descriptors.length === 0 ? (
+        <p className="text-muted-foreground">{i.t('no_descriptors')}</p>
+      ) : (
+        <div className="flex items-start gap-[1.4em]">
+          <AgreementWheel descriptors={lot.descriptors} total={lot.scored_by} className={slide.profile ? 'w-[7.5em]' : 'w-[9.5em]'} />
+          <AgreementList rows={lot.descriptors} total={lot.scored_by} max={slide.profile ? 7 : 9} className="flex-1 pt-[0.2em] text-[0.78em]" />
+        </div>
+      )}
+    </section>
+  )
+  const defects = (
+    <section>
+      <h3 className={cn(heading, 'mb-[0.8em]')}>{i.t('defects_found')}</h3>
+      <CupMap cups={lot.cups} layout={layout} unit="0.2em" />
+    </section>
+  )
   return (
     <>
       <SlideHeader eyebrow={eyebrow} title={lotTitle(s, showLots, i.t)} facts={part === 1 ? facts : undefined} />
       <Fit key={`${slide.key}:${showNames}:${showLots}:${i.locale}`}>
-        {part > 1 ? notesBlock : (
+        {part > 1 ? notesBlock : slide.profile ? (
+          // Two rows: what the table tasted beside how it scored, then the cups beside the notes.
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-x-[2.5em] gap-y-[1.4em]">
+            {flavors}
+            <section>
+              <h3 className={cn(heading, 'mb-[0.8em]')}>{i.t('attribute_profile')}</h3>
+              <AttributeRadar rows={lot.attributes} compact />
+            </section>
+            {defects}
+            {notesBlock}
+          </div>
+        ) : (
           <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-[3em]">
             <div className="space-y-[1.6em]">
-              <section>
-                <h3 className={cn(heading, 'mb-[0.8em]')}>{i.t('aromas_flavors')}</h3>
-                {lot.descriptors.length === 0 ? (
-                  <p className="text-muted-foreground">{i.t('no_descriptors')}</p>
-                ) : (
-                  <div className="flex items-start gap-[1.4em]">
-                    <AgreementWheel descriptors={lot.descriptors} total={lot.scored_by} className="w-[9.5em]" />
-                    <AgreementList rows={lot.descriptors} total={lot.scored_by} max={9} className="flex-1 pt-[0.2em] text-[0.78em]" />
-                  </div>
-                )}
-              </section>
-              <section>
-                <h3 className={cn(heading, 'mb-[0.8em]')}>{i.t('defects_found')}</h3>
-                <CupMap cups={lot.cups} layout={layout} unit="0.2em" />
-              </section>
+              {flavors}
+              {defects}
             </div>
             {notesBlock}
           </div>
@@ -408,7 +436,7 @@ function Note({ note, showNames }: { note: ReportNote; showNames: boolean }) {
   const i = useI18n()
   const by = note.is_host ? [note.name, i.t('wolthers_reference')] : [note.name, note.company]
   return (
-    <figure className="mb-[0.9em] break-inside-avoid">
+    <figure className="mb-[0.9em] break-inside-avoid last:mb-0">
       <blockquote className="whitespace-pre-line text-[0.95em] leading-[1.35]">{note.text}</blockquote>
       {showNames && (
         <figcaption className="mt-[0.2em] flex items-center gap-[0.4em] text-[0.62em] text-muted-foreground">

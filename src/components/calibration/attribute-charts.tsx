@@ -30,8 +30,11 @@ const R = 88
 const CX = W / 2
 const CY = 126
 const LABEL = 11.5
+/** Axis text on a radar that shares the TV's lot slide with the flavors. */
+const LABEL_COMPACT = 15
 
-function Radar({ rows }: { rows: AttributeRow[] }) {
+/** `label` is the axis text in viewBox units: larger where the radar is drawn small. */
+function Radar({ rows, label = LABEL }: { rows: AttributeRow[]; label?: number }) {
   const i = useI18n()
   const n = rows.length
   const grid = radarGrid(n, R, CX, CY)
@@ -41,8 +44,10 @@ function Radar({ rows }: { rows: AttributeRow[] }) {
   const ref = radarPath(rows, (r) => r.host, R, CX, CY)
   const me = radarPath(rows, (r) => r.me, R, CX, CY)
   const line = { fill: 'none', strokeWidth: 2, strokeLinejoin: 'round' as const }
+  // Larger text needs headroom for a two-line label on the top axis ("Fragrance/" "Aroma").
+  const top = Math.max(0, (label - LABEL) * 2.4)
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full text-[#333333] dark:text-foreground" role="img" aria-label={i.t('attribute_profile')}>
+    <svg viewBox={`0 ${-top} ${W} ${H + top}`} className="block h-auto w-full text-[#333333] dark:text-foreground" role="img" aria-label={i.t('attribute_profile')}>
       {hi && lo && <path d={`${hi} ${lo}`} fillRule="evenodd" fill="currentColor" fillOpacity={0.1} />}
       {grid.rings.map((d, k) => <path key={k} d={d} fill="none" stroke="hsl(var(--border))" strokeWidth={1} />)}
       {grid.spokes.map(([x, y], k) => <line key={`s${k}`} x1={CX} y1={CY} x2={x} y2={y} stroke="hsl(var(--border))" strokeWidth={1} />)}
@@ -64,10 +69,10 @@ function Radar({ rows }: { rows: AttributeRow[] }) {
         const lines = labelLines(i.form(r.attribute))
         const mid = Math.abs(dx) < R * 0.3
         const anchor = mid ? 'middle' : dx > 0 ? 'start' : 'end'
-        const first = mid ? (y < CY ? y - 4 - (lines.length - 1) * LABEL * 1.15 : y + LABEL) : y + LABEL * 0.35 - ((lines.length - 1) * LABEL * 1.15) / 2
+        const first = mid ? (y < CY ? y - 4 - (lines.length - 1) * label * 1.15 : y + label) : y + label * 0.35 - ((lines.length - 1) * label * 1.15) / 2
         return (
-          <text key={`l${k}`} x={x} y={first} textAnchor={anchor} fontSize={LABEL} className="fill-muted-foreground">
-            {lines.map((l, j) => <tspan key={j} x={x} dy={j ? LABEL * 1.15 : 0}>{l}</tspan>)}
+          <text key={`l${k}`} x={x} y={first} textAnchor={anchor} fontSize={label} className="fill-muted-foreground">
+            {lines.map((l, j) => <tspan key={j} x={x} dy={j ? label * 1.15 : 0}>{l}</tspan>)}
           </text>
         )
       })}
@@ -140,7 +145,7 @@ export function ScoreRadar({ form, scores, className }: { form: Pick<Calibration
 }
 
 /** The numbers behind the radar: every scored attribute, off-scale ones too. */
-function ValuesTable({ rows }: { rows: AttributeRow[] }) {
+function ValuesTable({ rows, compact = false }: { rows: AttributeRow[]; compact?: boolean }) {
   const i = useI18n()
   const hasRef = rows.some((r) => r.host !== null)
   const hasMe = rows.some((r) => r.me !== null)
@@ -161,7 +166,7 @@ function ValuesTable({ rows }: { rows: AttributeRow[] }) {
           const range = valueRange(r)
           return (
             <tr key={r.attribute} className="border-b-[0.5px] border-border">
-              <td className="py-[0.3em] pr-[0.4em]">{i.form(r.attribute)}</td>
+              <td className={cn('pr-[0.4em]', compact ? 'py-[0.18em]' : 'py-[0.3em]')}>{i.form(r.attribute)}</td>
               <td className="px-[0.4em] text-right font-semibold">{i.num(r.mean)}</td>
               {hasRef && <td className="px-[0.4em] text-right text-[var(--cal-ref)]">{i.num(r.host)}</td>}
               {hasMe && <td className="px-[0.4em] text-right font-semibold text-[var(--cal-you)]">{i.num(r.me)}</td>}
@@ -183,19 +188,26 @@ function LineKey({ className, children }: { className: string; children: React.R
   )
 }
 
-/** Personal calibration: the radar with the table's range, and the numbers. */
-export function AttributeRadar({ rows, className }: { rows: AttributeRow[]; className?: string }) {
+/**
+ * Personal calibration: the radar with the table's range, and the numbers.
+ * `compact` keeps them side by side at any width, in tighter type: the TV's
+ * lot slide, where they share the screen with the flavors.
+ */
+export function AttributeRadar({ rows, compact = false, className }: { rows: AttributeRow[]; compact?: boolean; className?: string }) {
   const i = useI18n()
   if (!rows.some((r) => r.values.length)) return <p className="text-muted-foreground">{i.t('no_scores')}</p>
   const axes = radarRows(rows)
   const radar = canRadar(axes)
+  // Compact: the table as wide as its longest name, the radar in the rest, at
+  // most about as tall as a table of seven attributes.
+  const cols = compact ? 'grid-cols-[minmax(0,1fr)_auto]' : 'md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]'
   return (
     <div className={className}>
-      <div className={cn('grid items-center gap-[1.2em]', radar && 'md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]')}>
-        {radar && <Radar rows={axes} />}
-        <ValuesTable rows={rows} />
+      <div className={cn('grid items-center', compact ? 'gap-[1em]' : 'gap-[1.2em]', radar && cols)}>
+        {radar && (compact ? <div className="mx-auto w-full max-w-[16.5em]"><Radar rows={axes} label={LABEL_COMPACT} /></div> : <Radar rows={axes} />)}
+        <div className={cn(compact && 'text-[0.85em]')}><ValuesTable rows={rows} compact={compact} /></div>
       </div>
-      <div className="mt-[0.8em] flex flex-wrap gap-x-[1.1em] gap-y-[0.3em] text-[0.8em] text-muted-foreground">
+      <div className={cn('flex flex-wrap gap-x-[1.1em] gap-y-[0.3em] text-muted-foreground', compact ? 'mt-[0.5em] text-[0.7em]' : 'mt-[0.8em] text-[0.8em]')}>
         <LineKey className="bg-[#333333] dark:bg-foreground">{i.t('table_average')}</LineKey>
         {rows.some((r) => r.host !== null) && <LineKey className="bg-[var(--cal-ref)]">{i.t('wolthers_reference')}</LineKey>}
         {rows.some((r) => r.me !== null) && <LineKey className="bg-[var(--cal-you)]">{i.t('you')}</LineKey>}
