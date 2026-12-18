@@ -3,7 +3,7 @@ import { SchemaType, type ResponseSchema, type StringSchema } from '@google/gene
 import sharp from 'sharp'
 import { fail, handle, json, requireStaff } from '@/lib/calibration/server'
 import { MAX_SLEEVE_PHOTOS, SLEEVE_PROMPT, normalizeSleeve } from '@/lib/calibration/sleeve'
-import { GeminiError, generateWithFallback, geminiModelOrder } from '@/lib/gemini'
+import { GeminiError, generateWithFallback, geminiModelOrder, pingGemini } from '@/lib/gemini'
 
 export const dynamic = 'force-dynamic'
 // A reading takes a few seconds, more on a slow model
@@ -31,7 +31,7 @@ async function prepare(data: string, type: string): Promise<{ data: string; mime
   try {
     const out = await sharp(Buffer.from(data, 'base64'))
       .rotate()
-      .resize({ width: 2000, height: 2000, fit: 'inside', withoutEnlargement: true })
+      .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
       .jpeg({ quality: 85 })
       .toBuffer()
     return { data: out.toString('base64'), mimeType: 'image/jpeg' }
@@ -79,13 +79,14 @@ export const POST = handle('read sleeve', async (request: NextRequest) => {
   try {
     ;({ text: answer, model } = await generateWithFallback(apiKey, parts, {
       model: process.env.GEMINI_SLEEVE_MODEL,
-      // no temperature: Gemini 3 reads worse below its default
+        // no temperature: Gemini 3 reads worse below its default
       generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA },
       label: 'sleeve read',
     }))
   } catch (e) {
     const why = e instanceof GeminiError ? whyNot(e) : 'The reader stopped unexpectedly.'
-    return fail(`Could not read the photo. ${why} Try again, or fill the lot in by hand.`, 502)
+    const tried = e instanceof GeminiError && e.tried ? ` (Tried ${e.tried}.)` : ''
+    return fail(`Could not read the photo. ${why} Try again, or fill the lot in by hand.${tried}`, 502)
   }
   let raw: unknown
   try {
@@ -97,11 +98,16 @@ export const POST = handle('read sleeve', async (request: NextRequest) => {
   return json({ ...normalizeSleeve(raw), model })
 })
 
-/** GET: is the reader set up, and which models would it try? Staff only. */
-export const GET = handle('sleeve reader status', async () => {
+/**
+ * GET: is the reader set up, and which models would it try? With ?test=1 each
+ * of the first three is also asked a short question and timed. Staff only.
+ */
+export const GET = handle('sleeve reader status', async (request: NextRequest) => {
   const staff = await requireStaff()
   if (staff instanceof NextResponse) return staff
   const apiKey = process.env.GEMINI_API_KEY
   if (!apiKey) return json({ configured: false, models: [] })
-  return json({ configured: true, models: await geminiModelOrder(apiKey, process.env.GEMINI_SLEEVE_MODEL) })
+  const models = await geminiModelOrder(apiKey, process.env.GEMINI_SLEEVE_MODEL)
+  if (!new URL(request.url).searchParams.has('test')) return json({ configured: true, models })
+  return json({ configured: true, models, test: await pingGemini(apiKey, models.slice(0, 3)) })
 })

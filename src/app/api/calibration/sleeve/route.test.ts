@@ -20,9 +20,9 @@ vi.mock('@/lib/calibration/server', async (orig) => ({
 vi.mock('@google/generative-ai', async (orig) => ({
   ...(await orig<typeof import('@google/generative-ai')>()),
   GoogleGenerativeAI: class {
-    getGenerativeModel({ model, generationConfig }: { model: string; generationConfig?: { thinkingConfig?: unknown } }, opts?: { timeout?: number }) {
+    getGenerativeModel({ model, generationConfig }: { model: string; generationConfig?: { thinkingConfig?: unknown } }) {
       return {
-        generateContent: async () => {
+        generateContent: async (_parts: unknown, opts?: { timeout?: number }) => {
           h.models.push(model)
           h.sent.push({ model, thinking: generationConfig?.thinkingConfig, timeout: opts?.timeout })
           const refuse = h.answers[`${model}:thinking`]
@@ -128,8 +128,8 @@ describe('POST /api/calibration/sleeve', () => {
     h.fallback = googleError(429, 'Too Many Requests You exceeded your current quota.')
     const res = await call(photo)
     expect(res.status).toBe(502)
-    expect((await res.json()).error).toBe('Could not read the photo. Gemini is over its quota for this key right now. Try again, or fill the lot in by hand.')
-    expect(h.models).toHaveLength(3)
+    expect((await res.json()).error).toMatch(/^Could not read the photo\. Gemini is over its quota for this key right now\. Try again, or fill the lot in by hand\. \(Tried gemini-flash-latest 0\.\d s \[429\] Too Many Requests/)
+    expect(h.models).toHaveLength(4)
     h.fallback = null
     h.answers['gemini-flash-latest'] = 'not json'
     expect((await call(photo)).status).toBe(502)
@@ -144,15 +144,15 @@ describe('POST /api/calibration/sleeve', () => {
       ['gemini-2.5-flash', { thinkingBudget: 0 }],
       ['gemini-flash-latest', { thinkingLevel: 'low' }],
     ])
-    for (const { timeout } of h.sent) expect(timeout).toBeGreaterThan(20_000)
-    for (const { timeout } of h.sent) expect(timeout).toBeLessThanOrEqual(28_000)
+    for (const { timeout } of h.sent) expect(timeout).toBeGreaterThan(40_000)
+    for (const { timeout } of h.sent) expect(timeout).toBeLessThanOrEqual(45_000)
   })
 
-  it('asks again without thinking settings when a model takes none', async () => {
-    h.answers['gemini-flash-latest:thinking'] = googleError(400, 'Bad Request Thinking level is not supported for this model.')
+  it('tries each way of keeping the thinking short before asking plainly', async () => {
+    h.answers['gemini-flash-latest:thinking'] = googleError(400, "Bad Request Invalid value at 'generation_config.thinking_config'.")
     h.answers['gemini-flash-latest'] = '{"text":"ok"}'
     expect((await call(photo)).status).toBe(200)
-    expect(h.sent.map((x) => [x.model, x.thinking])).toEqual([['gemini-flash-latest', { thinkingLevel: 'low' }], ['gemini-flash-latest', undefined]])
+    expect(h.sent.map((x) => x.thinking)).toEqual([{ thinkingLevel: 'low' }, { thinkingLevel: 'LOW' }, { thinkingBudget: 512 }, undefined])
   })
 
   it('hands a slow model over to the next, and says so when all are slow', async () => {
@@ -166,7 +166,7 @@ describe('POST /api/calibration/sleeve', () => {
     h.fallback = slow()
     const res = await call(photo)
     expect(res.status).toBe(502)
-    expect((await res.json()).error).toBe('Could not read the photo. Gemini took too long to answer. Try again, or fill the lot in by hand.')
+    expect((await res.json()).error).toMatch(/^Could not read the photo\. Gemini took too long to answer\. Try again, or fill the lot in by hand\. \(Tried gemini-flash-latest 0\.\d s too slow · gemini-3\.5-flash /)
   })
 
   it('needs staff, photos and a key', async () => {
@@ -196,11 +196,11 @@ describe('GET /api/calibration/sleeve', () => {
 
   it('shows whether the reader is set up and the models it would try', async () => {
     vi.stubEnv('GEMINI_API_KEY', 'key')
-    expect(await (await GET()).json()).toEqual({
+    expect(await (await GET(new Request('http://x/api/calibration/sleeve') as never)).json()).toEqual({
       configured: true,
       models: ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-3.6-flash-preview', 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest'],
     })
     vi.stubEnv('GEMINI_API_KEY', '')
-    expect(await (await GET()).json()).toEqual({ configured: false, models: [] })
+    expect(await (await GET(new Request('http://x/api/calibration/sleeve') as never)).json()).toEqual({ configured: false, models: [] })
   })
 })

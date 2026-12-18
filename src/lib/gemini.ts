@@ -12,11 +12,11 @@ const ALIASES = ['gemini-flash-latest', 'gemini-flash-lite-latest']
 /** Flash models that are not for reading a photo into text. */
 const NOT_FOR_TEXT = /tts|image|audio|live|embedding|thinking|exp|robotics|computer|native|learnlm|gemma|veo|imagen/i
 const LIST_TTL_MS = 10 * 60_000
-const MAX_TRIES = 3
+const MAX_TRIES = 4
 /** All tries together stay under the route's 60 s, with room to answer. */
 const DEADLINE_MS = 45_000
-/** One slow model must leave time for the next. */
-const PER_TRY_MS = 28_000
+/** A model still quiet after this gets a second one (a fast lite) alongside. */
+const HEDGE_MS = 9_000
 /** Below this, another try can't finish. */
 const MIN_TRY_MS = 6_000
 
@@ -80,6 +80,8 @@ export class GeminiError extends Error {
     readonly status: number | undefined,
     /** the key itself was refused: no other model will do better */
     readonly keyRefused: boolean,
+    /** each model tried, how long it took and how it ended */
+    readonly tried: string = '',
   ) {
     super(message)
     this.name = 'GeminiError'
@@ -97,27 +99,53 @@ export function geminiReason(e: unknown): string {
 }
 
 const timedOut = (e: unknown) =>
-  (e as { name?: string })?.name === 'GoogleGenerativeAIAbortError' || /aborted|timed? ?out/i.test(e instanceof Error ? e.message : String(e))
+  (e as { name?: string })?.name === 'GoogleGenerativeAIAbortError' || /aborted|timed? ?out|deadline/i.test(e instanceof Error ? e.message : String(e))
 const statusOf = (e: unknown) => (timedOut(e) ? 504 : (e as { status?: number })?.status)
-const thinkingRefused = (e: unknown) => statusOf(e) === 400 && /thinking/i.test(geminiReason(e))
-
-/**
- * Reading a label needs little thought, and the newer models think at length
- * unless told otherwise: 2.5 takes a budget, 3 and later a level.
- */
-export function quickThinking(model: string): Record<string, unknown> {
-  if (/^gemini-2\.5-flash/.test(model)) return { thinkingBudget: 0 }
-  if (/^gemini-(1|2\.0)/.test(model)) return {}
-  return { thinkingLevel: 'low' }
-}
+const thinkingRefused = (e: unknown) => statusOf(e) === 400 && /thinking|thought/i.test(geminiReason(e))
 const missing = (e: unknown) =>
   statusOf(e) === 404 || /not found|not supported for generateContent|no longer available|has been (shut ?down|retired|deprecated)|is not available/i.test(geminiReason(e))
 const keyRefused = (e: unknown) =>
   statusOf(e) === 401 || /API key not valid|API_KEY_INVALID|API key expired|API key was reported as leaked|has not been used in project|is disabled/i.test(geminiReason(e))
+const isLite = (model: string) => /lite/.test(model)
+const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`
 
 /**
- * Ask the first model that answers, within a deadline. A retired, missing,
- * overloaded or slow model hands over to the next; a refused key stops at once.
+ * Reading a label needs little thought, and the newer models think at length
+ * unless told otherwise. Each model gets the first of these it accepts; the
+ * plain request (null) comes last.
+ */
+export function thinkingStyles(model: string): (Record<string, unknown> | null)[] {
+  if (/^gemini-(1|2\.0)/.test(model) || /^gemini-2\.5-flash-lite/.test(model)) return [null]
+  if (/^gemini-2\.5-flash/.test(model)) return [{ thinkingBudget: 0 }, null]
+  return [{ thinkingLevel: 'low' }, { thinkingLevel: 'LOW' }, { thinkingBudget: 512 }, null]
+}
+
+async function ask(
+  ai: GoogleGenerativeAI,
+  model: string,
+  parts: (string | Part)[],
+  config: GenerationConfig | undefined,
+  request: { signal: AbortSignal; timeout: number },
+): Promise<string> {
+  const styles = thinkingStyles(model)
+  for (let k = 0; ; k++) {
+    const thinking = styles[k]
+    const generationConfig = thinking ? ({ ...config, thinkingConfig: thinking } as GenerationConfig) : config
+    try {
+      const result = await ai.getGenerativeModel({ model, generationConfig }).generateContent(parts, request)
+      return result.response.text()
+    } catch (e) {
+      // this way of keeping the thinking short isn't taken: the next one
+      if (k < styles.length - 1 && thinkingRefused(e) && !request.signal.aborted) continue
+      throw e
+    }
+  }
+}
+
+/**
+ * Ask Gemini, within a deadline. A model that fails hands over to the next;
+ * one that stays quiet gets a second one alongside, and the first answer wins.
+ * A refused key stops at once.
  */
 export async function generateWithFallback(
   apiKey: string,
@@ -126,44 +154,87 @@ export async function generateWithFallback(
 ): Promise<{ text: string; model: string }> {
   const started = Date.now()
   const deadline = started + (opts.deadlineMs ?? DEADLINE_MS)
+  const label = opts.label ?? 'request'
   const ai = new GoogleGenerativeAI(apiKey)
-  const models = (await geminiModelOrder(apiKey, opts.model)).slice(0, MAX_TRIES)
+  const queue = (await geminiModelOrder(apiKey, opts.model)).slice(0, MAX_TRIES)
+  const tried: string[] = []
+  const running = new Map<string, AbortController>()
   let worst: unknown = null
-  const keep = (e: unknown) => {
-    // a model that answered with a real error says more than one that isn't there
-    if (!worst || (missing(worst) && !missing(e))) worst = e
-  }
-  for (const name of models) {
-    const left = deadline - Date.now()
-    if (left < MIN_TRY_MS) break
-    const thinking = quickThinking(name)
-    const ask = (withThinking: boolean) => {
-      const generationConfig = withThinking && Object.keys(thinking).length
-        ? ({ ...opts.generationConfig, thinkingConfig: thinking } as GenerationConfig)
-        : opts.generationConfig
-      return ai.getGenerativeModel({ model: name, generationConfig }, { timeout: Math.max(MIN_TRY_MS, Math.min(PER_TRY_MS, deadline - Date.now())) }).generateContent(parts)
+  let settled = false
+
+  return new Promise((resolve, reject) => {
+    const stop = () => {
+      settled = true
+      for (const c of running.values()) c.abort()
+      running.clear()
     }
+    const giveUp = () => {
+      if (settled || running.size > 0) return
+      stop()
+      const summary = tried.join(' · ')
+      if (!worst) return reject(new GeminiError('No Gemini model to try', undefined, false, summary))
+      reject(new GeminiError(timedOut(worst) ? 'took too long to answer' : geminiReason(worst), statusOf(worst), false, summary))
+    }
+    const launch = (hedge: boolean) => {
+      if (settled) return
+      const left = deadline - Date.now()
+      // a second opinion goes to a fast lite model when there is one
+      const at = hedge ? Math.max(0, queue.findIndex(isLite)) : 0
+      const name = left >= MIN_TRY_MS ? queue.splice(at, 1)[0] : undefined
+      if (!name) return giveUp()
+      const ctl = new AbortController()
+      running.set(name, ctl)
+      const t0 = Date.now()
+      const quiet = setTimeout(() => launch(true), HEDGE_MS)
+      ask(ai, name, parts, opts.generationConfig, { signal: ctl.signal, timeout: left }).then(
+        (text) => {
+          clearTimeout(quiet)
+          if (settled) return
+          tried.push(`${name} ${secs(Date.now() - t0)}`)
+          running.delete(name)
+          stop()
+          lastGood = name
+          console.info(`[gemini] ${label} read by ${name} in ${secs(Date.now() - started)} (${tried.join(' · ')})`)
+          resolve({ text, model: name })
+        },
+        (e) => {
+          clearTimeout(quiet)
+          if (settled) return
+          running.delete(name)
+          const why = timedOut(e) ? 'too slow' : geminiReason(e)
+          tried.push(`${name} ${secs(Date.now() - t0)} ${why}`)
+          console.error(`[gemini] ${label} with ${name} failed after ${secs(Date.now() - t0)}:`, geminiReason(e))
+          if (lastGood === name) lastGood = null
+          if (keyRefused(e)) {
+            stop()
+            return reject(new GeminiError(geminiReason(e), statusOf(e), true, tried.join(' · ')))
+          }
+          // a model that answered with a real error says more than one that isn't there or was slow
+          if (!worst || ((missing(worst) || timedOut(worst)) && !missing(e) && !timedOut(e))) worst = e
+          if (queue.length > 0 && deadline - Date.now() >= MIN_TRY_MS) launch(false)
+          else giveUp()
+        },
+      )
+    }
+    launch(false)
+  })
+}
+
+/**
+ * A short question to each model at once, timed: is the key answering, and
+ * how fast? For the staff status page.
+ */
+export async function pingGemini(apiKey: string, models: string[], timeoutMs = 20_000) {
+  const ai = new GoogleGenerativeAI(apiKey)
+  return Promise.all(models.map(async (model) => {
+    const t0 = Date.now()
     try {
-      let result
-      try {
-        result = await ask(true)
-      } catch (e) {
-        // a model that takes no thinking settings is asked again plainly
-        if (!thinkingRefused(e) || deadline - Date.now() < MIN_TRY_MS) throw e
-        result = await ask(false)
-      }
-      lastGood = name
-      console.info(`[gemini] ${opts.label ?? 'request'} read by ${name} in ${((Date.now() - started) / 1000).toFixed(1)} s`)
-      return { text: result.response.text(), model: name }
+      const text = await ask(ai, model, ['Reply with the single word OK.'], undefined, { signal: new AbortController().signal, timeout: timeoutMs })
+      return { model, seconds: Number(((Date.now() - t0) / 1000).toFixed(1)), answer: text.trim().slice(0, 40) }
     } catch (e) {
-      console.error(`[gemini] ${opts.label ?? 'request'} with ${name} failed after ${((Date.now() - started) / 1000).toFixed(1)} s:`, geminiReason(e))
-      if (lastGood === name) lastGood = null
-      if (keyRefused(e)) throw new GeminiError(geminiReason(e), statusOf(e), true)
-      keep(e)
+      return { model, seconds: Number(((Date.now() - t0) / 1000).toFixed(1)), error: timedOut(e) ? 'too slow' : geminiReason(e) }
     }
-  }
-  if (!worst) throw new GeminiError('No Gemini model to try', undefined, false)
-  throw new GeminiError(timedOut(worst) ? 'took too long to answer' : geminiReason(worst), statusOf(worst), false)
+  }))
 }
 
 /** For tests: forget the listed models and the last one that worked. */
