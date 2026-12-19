@@ -433,6 +433,19 @@ function Fit({ children, className, min = 0.7 }: { children: ReactNode; classNam
 const LOT_FIT_MIN = 0.55
 /** The width, in em of the slide, of the column every cupper's scores sit in. */
 const GRID_COLUMN = 32
+/** The height, in em of the slide, every cupper's scores may take, leaving room for the notes. */
+const GRID_ROOM = 22
+
+/**
+ * One size for every cupper's scores on every lot of the session: small
+ * enough for the most attributes to fit across the column and the most
+ * cuppers down it, whatever else a lot's slide holds.
+ */
+function gridSizeOf(report: CalibrationReport): number {
+  const attributes = Math.max(1, ...report.lots.map((l) => l.attributes.length))
+  const cuppers = Math.max(1, ...report.lots.map((l) => new Set(l.attributes.flatMap((r) => r.values.map((v) => v.by))).size))
+  return Math.min(0.85, GRID_COLUMN / (7.5 + attributes * 4.6), GRID_ROOM / (7.5 + cuppers * 1.9))
+}
 
 function LotSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide, { kind: 'lot' }>; report: CalibrationReport; showNames: boolean; showLots: boolean }) {
   const i = useI18n()
@@ -490,7 +503,7 @@ function LotSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide
     // radar, the quoted notes under it, goes beside the notes' tally, or
     // where the grading would be when the lot has none.
     const grid = slide.scores === 'grid'
-    const gridSize = Math.min(0.85, GRID_COLUMN / (7.5 + lot.attributes.length * 4.6))
+    const gridSize = gridSizeOf(report)
     const radar = (
       <div>
         <AttributeRadar rows={lot.attributes} compact numbers={false} className={graded ? undefined : 'mx-auto max-w-[14em] [&>div:last-child]:justify-center'} />
@@ -500,8 +513,11 @@ function LotSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide
     return (
       <>
         <Logo className="absolute right-[3em] top-[1em] h-[1.4em]" />
-        <Fit key={fitKey} className="pb-[0.8em] pt-[2em]" min={LOT_FIT_MIN}>
-          <div className={cn('grid gap-x-[2.5em]', grid ? 'grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]' : 'grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]')}>
+        {/* Each side fits on its own: what the left holds never shrinks the
+            scores, which keep one size on every lot; only the notes under
+            them give way. */}
+        <div className={cn('grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-x-[2.5em] px-[3em] pb-[0.8em] pt-[2em]', grid ? 'grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]' : 'grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]')}>
+          <Fit key={fitKey} className="p-0" min={LOT_FIT_MIN}>
             <div className="space-y-[1.6em]">
               <TitleBlock eyebrow={eyebrow} title={lotTitle(s, showLots, i.t)} facts={facts} wrap />
               {flavors}
@@ -514,18 +530,20 @@ function LotSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide
                 </section>
               )}
             </div>
-            <div className="space-y-[1.4em]">
-              <section>
-                <h3 className={cn(heading, 'mb-[0.8em]')}>{i.t('attribute_profile')}</h3>
-                {/* Clear of the logo above the table's column names. */}
-                {grid ? (
-                  <div className="mt-[1em]" style={{ fontSize: `${gridSize}em` }}>
-                    <AttributeGrid rows={lot.attributes} people={report.people} showNames={showNames} />
-                  </div>
-                ) : (
-                  <AttributeRadar rows={lot.attributes} compact className="mt-[1em]" />
-                )}
-              </section>
+          </Fit>
+          <div className="flex min-h-0 flex-col">
+            <section className="shrink-0">
+              <h3 className={cn(heading, 'mb-[0.8em]')}>{i.t('attribute_profile')}</h3>
+              {/* Clear of the logo above the table's column names. */}
+              {grid ? (
+                <div className="mt-[1em]" style={{ fontSize: `${gridSize}em` }}>
+                  <AttributeGrid rows={lot.attributes} people={report.people} showNames={showNames} />
+                </div>
+              ) : (
+                <AttributeRadar rows={lot.attributes} compact className="mt-[1em]" />
+              )}
+            </section>
+            <Fit key={fitKey} className="px-0 pb-0 pt-[1.4em]" min={LOT_FIT_MIN}>
               {grid && graded ? (
                 <div className="grid grid-cols-[minmax(0,0.6fr)_minmax(0,1fr)] items-start gap-x-[1.6em]">
                   {radar}
@@ -534,9 +552,9 @@ function LotSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide
               ) : (
                 notesBlock
               )}
-            </div>
+            </Fit>
           </div>
-        </Fit>
+        </div>
       </>
     )
   }
