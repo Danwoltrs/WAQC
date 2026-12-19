@@ -136,13 +136,19 @@ export function normalizeSleeve(raw: unknown): SleeveRead {
   if (pick.crop_year) pick.crop_year = cleanCrop(pick.crop_year)
   if (pick.screen) pick.screen = cleanScreen(pick.screen)
   pick.quality = cleanQuality(pick.quality, pick.screen, mixed)
+  // Sundry lots are natural preparation as a rule: said, not printed, so worth a look
+  const assumed: SleeveField[] = []
+  if (mixed === 'Sundry' && !pick.process) {
+    pick.process = 'Natural'
+    assumed.push('process')
+  }
   if (pick.origin) pick.origin = COUNTRIES[fold(pick.origin)] ?? unshout(pick.origin)
   for (const k of ['farm', 'producer', 'region'] as const) if (pick[k]) pick[k] = unshout(pick[k]!)
 
   const cleaned = sampleFields(pick)
   const fields: SleeveRead['fields'] = {}
   for (const k of SLEEVE_FIELDS) if (cleaned[k]) fields[k] = cleaned[k]!
-  const unsure = [...new Set(Array.isArray(r.unsure) ? r.unsure : [])]
+  const unsure = [...new Set([...(Array.isArray(r.unsure) ? r.unsure : []), ...assumed])]
     .map((k) => (k === 'varieties' ? 'variety' : k))
     .filter((k): k is SleeveField => (SLEEVE_FIELDS as readonly string[]).includes(k as string) && !!fields[k as SleeveField])
   const text = typeof r.text === 'string' ? r.text.trim().slice(0, 4000) || null : null

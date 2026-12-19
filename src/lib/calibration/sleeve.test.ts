@@ -83,10 +83,15 @@ describe('reading a sample sleeve', () => {
 
   it('reads "Variety – Sundry NY 2" as a quality, not a variety', () => {
     // the label in the photo: "Variety – Sundry NY 2" over "Screen 17/18"
-    expect(normalizeSleeve({ name: 'Sundry NY2 17/18', quality: 'NY 2', screen: '17/18', varieties: ['Sundry'], text: '' }).fields).toEqual({
-      name: 'Sundry NY2 17/18', quality: 'Sundry NY2 17/18', screen: '17/18',
+    // and Sundry is a natural preparation: filled, but marked for a look
+    expect(normalizeSleeve({ name: 'Sundry NY2 17/18', quality: 'NY 2', screen: '17/18', varieties: ['Sundry'], text: '' })).toEqual({
+      fields: { name: 'Sundry NY2 17/18', quality: 'Sundry NY2 17/18', screen: '17/18', process: 'Natural' },
+      unsure: ['process'],
+      text: null,
     })
-    expect(normalizeSleeve({ screen: 'Screen 17/18', varieties: ['Sundry NY 2'] }).fields).toEqual({ quality: 'Sundry NY2 17/18', screen: '17/18' })
+    expect(normalizeSleeve({ screen: 'Screen 17/18', varieties: ['Sundry NY 2'] }).fields).toEqual({ quality: 'Sundry NY2 17/18', screen: '17/18', process: 'Natural' })
+    // a process on the label wins
+    expect(normalizeSleeve({ process: 'lavado', varieties: ['Sundry'] })).toMatchObject({ fields: { process: 'Washed' }, unsure: [] })
     expect(normalizeSleeve({ quality: 'NY2', varieties: ['Mixed', 'Mundo Novo'] }).fields).toEqual({ quality: 'Mixed NY2', variety: 'Mundo Novo' })
   })
 
