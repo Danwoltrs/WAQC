@@ -4,7 +4,7 @@ import { createClient } from '@/lib/supabase-server'
 import { serviceRoleClient } from '@/lib/supabase-service'
 import { accessKindForUser, fetchAccessKind } from '@/lib/auth/access-kind'
 import { REQUEST_COLUMNS, toCompanyRequest, type CompanyRequest } from './company-requests'
-import { compactFlights, compactedFlight, currentFlight, flightOf, guestCanSee, isFlight } from './flights'
+import { compactFlights, compactedFlight, compactedLocks, currentFlight, flightOf, flightsOf, guestCanSee, isFlight, isLocked, lockedList } from './flights'
 import { parseForm } from './forms'
 import { LOT_DETAIL_FIELDS } from './sample-fields'
 import { buildReport, type CalibrationReport } from './report'
@@ -193,6 +193,7 @@ export function toSession(row: any): CalibrationSession | null {
     default_locale: isLocale(row.default_locale) ? row.default_locale : 'en',
     notes: row.notes ?? null,
     active_flight: isFlight(row.active_flight) ? row.active_flight : 1,
+    locked_flights: lockedList(row.locked_flights),
     created_at: row.created_at,
     opened_at: row.opened_at ?? null,
     revealed_at: row.revealed_at ?? null,
@@ -630,8 +631,12 @@ export async function closeFlightGaps(d: Db, session: CalibrationSession, lots: 
     if (error) throw new Error(error.message)
   }
   const active = compactedFlight(lots, session.active_flight)
-  if (active !== session.active_flight) {
-    const { error } = await d.from('calibration_sessions').update({ active_flight: active }).eq('id', session.id)
+  const locked = compactedLocks(lots, session.locked_flights)
+  const update: Record<string, unknown> = {}
+  if (active !== session.active_flight) update.active_flight = active
+  if (locked.join() !== session.locked_flights.join()) update.locked_flights = locked
+  if (Object.keys(update).length) {
+    const { error } = await d.from('calibration_sessions').update(update).eq('id', session.id)
     if (error) throw new Error(error.message)
   }
   return active
@@ -647,6 +652,9 @@ export function guestLots<T extends CalibrationSample>(samples: T[], session: Ca
   return samples.filter((s) => guestCanSee(s, active))
 }
 
+/** The lot's flight is locked: its scores and ranking are final. */
+export const lockedLot = (session: CalibrationSession, s: { flight?: number | null }): boolean => isLocked(session.locked_flights, s)
+
 /** The public view of a session: no lab id, no internal notes. */
 export function guestSession(s: CalibrationSession, companies: SessionCompany[], samples: CalibrationSample[] = []) {
   return {
@@ -661,6 +669,7 @@ export function guestSession(s: CalibrationSession, companies: SessionCompany[],
     share_results: s.share_results,
     default_locale: s.default_locale,
     active_flight: currentFlight(samples, s.active_flight),
+    locked_flights: s.locked_flights.filter((f) => flightsOf(samples).includes(f)),
     form: s.form,
     companies: companies.map((c) => ({ id: c.id, name: c.name, role: c.role })),
   }

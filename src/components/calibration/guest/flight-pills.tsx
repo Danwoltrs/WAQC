@@ -1,15 +1,17 @@
 'use client'
 
+import { Lock } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useI18n } from '../i18n-context'
 
 /**
  * The flights a guest can open: the one on the table marked with a dot,
- * the earlier ones still theirs to change.
+ * the earlier ones still theirs to change unless locked.
  */
-export function FlightPills({ flights, onTable, value, onSelect, className }: {
+export function FlightPills({ flights, onTable, locked = [], value, onSelect, className }: {
   flights: number[]
   onTable: number
+  locked?: number[]
   value: number
   onSelect: (flight: number) => void
   className?: string
@@ -30,6 +32,12 @@ export function FlightPills({ flights, onTable, value, onSelect, className }: {
           )}
         >
           {i.t('flight_n', { n: f })}
+          {locked.includes(f) && (
+            <>
+              <Lock className="h-3 w-3 opacity-70" aria-hidden />
+              <span className="sr-only">{i.t('locked')}</span>
+            </>
+          )}
           {f === onTable && (
             <>
               <span className="h-1.5 w-1.5 rounded-full bg-[#7a9a3f]" aria-hidden />

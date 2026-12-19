@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
-import { ArrowDown, ArrowUp, Check, ListChecks, Pencil, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ListChecks, Lock, LockOpen, Pencil, Trash2, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { flightOf, flightsOf, inFlight, rangeBetween } from '@/lib/calibration/flights'
@@ -36,6 +36,8 @@ const onControl = (e: MouseEvent) => !!(e.target as HTMLElement).closest('button
 export type LotListProps = {
   samples: CalibrationSample[]
   activeFlight: number
+  /** Flights locked: their scores and ranking are final. */
+  lockedFlights: number[]
   cuppers: number
   /** Cuppers with a complete sheet on the lot. */
   complete: (sampleId: string) => number
@@ -43,6 +45,7 @@ export type LotListProps = {
   /** Resolves true once moved, to clear the picks. */
   onMove: (ids: string[], flight: number | 'new') => Promise<boolean>
   onActivate: (flight: number) => void
+  onLock: (flight: number, locked: boolean) => void
   onGrade: (s: CalibrationSample) => void
   onEdit: (s: CalibrationSample) => void
   onDelete: (s: CalibrationSample) => void
@@ -55,7 +58,7 @@ export type LotListProps = {
  * lots move to a flight from the bar at the bottom; their numbers stay.
  */
 export function LotList(p: LotListProps) {
-  const { samples, activeFlight } = p
+  const { samples, activeFlight, lockedFlights } = p
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [ticking, setTicking] = useState(false)
   const [moving, setMoving] = useState(false)
@@ -121,6 +124,8 @@ export function LotList(p: LotListProps) {
   const boxes = ticking || picked.size > 0
   const pickedLots = samples.filter((s) => picked.has(s.id))
   const allIn = (f: number) => pickedLots.length > 0 && pickedLots.every((s) => flightOf(s) === f)
+  // Lots in a locked flight stay put until it is unlocked.
+  const lockedPick = pickedLots.map(flightOf).find((f) => lockedFlights.includes(f)) ?? null
 
   const row = (s: CalibrationSample, list: CalibrationSample[], k: number) => {
     const facts = lotFacts(s)
@@ -195,10 +200,10 @@ export function LotList(p: LotListProps) {
       {samples.length > 1 && (
         <div className="flex items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground coarse:hidden">
-            {several ? 'Guests see the flight on the table and the ones before it.' : 'Pick lots to split the table into flights: Shift-click for a run, ⌘ or Ctrl-click for one more.'}
+            {several ? 'Guests see the flight on the table and the ones before it. Lock a flight once it is cupped to make its scores final.' : 'Pick lots to split the table into flights: Shift-click for a run, ⌘ or Ctrl-click for one more.'}
           </p>
           <p className="hidden text-xs text-muted-foreground coarse:block">
-            {several ? 'Guests see the flight on the table and the ones before it.' : 'Select lots to split the table into flights.'}
+            {several ? 'Guests see the flight on the table and the ones before it. Lock a flight to make its scores final.' : 'Select lots to split the table into flights.'}
           </p>
           <Button variant={ticking ? 'secondary' : 'outline'} size="sm" className="shrink-0 coarse:h-10" onClick={() => (ticking ? clear() : setTicking(true))}>
             {ticking ? <X className="mr-2 h-4 w-4" /> : <ListChecks className="mr-2 h-4 w-4" />}
@@ -211,9 +216,10 @@ export function LotList(p: LotListProps) {
         const list = inFlight(samples, f)
         const onTable = f === activeFlight
         const all = list.every((s) => picked.has(s.id))
+        const locked = lockedFlights.includes(f)
         return (
           <section key={f} aria-label={several ? `Flight ${f}` : undefined}>
-            {several && (
+            {(several || locked) && (
               <div className="flex min-h-9 flex-wrap items-center gap-2 px-1 pb-1.5">
                 {boxes && (
                   <button
@@ -229,14 +235,32 @@ export function LotList(p: LotListProps) {
                 )}
                 <h3 className="text-sm font-semibold">Flight {f}</h3>
                 <span className="text-sm text-muted-foreground">{plural(list.length, 'lot')}</span>
+                {locked && (
+                  <Badge variant="secondary" className="gap-1 font-normal max-sm:px-1.5">
+                    <Lock className="h-3 w-3" aria-hidden />
+                    <span className="max-sm:sr-only">Locked</span>
+                  </Badge>
+                )}
                 <span className="flex-1" />
-                {onTable ? (
+                {several && (onTable ? (
                   <Badge className="bg-[#556b2f] font-normal text-white hover:bg-[#556b2f]">On the table</Badge>
                 ) : (
                   <Button variant="ghost" size="sm" className="coarse:h-10" onClick={() => p.onActivate(f)}>
                     {f > activeFlight ? 'Serve this flight' : 'Back to this flight'}
                   </Button>
-                )}
+                ))}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="px-2.5 coarse:h-10"
+                  title={locked ? 'Open the flight again: guests can change its scores and ranking' : 'Make the scores and ranking final: guests can see them but not change them'}
+                  onClick={() => p.onLock(f, !locked)}
+                >
+                  {/* a phone keeps the row to one line: the word alone */}
+                  {locked ? <LockOpen className="mr-1.5 h-4 w-4 max-sm:hidden" aria-hidden /> : <Lock className="mr-1.5 h-4 w-4 max-sm:hidden" aria-hidden />}
+                  {locked ? 'Unlock' : 'Lock'}
+                  <span className="sr-only">{` flight ${f}`}</span>
+                </Button>
               </div>
             )}
             <ul className={cn('divide-y rounded-lg border bg-card', several && f > activeFlight && 'opacity-75')} aria-label={several ? `Lots in flight ${f}` : 'Lots'}>
@@ -253,15 +277,25 @@ export function LotList(p: LotListProps) {
           className="sticky bottom-3 z-20 mx-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-2 rounded-xl border bg-background/95 px-3 py-2 shadow-lg backdrop-blur coarse:[&_button]:h-10"
         >
           <span className="text-sm font-medium tabular-nums">{plural(picked.size, 'lot')}</span>
-          <span className="text-sm text-muted-foreground">to</span>
-          {flights.map((f) => (
-            <Button key={f} size="sm" variant="outline" disabled={moving || allIn(f)} onClick={() => move(f)}>
-              Flight {f}
-            </Button>
-          ))}
-          <Button size="sm" disabled={moving || picked.size === samples.length} onClick={() => move('new')}>
-            New flight
-          </Button>
+          {lockedPick === null && <span className="text-sm text-muted-foreground">to</span>}
+          {lockedPick !== null ? (
+            <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+              <Lock className="h-3.5 w-3.5" aria-hidden />
+              Unlock flight {lockedPick} to move its lots
+            </span>
+          ) : (
+            <>
+              {flights.map((f) => (
+                <Button key={f} size="sm" variant="outline" disabled={moving || allIn(f) || lockedFlights.includes(f)} onClick={() => move(f)}>
+                  {lockedFlights.includes(f) && <Lock className="mr-1 h-3 w-3" aria-label="locked" />}
+                  Flight {f}
+                </Button>
+              ))}
+              <Button size="sm" disabled={moving || picked.size === samples.length} onClick={() => move('new')}>
+                New flight
+              </Button>
+            </>
+          )}
           <Button size="icon" variant="ghost" className="h-8 w-8" aria-label="Clear the picks" onClick={clear}>
             <X className="h-4 w-4" />
           </Button>

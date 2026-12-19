@@ -164,6 +164,8 @@ export interface CalibrationSession {
   notes: string | null
   /** The flight on the table now; guests see it and the ones before it. */
   active_flight: number
+  /** Flights staff have closed: their scores and ranking are final. */
+  locked_flights: number[]
   created_at: string
   opened_at: string | null
   revealed_at: string | null

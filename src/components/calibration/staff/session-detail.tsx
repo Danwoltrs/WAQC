@@ -154,6 +154,12 @@ export function SessionDetailView({ id: ref }: { id: string }) {
       session.status === 'draft' ? `Flight ${flight} goes first` : `Flight ${flight} is on the table: guests see it now`,
     )
 
+  const lockFlight = (flight: number, locked: boolean) =>
+    act(
+      () => staffApi(flightsApi, { method: 'PATCH', body: JSON.stringify({ flight, locked }) }),
+      locked ? `Flight ${flight} locked: its scores and ranking are final` : `Flight ${flight} unlocked: guests can change it again`,
+    )
+
   const statusActions = (() => {
     switch (session.status) {
       case 'draft':
@@ -333,11 +339,13 @@ export function SessionDetailView({ id: ref }: { id: string }) {
             <LotList
               samples={samples}
               activeFlight={activeFlight}
+              lockedFlights={session.locked_flights ?? []}
               cuppers={participants.length}
               complete={(sid) => perSample.find((x) => x.sample_id === sid)?.complete ?? 0}
               onReorder={(order) => act(() => staffApi(`/api/calibration/sessions/${id}/samples`, { method: 'PUT', body: JSON.stringify({ order }) }))}
               onMove={moveLots}
               onActivate={serveFlight}
+              onLock={lockFlight}
               onGrade={setGradeFor}
               onEdit={(s) => setSampleEdit({ sample: s })}
               onDelete={(s) => setConfirm({

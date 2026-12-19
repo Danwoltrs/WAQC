@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { flightsOf, hasFlights } from '@/lib/calibration/flights'
+import { MAX_FLIGHTS, flightsOf, hasFlights } from '@/lib/calibration/flights'
 import { sampleFields } from '@/lib/calibration/sample-fields'
 import { db, fail, handle, insertLots, json, loadSamples, loadSessionById, requireStaff } from '@/lib/calibration/server'
 
@@ -28,7 +28,9 @@ export const POST = handle('add samples', async (request: NextRequest, { params 
   if (existing.length + fields.length > MAX_LOTS) return fail(`A session holds at most ${MAX_LOTS} lots`, 400)
   const start = existing.reduce((m, s) => Math.max(m, s.position), 0)
   // New lots join the last flight; with one flight the database's default does.
-  const flight = hasFlights(existing) ? Math.max(...flightsOf(existing)) : null
+  // A locked last flight is finished, so they start the next one.
+  const last = Math.max(...flightsOf(existing))
+  const flight = session.locked_flights.includes(last) && last < MAX_FLIGHTS ? last + 1 : hasFlights(existing) ? last : null
   const pending = await insertLots(d, fields.map((f, i) => ({ ...f, session_id: id, position: start + i + 1, ...(flight ? { flight } : {}) })))
   if (pending) return fail(pending, 409)
   return json({ samples: await loadSamples(d, id) }, 201)

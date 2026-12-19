@@ -4,6 +4,7 @@
  * the table now. Guests see that flight and the ones before it (still theirs
  * to change), rank each flight on its own, and the report gives each flight
  * its own section. Lot numbers do not change, so the printed cards match.
+ * Staff can lock a flight once it is cupped: its scores and ranking are final.
  */
 
 export const MAX_FLIGHTS = 99
@@ -62,6 +63,24 @@ export function compactedFlight(samples: InFlight[], active: number): number {
   return flightsOf(samples).indexOf(currentFlight(samples, active)) + 1
 }
 
+/** A session's locked flights as stored: whole flights, once each, in order. */
+export function lockedList(v: unknown): number[] {
+  if (!Array.isArray(v)) return []
+  return [...new Set(v.filter(isFlight))].sort((a, b) => a - b)
+}
+
+/** The lot is in a locked flight: its scores are final. */
+export const isLocked = (locked: readonly number[], s: InFlight): boolean => locked.includes(flightOf(s))
+
+/**
+ * The locks after compacting: kept to the flights the lots fill and
+ * renumbered with them, so a lock stays on the same lots.
+ */
+export function compactedLocks(samples: InFlight[], locked: readonly number[]): number[] {
+  const flights = flightsOf(samples)
+  return locked.filter((f) => flights.includes(f)).map((f) => flights.indexOf(f) + 1)
+}
+
 /** Everything from one id to another in list order, both included (Shift-click). */
 export function rangeBetween(ids: string[], from: string, to: string): string[] {
   const a = ids.indexOf(from)
@@ -87,4 +106,17 @@ export function replaceFlightOrder(order: string[], flightIds: string[], next: s
   const mine = next.filter((id) => set.has(id))
   const i = at < 0 ? rest.length : order.slice(0, at).filter((id) => !set.has(id)).length
   return [...rest.slice(0, i), ...mine, ...rest.slice(i)]
+}
+
+/**
+ * A guest's new ranking with each locked flight's part as it was before:
+ * a locked flight's order is final, so it cannot be changed or added.
+ */
+export function keepLockedOrder<T extends InFlight & { id: string }>(before: string[], next: string[], samples: T[], locked: readonly number[]): string[] {
+  let out = next
+  for (const f of locked) {
+    const ids = inFlight(samples, f).map((s) => s.id)
+    if (ids.length) out = replaceFlightOrder(out, ids, orderWithin(before, ids))
+  }
+  return out
 }

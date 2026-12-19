@@ -97,6 +97,9 @@ const en = {
   flight_now: 'on the table now',
   flight_served: 'Flight {n} is on the table',
   all_flights: 'All flights',
+  locked: 'Locked',
+  flight_locked: 'Flight {n} is locked. Your scores are final.',
+  ranking_locked: 'This flight is locked. Its ranking is final.',
   overall_hint: 'Each lot’s points as a share of the most its flight could give, so flights of any size compare.',
 
   saved: 'Saved',
@@ -318,6 +321,9 @@ const pt: Dict = {
   flight_now: 'na mesa agora',
   flight_served: 'A rodada {n} está na mesa',
   all_flights: 'Todas as rodadas',
+  locked: 'Fechada',
+  flight_locked: 'A rodada {n} está fechada. Suas notas são finais.',
+  ranking_locked: 'Esta rodada está fechada. A classificação é final.',
   overall_hint: 'Os pontos de cada lote como parte do máximo que sua rodada podia dar, para comparar rodadas de qualquer tamanho.',
 
   saved: 'Salvo',
@@ -536,6 +542,9 @@ const zh: Dict = {
   flight_now: '正在品鉴',
   flight_served: '第 {n} 轮已上桌',
   all_flights: '全部轮次',
+  locked: '已锁定',
+  flight_locked: '第 {n} 轮已锁定，您的评分为最终结果。',
+  ranking_locked: '本轮已锁定，排名为最终结果。',
   overall_hint: '每个样品的得分按其所在轮次可得最高分的比例计算，不同规模的轮次可以直接比较。',
 
   saved: '已保存',
@@ -754,6 +763,9 @@ const ja: Dict = {
   flight_now: '現在テーブルに',
   flight_served: 'フライト {n} がテーブルに出ました',
   all_flights: '全フライト',
+  locked: 'ロック済み',
+  flight_locked: 'フライト {n} はロックされました。スコアは確定です。',
+  ranking_locked: 'このフライトはロックされました。ランキングは確定です。',
   overall_hint: '各ロットの得点を、そのフライトで得られる最高点に対する割合で示します。フライトの大きさが違っても比べられます。',
 
   saved: '保存しました',

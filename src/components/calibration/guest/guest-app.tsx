@@ -1,9 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { BarChart3, Check, ListOrdered, Coffee, UserPlus, UserRound } from 'lucide-react'
+import { BarChart3, Check, ListOrdered, Coffee, Lock, UserPlus, UserRound } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
-import { currentFlight, flightOf, flightsOf, orderWithin, replaceFlightOrder } from '@/lib/calibration/flights'
+import { currentFlight, flightOf, flightsOf, isLocked, keepLockedOrder, orderWithin, replaceFlightOrder } from '@/lib/calibration/flights'
 import { computeTotal, isComplete } from '@/lib/calibration/forms'
 import { LOCALE_TAGS, type Locale } from '@/lib/calibration/i18n'
 import type { Results } from '@/lib/calibration/stats'
@@ -41,6 +41,8 @@ export interface GuestSessionView {
   share_results: boolean
   /** The flight on the table; the lots sent are it and the ones before it. */
   active_flight?: number
+  /** Flights staff have locked: their scores and ranking are final. */
+  locked_flights?: number[]
 }
 
 interface GuestData {
@@ -201,11 +203,21 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
         if (fresh.length) setJoined({ key: Date.now(), names: fresh.map((c) => c.name) })
         knownCuppers.current = new Set(d.cuppers.map((c) => c.id))
       }
+      const locked = d.session.locked_flights ?? []
       setDrafts((cur) => {
         let next = cur
         for (const s of d.samples) {
-          if (cur[s.id]) continue
           const row = d.my_scores.find((r) => r.sample_id === s.id)
+          if (isLocked(locked, s)) {
+            // A locked flight's scores are final: the phone shows what was saved.
+            const saved = row ? toInput(row) : undefined
+            if (JSON.stringify(saved) === JSON.stringify(cur[s.id])) continue
+            next = { ...next }
+            if (saved) next[s.id] = saved
+            else delete next[s.id]
+            continue
+          }
+          if (cur[s.id]) continue
           if (row) next = { ...next, [s.id]: toInput(row) }
         }
         return next
@@ -214,6 +226,13 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
         rankingSeeded.current = true
         setOrder(d.me.preference_order)
         setNote(d.me.preference_note ?? '')
+      } else if (d.me && locked.length) {
+        // and its ranking is the one saved
+        const saved = d.me.preference_order
+        setOrder((cur) => {
+          const next = keepLockedOrder(saved, cur, d.samples, locked)
+          return next.join() === cur.join() ? cur : next
+        })
       }
       setLoadError(false)
     } catch (e) {
@@ -390,6 +409,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
   const form = data?.session.form
   const me = data?.me ?? null
   const readOnly = !me || !status || !acceptsScores(status)
+  const lockedFlights = data?.session.locked_flights ?? []
   const several = flights.length > 1
   // The flight open on the score page: the active lot's
   const viewing = active ? flightOf(active) : onTable
@@ -428,15 +448,17 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
     const ranking = several ? (rankFlight !== null && flights.includes(rankFlight) ? rankFlight : onTable) : null
     const lots = ranking === null ? samples : samples.filter((s) => flightOf(s) === ranking)
     const ids = lots.map((s) => s.id)
+    const rankLocked = lockedFlights.includes(ranking ?? flights[0])
     body = (
       <div className="space-y-4">
-        {ranking !== null && <FlightPills flights={flights} onTable={onTable} value={ranking} onSelect={setRankFlight} />}
+        {ranking !== null && <FlightPills flights={flights} onTable={onTable} locked={lockedFlights} value={ranking} onSelect={setRankFlight} />}
+        {rankLocked && !readOnly && <LockedNote text={i.t('ranking_locked')} />}
         <RankingPanel
           key={ranking ?? 0}
           samples={lots}
           order={ranking === null ? order : orderWithin(order, ids)}
           note={note}
-          readOnly={readOnly}
+          readOnly={readOnly || rankLocked}
           onChange={(o) => {
             const next = ranking === null ? o : replaceFlightOrder(order, ids, o)
             setOrder(next)
@@ -477,6 +499,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
     )
   } else if (active && form) {
     const st = saveState[active.id]
+    const locked = isLocked(lockedFlights, active)
     docked = true
     body = (
       <div className="space-y-3">
@@ -486,9 +509,10 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
             <h2 className="truncate text-[22px] font-semibold leading-tight">{sampleTitle(active, i.t)}</h2>
           </div>
           <span className={cn('shrink-0 text-[12px]', st === 'error' ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground')} aria-live="polite">
-            {readOnly ? i.t('read_only') : st === 'saving' ? i.t('saving') : st === 'error' ? i.t('save_failed') : st === 'saved' ? i.t('saved') : ''}
+            {readOnly ? i.t('read_only') : locked ? '' : st === 'saving' ? i.t('saving') : st === 'error' ? i.t('save_failed') : st === 'saved' ? i.t('saved') : ''}
           </span>
         </div>
+        {locked && !readOnly && <LockedNote text={i.t('flight_locked', { n: flightOf(active) })} />}
         <SamplePanel
           key={active.id}
           sample={active}
@@ -497,7 +521,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
           layout={data.session.cup_layout}
           value={drafts[active.id] ?? emptyScore(form)}
           onChange={(v) => changeScore(active.id, v)}
-          readOnly={readOnly}
+          readOnly={readOnly || locked}
           wide={wide}
           addedDefects={addedDefects}
         />
@@ -565,7 +589,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
           </div>
           {inSession && tab === 'samples' && several && form && (
             <div className={cn('pt-1', wide ? 'mx-auto max-w-[1000px] px-6' : 'mx-auto max-w-[760px] px-4')}>
-              <FlightPills flights={flights} onTable={onTable} value={viewing} onSelect={openFlight} />
+              <FlightPills flights={flights} onTable={onTable} locked={lockedFlights} value={viewing} onSelect={openFlight} />
             </div>
           )}
           {inSession && tab === 'samples' && samples.length > 0 && form && activeId && (
@@ -829,5 +853,15 @@ function JoinForm({ session, viewer, code, onJoin, onRegister }: {
         </div>
       )}
     </form>
+  )
+}
+
+/** A locked flight: what the guest sees is final. */
+function LockedNote({ text }: { text: string }) {
+  return (
+    <p className="flex items-center gap-2 rounded-[12px] bg-muted px-3 py-2 text-[13px] text-muted-foreground">
+      <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden />
+      {text}
+    </p>
   )
 }

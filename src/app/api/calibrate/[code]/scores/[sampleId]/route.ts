@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server'
 import { computeTotal, sanitizeScore } from '@/lib/calibration/forms'
-import { SCORE_COLUMNS, acceptsScores, db, fail, guestFromRequest, guestLots, handle, json, loadSamples, loadSessionByCode, missingCooledNotes, toScore } from '@/lib/calibration/server'
+import { SCORE_COLUMNS, acceptsScores, db, fail, guestFromRequest, guestLots, handle, json, loadSamples, loadSessionByCode, lockedLot, missingCooledNotes, toScore } from '@/lib/calibration/server'
 
 export const dynamic = 'force-dynamic'
 
@@ -24,6 +24,8 @@ export const PUT = handle('save score', async (request: NextRequest, { params }:
   if (!sample) return fail('not_found', 404)
   // A flight not yet on the table is not the guest's to score.
   if (!guestLots(await loadSamples(d, session.id), session).some((s) => s.id === sampleId)) return fail('not_yet', 409)
+  // A locked flight's scores are final.
+  if (lockedLot(session, sample)) return fail('locked', 409)
 
   const parsed = sanitizeScore(session.form, session.cups_per_sample, await request.json().catch(() => null))
   if (!parsed.ok) return fail(parsed.error, 400)

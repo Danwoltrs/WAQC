@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  compactFlights, compactedFlight, currentFlight, flightOf, flightsOf, guestCanSee, hasFlights, orderWithin, rangeBetween, replaceFlightOrder,
+  compactFlights, compactedFlight, compactedLocks, currentFlight, flightOf, flightsOf, guestCanSee, hasFlights, isLocked, keepLockedOrder, lockedList,
+  orderWithin, rangeBetween, replaceFlightOrder,
 } from './flights'
 import { buildResults } from './stats'
 import { overallRanking } from './report'
@@ -74,6 +75,40 @@ describe('flights', () => {
     ])
     expect(res.flights).toEqual([{ flight: 1, voters: 2 }, { flight: 2, voters: 1 }])
     expect(res.voters).toBe(2)
+  })
+})
+
+describe('flight locks', () => {
+  it('reads the stored locks: whole flights, once each, in order', () => {
+    expect(lockedList(null)).toEqual([])
+    expect(lockedList('1')).toEqual([])
+    expect(lockedList([3, 1, 1, 0, 2.5, 100, '2'])).toEqual([1, 3])
+  })
+
+  it('knows a lot in a locked flight', () => {
+    expect(isLocked([2], lot('a', 2))).toBe(true)
+    expect(isLocked([2], lot('a', 1))).toBe(false)
+    expect(isLocked([1], lot('a'))).toBe(true)
+  })
+
+  it('keeps a lock on the same lots when flights close up', () => {
+    // flight 2 emptied: 3 becomes 2, and its lock goes with it
+    const lots = [lot('a', 1), lot('b', 3), lot('c', 4)]
+    expect(compactedLocks(lots, [1, 3])).toEqual([1, 2])
+    // a locked flight with no lots left drops its lock
+    expect(compactedLocks(lots, [2, 4])).toEqual([3])
+  })
+
+  it('keeps a locked flight’s ranking as it was', () => {
+    const lots = [lot('a', 1), lot('b', 1), lot('c', 2), lot('d', 2)]
+    const before = ['b', 'a', 'c']
+    // flight 1 is locked: a new order there is ignored, flight 2 changes
+    expect(keepLockedOrder(before, ['a', 'b', 'd', 'c'], lots, [1])).toEqual(['b', 'a', 'd', 'c'])
+    // nothing ranked before the lock: nothing can be added
+    expect(keepLockedOrder([], ['a', 'b', 'c'], lots, [1])).toEqual(['c'])
+    // the guest's order dropping a locked flight does not drop it
+    expect(keepLockedOrder(before, ['d', 'c'], lots, [1])).toEqual(['d', 'c', 'b', 'a'])
+    expect(keepLockedOrder(before, ['a', 'b', 'd'], lots, [])).toEqual(['a', 'b', 'd'])
   })
 })
 

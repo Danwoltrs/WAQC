@@ -1,4 +1,5 @@
 import type { NextRequest } from 'next/server'
+import { keepLockedOrder } from '@/lib/calibration/flights'
 import { NAME_MAX } from '@/lib/calibration/types'
 import {
   PARTICIPANT_COLUMNS, acceptsScores, cleanText, db, fail, guestFromRequest, handle, json, loadCompanies, loadSamples, loadSessionByCode, sanitizeLocale, toParticipant,
@@ -12,7 +13,7 @@ type Ctx = { params: Promise<{ code: string }> }
  * PATCH { display_name?, session_company_id?, company_name?, locale?,
  * preference_order?, preference_note? }: the guest's own details and their
  * ranking of the lots. Language may change at any time; the rest only while
- * the session takes scores.
+ * the session takes scores, and never a locked flight's ranking.
  */
 export const PATCH = handle('update me', async (request: NextRequest, { params }: Ctx) => {
   const { code } = await params
@@ -43,10 +44,12 @@ export const PATCH = handle('update me', async (request: NextRequest, { params }
   }
   if ('preference_order' in body) {
     if (!Array.isArray(body.preference_order)) return fail('invalid', 400)
-    const valid = new Set((await loadSamples(d, session.id)).map((s) => s.id))
+    const lots = await loadSamples(d, session.id)
+    const valid = new Set(lots.map((s) => s.id))
     const order: string[] = []
     for (const id of body.preference_order) if (typeof id === 'string' && valid.has(id) && !order.includes(id)) order.push(id)
-    update.preference_order = order
+    // A locked flight's ranking stays as it was.
+    update.preference_order = keepLockedOrder(me.preference_order ?? [], order, lots, session.locked_flights)
   }
   if ('preference_note' in body) update.preference_note = cleanText(body.preference_note, 1000)
   if (Object.keys(update).length === 0) return fail('invalid', 400)
