@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applySleeveRead, cleanCrop, cleanProcess, cleanScreen, normalizeSleeve, unshout } from './sleeve'
+import { applySleeveRead, cleanCrop, cleanProcess, cleanQuality, cleanScreen, normalizeSleeve, unshout } from './sleeve'
 import { canonicalVariety } from './varieties'
 
 describe('reading a sample sleeve', () => {
@@ -68,6 +68,26 @@ describe('reading a sample sleeve', () => {
     // only fields that were filled, by their form names
     expect(read.unsure).toEqual(['reference', 'variety'])
     expect(read.text).toBe('FAZENDA SANTA INÊS\nRD-2231')
+  })
+
+  it('writes the quality the way the trade does, screen and all', () => {
+    expect(cleanQuality('NY 2', '17/18', null)).toBe('NY2 17/18')
+    expect(cleanQuality('NY2 SS FC', '17/18', null)).toBe('NY2 17/18 SS FC')
+    expect(cleanQuality('ny 3/4 Rio', '16 up', null)).toBe('NY3/4 16 up Rio')
+    expect(cleanQuality('NY2 17/18', '17/18', null)).toBe('NY2 17/18')
+    expect(cleanQuality('Fine Cup', '17/18', null)).toBe('Fine Cup 17/18')
+    expect(cleanQuality(null, '17/18', null)).toBeNull()
+    expect(cleanQuality('NY2', null, 'Sundry')).toBe('Sundry NY2')
+    expect(cleanQuality('Sundry NY2', null, 'Sundry')).toBe('Sundry NY2')
+  })
+
+  it('reads "Variety – Sundry NY 2" as a quality, not a variety', () => {
+    // the label in the photo: "Variety – Sundry NY 2" over "Screen 17/18"
+    expect(normalizeSleeve({ name: 'Sundry NY2 17/18', quality: 'NY 2', screen: '17/18', varieties: ['Sundry'], text: '' }).fields).toEqual({
+      name: 'Sundry NY2 17/18', quality: 'Sundry NY2 17/18', screen: '17/18',
+    })
+    expect(normalizeSleeve({ screen: 'Screen 17/18', varieties: ['Sundry NY 2'] }).fields).toEqual({ quality: 'Sundry NY2 17/18', screen: '17/18' })
+    expect(normalizeSleeve({ quality: 'NY2', varieties: ['Mixed', 'Mundo Novo'] }).fields).toEqual({ quality: 'Mixed NY2', variety: 'Mundo Novo' })
   })
 
   it('survives an empty or broken answer', () => {

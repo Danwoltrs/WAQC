@@ -31,7 +31,7 @@ Fill in what the label says about the lot.
 - Use only what is written. Leave a field out when the label does not say it. Never guess.
 - Labels are often in Portuguese or Spanish. Give process and quality in English trade terms. Keep names of farms, people, companies and places as written, with accents, in normal capitalisation (Fazenda Santa Inês, not FAZENDA SANTA INÊS).
 - name: the lot's name or mark as printed. When there is none, build a short one from what is printed, the way a trader would: region, type, screen, cup. Example: "Cerrado NY2 17/18 Fine Cup".
-- quality: grade, type and cup, e.g. "NY2 17/18 SS FC" or "NY 3/4 Rio". Cup terms: Estritamente Mole = Strictly Soft, Mole = Soft, Apenas Mole = Softish, Dura = Hard, Riada = Rioy, Bebida Fina = Fine Cup.
+- quality: grade, screen and cup together, e.g. "NY2 17/18 SS FC" or "NY3/4 Rio"; take the screen from its own line when the label prints it apart. "Sundry" (mixed varieties) belongs here, not in varieties: "Sundry NY2 17/18". Cup terms: Estritamente Mole = Strictly Soft, Mole = Soft, Apenas Mole = Softish, Dura = Hard, Riada = Rioy, Bebida Fina = Fine Cup.
 - farm: farm or estate (Fazenda, Sítio, Finca, Hacienda).
 - producer: grower, producer or cooperative.
 - origin: the country, in English (Brazil, Colombia). Only when written, or certain from the region.
@@ -41,8 +41,8 @@ Fill in what the label says about the lot.
 - crop_year: like "25/26" (Safra 2025/2026 is 25/26).
 - screen: the sieve without the label word, e.g. "17/18" or "16 up".
 - exporter: the company that sent the sample (letterhead, logo, "Exportador").
-- reference: the sample, lot or contract number as printed, without the label word (Lote, Ref, Amostra, Contrato).
-- varieties: a list, e.g. ["Yellow Catuaí", "Mundo Novo"]. Catuaí Amarelo is Yellow Catuaí, Bourbon Vermelho is Red Bourbon.
+- reference: the sample's number, handwritten too. A PSS or SS number keeps its word: "PSS 119/2026". Otherwise the sample, lot or contract number without the label word (Lote, Ref, Amostra, Contrato).
+- varieties: a list, e.g. ["Yellow Catuaí", "Mundo Novo"]. Catuaí Amarelo is Yellow Catuaí, Bourbon Vermelho is Red Bourbon. Only plant varieties: never Sundry, Mixed or a grade, even on a line headed "Variety".
 - unsure: the names of the fields you filled but could not read with confidence.
 - text: the label's lines as written, at most 10 short lines.`
 
@@ -78,6 +78,24 @@ export function cleanScreen(v: string): string {
     .trim()
 }
 
+/** Words for "mixed varieties": a quality term, never a variety. */
+const MIXED = /^(sundry|sundries|mixed|mixed varieties|various|v[aá]rias|variadas|diversas|diversos|misturad[oa]s?|blend)\b\s*[-–:]?\s*(.*)$/i
+const SCREEN_IN = /\b\d{2}\s*\/\s*\d{2}\b|\b\d{2}\s*(?:up|\+)|\bPB\b/i
+
+/**
+ * One quality line the way the trade writes it: "NY 2" → "NY2", the screen
+ * after the grade when the label printed it apart, "Sundry" in front.
+ */
+export function cleanQuality(quality: string | null, screen: string | null, mixed: string | null): string | null {
+  let q = (quality ?? '').replace(/\bny\s*(?=\d)/gi, 'NY').replace(/\s+/g, ' ').trim()
+  if (screen && !SCREEN_IN.test(q)) {
+    const grade = /\bNY\d(?:\s*\/\s*\d)?/.exec(q)
+    q = grade ? `${q.slice(0, grade.index + grade[0].length)} ${screen}${q.slice(grade.index + grade[0].length)}` : q && `${q} ${screen}`
+  }
+  if (mixed && !new RegExp(`\\b${mixed}\\b`, 'i').test(q)) q = `${mixed} ${q}`
+  return q.replace(/\s+/g, ' ').trim() || null
+}
+
 const SMALL = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'del', 'la', 'las', 'los', 'y', 'of', 'and'])
 
 /** "FAZENDA SANTA INÊS" → "Fazenda Santa Inês"; anything not shouted stays. */
@@ -102,10 +120,22 @@ export function normalizeSleeve(raw: unknown): SleeveRead {
   for (const k of SLEEVE_FIELDS) pick[k] = str(r[k])
 
   const listed: unknown[] = Array.isArray(r.varieties) ? r.varieties : [r.varieties ?? r.variety]
-  pick.variety = joinVarieties(listed.map(str).flatMap((v) => splitVarieties(v)).map(canonicalVariety))
+  // "Sundry NY 2" under Variety is a quality: the word goes to the quality, the rest too when it has none
+  let mixed: string | null = null
+  const plants: string[] = []
+  for (const v of listed.map(str).flatMap((x) => splitVarieties(x))) {
+    const m = MIXED.exec(v)
+    if (!m) plants.push(v)
+    else {
+      mixed ??= /^sundr/i.test(m[1]) ? 'Sundry' : m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase()
+      if (m[2] && !pick.quality) pick.quality = m[2]
+    }
+  }
+  pick.variety = joinVarieties(plants.map(canonicalVariety))
   if (pick.process) pick.process = cleanProcess(pick.process)
   if (pick.crop_year) pick.crop_year = cleanCrop(pick.crop_year)
   if (pick.screen) pick.screen = cleanScreen(pick.screen)
+  pick.quality = cleanQuality(pick.quality, pick.screen, mixed)
   if (pick.origin) pick.origin = COUNTRIES[fold(pick.origin)] ?? unshout(pick.origin)
   for (const k of ['farm', 'producer', 'region'] as const) if (pick[k]) pick[k] = unshout(pick[k]!)
 
