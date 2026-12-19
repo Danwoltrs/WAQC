@@ -54,7 +54,7 @@ describe('thinkingStyles', () => {
     expect(thinkingStyles('gemini-2.0-flash')).toEqual([null])
     expect(thinkingStyles('gemini-2.5-flash-lite')).toEqual([null])
     expect(thinkingStyles('gemini-2.5-flash')).toEqual([{ thinkingBudget: 0 }, null])
-    expect(thinkingStyles('gemini-flash-latest')[0]).toEqual({ thinkingLevel: 'low' })
+    expect(thinkingStyles('gemini-flash-latest')[0]).toEqual({ thinkingLevel: 'minimal' })
     expect(thinkingStyles('gemini-3.5-flash').at(-1)).toBeNull()
   })
 })
@@ -88,6 +88,17 @@ describe('generateWithFallback', () => {
     await expect(pending).resolves.toEqual({ text: 'from lite', model: 'gemini-3.5-flash-lite' })
     expect(h.calls).toEqual(['gemini-flash-latest', 'gemini-3.5-flash-lite'])
     expect(h.aborted).toEqual(['gemini-flash-latest'])
+  })
+
+  it('a quick read starts with lite, and full Flash joins when lite is quiet', async () => {
+    h.behaviour['gemini-3.5-flash-lite'] = 'hang'
+    h.behaviour['gemini-3.5-flash'] = 'from flash'
+    const pending = generateWithFallback('key', ['read this'], { fast: true, hedgeMs: 4_000 })
+    await vi.advanceTimersByTimeAsync(3_900)
+    expect(h.calls).toEqual(['gemini-3.5-flash-lite'])
+    await vi.advanceTimersByTimeAsync(200)
+    await expect(pending).resolves.toEqual({ text: 'from flash', model: 'gemini-3.5-flash' })
+    expect(h.aborted).toEqual(['gemini-3.5-flash-lite'])
   })
 
   it('names every model it tried when none answers in time', async () => {

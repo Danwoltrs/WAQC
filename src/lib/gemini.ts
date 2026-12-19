@@ -15,7 +15,7 @@ const LIST_TTL_MS = 10 * 60_000
 const MAX_TRIES = 4
 /** All tries together stay under the route's 60 s, with room to answer. */
 const DEADLINE_MS = 45_000
-/** A model still quiet after this gets a second one (a fast lite) alongside. */
+/** A model still quiet after this gets a second one alongside. */
 const HEDGE_MS = 9_000
 /** Below this, another try can't finish. */
 const MIN_TRY_MS = 6_000
@@ -43,8 +43,11 @@ export function rankFlashModels(names: string[]): string[] {
 }
 
 let listed: { at: number; names: string[] } | null = null
-/** The model that answered last: it goes first next time. */
-let lastGood: string | null = null
+/** The model that answered last, for quick reads and careful ones: it goes first next time. */
+const lastGood = new Map<boolean, string>()
+/** Which of a model's thinking styles it took, so the next request starts there. */
+const styleTaken = new Map<string, number>()
+const isLite = (model: string) => /lite/.test(model)
 
 async function listFlashModels(apiKey: string): Promise<string[]> {
   if (listed && Date.now() - listed.at < LIST_TTL_MS) return listed.names
@@ -66,10 +69,17 @@ async function listFlashModels(apiKey: string): Promise<string[]> {
   }
 }
 
-/** The order to try models in: a pinned one, the last that worked, Google's alias, then the newest listed. */
-export async function geminiModelOrder(apiKey: string, pinned?: string | null): Promise<string[]> {
+/**
+ * The order to try models in: a pinned one, the last that worked, then the
+ * newest listed. A quick read (fast) starts with the lite models, which answer
+ * in a second or two; a careful one with full Flash.
+ */
+export async function geminiModelOrder(apiKey: string, pinned?: string | null, fast = false): Promise<string[]> {
   const names = await listFlashModels(apiKey)
-  const order = [pinned?.trim(), process.env.GEMINI_MODEL?.trim(), lastGood, ALIASES[0], ...names, ALIASES[1]]
+  const lite = names.filter(isLite)
+  const full = names.filter((m) => !isLite(m))
+  const rest = fast ? [...lite, ALIASES[1], ...full, ALIASES[0]] : [ALIASES[0], ...full, ...lite, ALIASES[1]]
+  const order = [pinned?.trim(), process.env.GEMINI_MODEL?.trim(), lastGood.get(fast), ...rest]
   return [...new Set(order.filter((m): m is string => !!m))]
 }
 
@@ -106,18 +116,20 @@ const missing = (e: unknown) =>
   statusOf(e) === 404 || /not found|not supported for generateContent|no longer available|has been (shut ?down|retired|deprecated)|is not available/i.test(geminiReason(e))
 const keyRefused = (e: unknown) =>
   statusOf(e) === 401 || /API key not valid|API_KEY_INVALID|API key expired|API key was reported as leaked|has not been used in project|is disabled/i.test(geminiReason(e))
-const isLite = (model: string) => /lite/.test(model)
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`
 
 /**
  * Reading a label needs little thought, and the newer models think at length
- * unless told otherwise. Each model gets the first of these it accepts; the
- * plain request (null) comes last.
+ * unless told otherwise. Each model gets the first of these it accepts (and
+ * keeps it); the plain request (null) comes last.
  */
 export function thinkingStyles(model: string): (Record<string, unknown> | null)[] {
   if (/^gemini-(1|2\.0)/.test(model) || /^gemini-2\.5-flash-lite/.test(model)) return [null]
   if (/^gemini-2\.5-flash/.test(model)) return [{ thinkingBudget: 0 }, null]
-  return [{ thinkingLevel: 'low' }, { thinkingLevel: 'LOW' }, { thinkingBudget: 512 }, null]
+  return [
+    { thinkingLevel: 'minimal' }, { thinkingLevel: 'MINIMAL' }, { thinkingLevel: 'low' }, { thinkingLevel: 'LOW' },
+    { thinkingBudget: 0 }, { thinkingBudget: 512 }, null,
+  ]
 }
 
 async function ask(
@@ -128,11 +140,12 @@ async function ask(
   request: { signal: AbortSignal; timeout: number },
 ): Promise<string> {
   const styles = thinkingStyles(model)
-  for (let k = 0; ; k++) {
+  for (let k = styleTaken.get(model) ?? 0; ; k++) {
     const thinking = styles[k]
     const generationConfig = thinking ? ({ ...config, thinkingConfig: thinking } as GenerationConfig) : config
     try {
       const result = await ai.getGenerativeModel({ model, generationConfig }).generateContent(parts, request)
+      styleTaken.set(model, k)
       return result.response.text()
     } catch (e) {
       // this way of keeping the thinking short isn't taken: the next one
@@ -144,19 +157,30 @@ async function ask(
 
 /**
  * Ask Gemini, within a deadline. A model that fails hands over to the next;
- * one that stays quiet gets a second one alongside, and the first answer wins.
- * A refused key stops at once.
+ * one that stays quiet gets a second one alongside (full Flash beside a quick
+ * lite read, a lite beside a careful one), and the first answer wins. A
+ * refused key stops at once.
  */
 export async function generateWithFallback(
   apiKey: string,
   parts: (string | Part)[],
-  opts: { generationConfig?: GenerationConfig; model?: string | null; label?: string; deadlineMs?: number } = {},
+  opts: {
+    generationConfig?: GenerationConfig
+    model?: string | null
+    label?: string
+    deadlineMs?: number
+    /** lite models first: a label, not handwriting */
+    fast?: boolean
+    hedgeMs?: number
+  } = {},
 ): Promise<{ text: string; model: string }> {
   const started = Date.now()
+  const fast = !!opts.fast
   const deadline = started + (opts.deadlineMs ?? DEADLINE_MS)
+  const hedgeMs = opts.hedgeMs ?? HEDGE_MS
   const label = opts.label ?? 'request'
   const ai = new GoogleGenerativeAI(apiKey)
-  const queue = (await geminiModelOrder(apiKey, opts.model)).slice(0, MAX_TRIES)
+  const queue = (await geminiModelOrder(apiKey, opts.model, fast)).slice(0, MAX_TRIES)
   const tried: string[] = []
   const running = new Map<string, AbortController>()
   let worst: unknown = null
@@ -178,14 +202,14 @@ export async function generateWithFallback(
     const launch = (hedge: boolean) => {
       if (settled) return
       const left = deadline - Date.now()
-      // a second opinion goes to a fast lite model when there is one
-      const at = hedge ? Math.max(0, queue.findIndex(isLite)) : 0
+      // the second opinion is the other kind of model, when there is one
+      const at = hedge ? Math.max(0, queue.findIndex((m) => isLite(m) !== fast)) : 0
       const name = left >= MIN_TRY_MS ? queue.splice(at, 1)[0] : undefined
       if (!name) return giveUp()
       const ctl = new AbortController()
       running.set(name, ctl)
       const t0 = Date.now()
-      const quiet = setTimeout(() => launch(true), HEDGE_MS)
+      const quiet = setTimeout(() => launch(true), hedgeMs)
       ask(ai, name, parts, opts.generationConfig, { signal: ctl.signal, timeout: left }).then(
         (text) => {
           clearTimeout(quiet)
@@ -193,7 +217,7 @@ export async function generateWithFallback(
           tried.push(`${name} ${secs(Date.now() - t0)}`)
           running.delete(name)
           stop()
-          lastGood = name
+          lastGood.set(fast, name)
           console.info(`[gemini] ${label} read by ${name} in ${secs(Date.now() - started)} (${tried.join(' · ')})`)
           resolve({ text, model: name })
         },
@@ -204,7 +228,7 @@ export async function generateWithFallback(
           const why = timedOut(e) ? 'too slow' : geminiReason(e)
           tried.push(`${name} ${secs(Date.now() - t0)} ${why}`)
           console.error(`[gemini] ${label} with ${name} failed after ${secs(Date.now() - t0)}:`, geminiReason(e))
-          if (lastGood === name) lastGood = null
+          if (lastGood.get(fast) === name) lastGood.delete(fast)
           if (keyRefused(e)) {
             stop()
             return reject(new GeminiError(geminiReason(e), statusOf(e), true, tried.join(' · ')))
@@ -237,8 +261,20 @@ export async function pingGemini(apiKey: string, models: string[], timeoutMs = 2
   }))
 }
 
-/** For tests: forget the listed models and the last one that worked. */
+/**
+ * Get ready for a read that is about to come: the model list, the connection
+ * to Google and each model's thinking style are in place before the photo is.
+ */
+export async function warmGemini(apiKey: string, pinned?: string | null, fast = false): Promise<void> {
+  const ai = new GoogleGenerativeAI(apiKey)
+  const models = (await geminiModelOrder(apiKey, pinned, fast)).slice(0, 2)
+  await Promise.all(models.map((m) =>
+    ask(ai, m, ['Reply with OK.'], { maxOutputTokens: 8 }, { signal: new AbortController().signal, timeout: 10_000 }).catch(() => {})))
+}
+
+/** For tests: forget the listed models, the last that worked and the thinking styles. */
 export function resetGeminiCache() {
   listed = null
-  lastGood = null
+  lastGood.clear()
+  styleTaken.clear()
 }

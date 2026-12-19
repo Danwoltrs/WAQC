@@ -44,7 +44,7 @@ Fill in what the label says about the lot.
 - reference: the sample, lot or contract number as printed, without the label word (Lote, Ref, Amostra, Contrato).
 - varieties: a list, e.g. ["Yellow Catuaí", "Mundo Novo"]. Catuaí Amarelo is Yellow Catuaí, Bourbon Vermelho is Red Bourbon.
 - unsure: the names of the fields you filled but could not read with confidence.
-- text: every word you can read on the label, line by line, as written.`
+- text: the label's lines as written, at most 10 short lines.`
 
 const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\./g, '').replace(/\s+/g, ' ').trim()
 

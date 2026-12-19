@@ -10,7 +10,7 @@ import { staffApi } from './api'
 type Photo = { id: number; data: string; type: string; thumb: string | null }
 
 /** Longest side sent: plenty for a label, small enough to upload on a phone. */
-const MAX_EDGE = 1600
+const MAX_EDGE = 1280
 
 const asDataUrl = (file: File) =>
   new Promise<string>((resolve, reject) => {
@@ -30,7 +30,7 @@ async function shrink(file: File, id: number): Promise<Photo> {
     canvas.height = Math.round(bmp.height * scale)
     canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height)
     bmp.close()
-    const url = canvas.toDataURL('image/jpeg', 0.85)
+    const url = canvas.toDataURL('image/jpeg', 0.82)
     return { id, data: url.slice(url.indexOf(',') + 1), type: 'image/jpeg', thumb: url }
   } catch {
     if (file.size > 5_500_000) throw new Error('That photo is too large to send. Try a JPEG.')
@@ -63,7 +63,7 @@ export function SleevePhotos({ onRead }: { onRead: (read: SleeveRead) => number 
   const [photos, setPhotos] = useState<Photo[]>([])
   const [reading, setReading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [result, setResult] = useState<{ filled: number; unsure: number; text: string | null } | null>(null)
+  const [result, setResult] = useState<{ filled: number; unsure: number; text: string | null; seconds: number | null } | null>(null)
   const [touch, setTouch] = useState(false)
   const [over, setOver] = useState(false)
   const camera = useRef<HTMLInputElement>(null)
@@ -73,19 +73,23 @@ export function SleevePhotos({ onRead }: { onRead: (read: SleeveRead) => number 
 
   // On a phone the camera opens straight away; elsewhere it is just a file picker
   useEffect(() => setTouch(window.matchMedia('(pointer: coarse)').matches), [])
+  // the reader gets ready while the camera opens, so the first photo is read as fast as the next
+  useEffect(() => {
+    staffApi('/api/calibration/sleeve?warm=1').catch(() => {})
+  }, [])
 
   const read = async (list: Photo[]) => {
     const ticket = ++latest.current
     setReading(true)
     setError(null)
     try {
-      const r = await staffApi<SleeveRead>('/api/calibration/sleeve', {
+      const r = await staffApi<SleeveRead & { seconds?: number }>('/api/calibration/sleeve', {
         method: 'POST',
         body: JSON.stringify({ images: list.map(({ data, type }) => ({ data, type })) }),
       })
       if (ticket !== latest.current) return
       const filled = onRead(r)
-      setResult({ filled, unsure: r.unsure.length, text: r.text })
+      setResult({ filled, unsure: r.unsure.length, text: r.text, seconds: typeof r.seconds === 'number' ? r.seconds : null })
     } catch (e) {
       if (ticket !== latest.current) return
       const msg = e instanceof Error ? e.message : 'Could not read the photo'
@@ -138,6 +142,7 @@ export function SleevePhotos({ onRead }: { onRead: (read: SleeveRead) => number 
         Filled {result.filled} {result.filled === 1 ? 'field' : 'fields'}<span className="max-sm:hidden"> from the label</span>
         {result.unsure > 0 && <> · <span className="font-medium text-amber-700 dark:text-amber-400">{result.unsure} hard to read, check {result.unsure === 1 ? 'it' : 'them'}</span></>}
         <span className="max-sm:hidden">. Fields you typed are never replaced</span>.
+        {result.seconds != null && <span className="text-muted-foreground/70"> {result.seconds.toFixed(1)} s</span>}
       </>
     )
   ) : (
