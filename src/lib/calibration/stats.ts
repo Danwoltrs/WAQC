@@ -1,3 +1,4 @@
+import { flightOf } from './flights'
 import { markKind, totalRange } from './forms'
 import type { CalibrationForm, CupDefect, DefectKind, ScoreRow } from './types'
 
@@ -9,7 +10,8 @@ import type { CalibrationForm, CupDefect, DefectKind, ScoreRow } from './types'
 export interface ResultsInput {
   form: CalibrationForm
   cups: number
-  samples: { id: string; position: number }[]
+  /** `flight` splits the ranking: a flight's lots are ranked among themselves. */
+  samples: { id: string; position: number; flight?: number | null }[]
   participants: { id: string; company: string | null; is_host: boolean; preference_order: string[] }[]
   scores: ScoreRow[]
 }
@@ -74,8 +76,10 @@ export interface Results {
   samples: SampleStats[]
   participants: ParticipantStats[]
   /** Lots by preference, most preferred first. */
-  ranking: { sample_id: string; points: number; mean_rank: number | null; first_votes: number }[]
+  ranking: { sample_id: string; flight: number; points: number; mean_rank: number | null; first_votes: number }[]
   voters: number
+  /** Per flight, in order: how many ranked its lots. One entry when the session has one flight. */
+  flights: { flight: number; voters: number }[]
   /** Descriptors across every lot. */
   descriptors: { key: string; path: string[]; count: number }[]
 }
@@ -163,7 +167,20 @@ export function buildResults(input: ResultsInput): Results {
   const defectDef = new Map(form.defects.map((d) => [d.name, d] as const))
 
   const voterOrders = input.participants.map((p) => p.preference_order).filter((o) => o.length > 0)
-  const prefs = preferencePoints(input.samples.map((s) => s.id), voterOrders)
+  // Each flight ranked on its own: a voter's order kept to the flight's lots.
+  const flightIds = new Map<number, string[]>()
+  for (const s of input.samples) {
+    const f = flightOf(s)
+    flightIds.set(f, [...(flightIds.get(f) ?? []), s.id])
+  }
+  const flightNo = new Map(input.samples.map((s) => [s.id, flightOf(s)] as const))
+  const prefs = new Map<string, { points: number; ranks: number[]; first_votes: number }>()
+  const flights = [...flightIds.keys()].sort((a, b) => a - b).map((flight) => {
+    const ids = flightIds.get(flight)!
+    for (const [id, p] of preferencePoints(ids, voterOrders)) prefs.set(id, p)
+    const set = new Set(ids)
+    return { flight, voters: voterOrders.filter((o) => o.some((id) => set.has(id))).length }
+  })
 
   const allDescriptors: ScoreRow['descriptors'] = []
 
@@ -300,8 +317,8 @@ export function buildResults(input: ResultsInput): Results {
   })
 
   const ranking = samples
-    .map((s) => ({ sample_id: s.sample_id, ...s.preference }))
-    .sort((a, b) => b.points - a.points || b.first_votes - a.first_votes || (a.mean_rank ?? 99) - (b.mean_rank ?? 99))
+    .map((s) => ({ sample_id: s.sample_id, flight: flightNo.get(s.sample_id) ?? 1, ...s.preference }))
+    .sort((a, b) => a.flight - b.flight || b.points - a.points || b.first_votes - a.first_votes || (a.mean_rank ?? 99) - (b.mean_rank ?? 99))
 
   return {
     total_range: totalRange(form),
@@ -309,6 +326,7 @@ export function buildResults(input: ResultsInput): Results {
     participants,
     ranking,
     voters: voterOrders.length,
+    flights: flights.length ? flights : [{ flight: 1, voters: 0 }],
     descriptors: tallyDescriptors(allDescriptors),
   }
 }

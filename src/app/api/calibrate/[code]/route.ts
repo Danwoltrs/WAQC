@@ -2,7 +2,7 @@ import type { NextRequest } from 'next/server'
 import { accountFromRequest } from '@/lib/calibration/account'
 import { newToken } from '@/lib/calibration/tokens'
 import {
-  addSeatDevice, consolidateSeat, db, fail, guestFromRequest, guestSample, guestSession, handle, json, loadCompanies, loadParticipants, loadSamples, loadScores,
+  addSeatDevice, consolidateSeat, db, fail, guestFromRequest, guestLots, guestSample, guestSession, handle, json, loadCompanies, loadParticipants, loadSamples, loadScores,
   loadSeat, loadSessionByCode, seatOfUser, viewerBehindRequest, viewerView,
 } from '@/lib/calibration/server'
 
@@ -52,8 +52,8 @@ export const GET = handle('guest session', async (request: NextRequest, { params
   const viewer = !me ? viewerView(signedIn) : null
   return json({
     token,
-    session: guestSession(session, companies),
-    samples: samples.map((s) => guestSample(s, session)),
+    session: guestSession(session, companies, samples),
+    samples: guestLots(samples, session).map((s) => guestSample(s, session)),
     me: me && { ...me, account_id: undefined },
     my_scores: myScores,
     cuppers: cuppers.map((p) => ({ id: p.id, name: p.display_name })),

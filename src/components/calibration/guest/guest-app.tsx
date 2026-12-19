@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BarChart3, Check, ListOrdered, Coffee, UserPlus, UserRound } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { currentFlight, flightOf, flightsOf, orderWithin, replaceFlightOrder } from '@/lib/calibration/flights'
 import { computeTotal, isComplete } from '@/lib/calibration/forms'
 import { LOCALE_TAGS, type Locale } from '@/lib/calibration/i18n'
 import type { Results } from '@/lib/calibration/stats'
@@ -17,6 +18,7 @@ import { ResultsView } from '../results/results-view'
 import { AccountPanel } from './account-panel'
 import { CompanyField } from './company-field'
 import { EmailReport, useReportMail } from './email-report'
+import { FlightPills } from './flight-pills'
 import { RegisterCompanyDialog } from './register-company'
 import { ApiError, api, clearToken, getResultsEmail, getToken, initialLocale, rememberGuest, rememberedGuest, savedLocale, saveLocale, setResultsEmail, setToken } from './client'
 import { RankingPanel, sampleTitle } from './ranking-panel'
@@ -37,6 +39,8 @@ export interface GuestSessionView {
   companies: { id: string; name: string; role: CompanyRole }[]
   /** The table agreed to share results: names and every cupper's scores. */
   share_results: boolean
+  /** The flight on the table; the lots sent are it and the ones before it. */
+  active_flight?: number
 }
 
 interface GuestData {
@@ -126,6 +130,8 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
   // Who was at the table at the last look, to say who has joined since
   const knownCuppers = useRef<Set<string> | null>(null)
   const [joined, setJoined] = useState<{ key: number; names: string[] } | null>(null)
+  const [served, setServed] = useState<{ key: number; flight: number } | null>(null)
+  const [rankFlight, setRankFlight] = useState<number | null>(null)
   const [viewer, setViewer] = useState<GuestViewer | null>(null)
   const viewerAsked = useRef(false)
   const [registerOpen, setRegisterOpen] = useState(false)
@@ -156,6 +162,11 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
     const t = setTimeout(() => setJoined(null), JOINED_MS)
     return () => clearTimeout(t)
   }, [joined])
+  useEffect(() => {
+    if (!served) return
+    const t = setTimeout(() => setServed(null), JOINED_MS)
+    return () => clearTimeout(t)
+  }, [served])
 
   // ---- loading & polling ----
   const load = useCallback(async () => {
@@ -232,12 +243,28 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
 
   // ---- active sample ----
   const samples = useMemo(() => data?.samples ?? [], [data])
+  // Flights: the one on the table first; the ones before it stay open to change.
+  const flights = useMemo(() => flightsOf(samples), [samples])
+  const onTable = currentFlight(samples, data?.session.active_flight)
   useEffect(() => {
     if (!samples.length) return
     if (activeId && samples.some((s) => s.id === activeId)) return
     const fromQr = initialPosition ? samples.find((s) => s.position === initialPosition) : undefined
-    setActiveId((fromQr ?? samples[0]).id)
-  }, [samples, activeId, initialPosition])
+    setActiveId((fromQr ?? samples.find((s) => flightOf(s) === onTable) ?? samples[0]).id)
+  }, [samples, activeId, initialPosition, onTable])
+
+  // The next flight served: say so and open its first lot.
+  const seenFlight = useRef<number | null>(null)
+  useEffect(() => {
+    if (!data) return
+    const before = seenFlight.current
+    seenFlight.current = onTable
+    if (before === null || before === onTable) return
+    const first = samples.find((s) => flightOf(s) === onTable)
+    if (first) setActiveId(first.id)
+    setRankFlight(null)
+    if (onTable > before) setServed({ key: Date.now(), flight: onTable })
+  }, [data, onTable, samples])
 
   const active = samples.find((s) => s.id === activeId) ?? null
   useEffect(() => {
@@ -363,7 +390,17 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
   const form = data?.session.form
   const me = data?.me ?? null
   const readOnly = !me || !status || !acceptsScores(status)
-  const done = form ? samples.filter((s) => drafts[s.id] && isComplete(form, drafts[s.id].attributes)).length : 0
+  const several = flights.length > 1
+  // The flight open on the score page: the active lot's
+  const viewing = active ? flightOf(active) : onTable
+  const tabbed = several ? samples.filter((s) => flightOf(s) === viewing) : samples
+  const done = form ? tabbed.filter((s) => drafts[s.id] && isComplete(form, drafts[s.id].attributes)).length : 0
+  const openFlight = (f: number) => {
+    const lots = samples.filter((s) => flightOf(s) === f)
+    const next = lots.find((s) => !(form && drafts[s.id] && isComplete(form, drafts[s.id].attributes))) ?? lots[0]
+    if (next) setActiveId(next.id)
+    window.scrollTo({ top: 0 })
+  }
 
   let body: React.ReactNode
   // A sample is open: its cup drawer is pinned above the tab bar
@@ -387,16 +424,23 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
       </div>
     )
   } else if (tab === 'ranking') {
+    // Each flight ranked on its own; the others keep their order.
+    const ranking = several ? (rankFlight !== null && flights.includes(rankFlight) ? rankFlight : onTable) : null
+    const lots = ranking === null ? samples : samples.filter((s) => flightOf(s) === ranking)
+    const ids = lots.map((s) => s.id)
     body = (
       <div className="space-y-4">
+        {ranking !== null && <FlightPills flights={flights} onTable={onTable} value={ranking} onSelect={setRankFlight} />}
         <RankingPanel
-          samples={samples}
-          order={order}
+          key={ranking ?? 0}
+          samples={lots}
+          order={ranking === null ? order : orderWithin(order, ids)}
           note={note}
           readOnly={readOnly}
           onChange={(o) => {
-            setOrder(o)
-            saveRanking(o, note)
+            const next = ranking === null ? o : replaceFlightOrder(order, ids, o)
+            setOrder(next)
+            saveRanking(next, note)
           }}
           onNote={(n) => {
             setNote(n)
@@ -480,6 +524,12 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
               {joinedText(i, joined.names)}
             </p>
           )}
+          {served && !joined && (
+            <p key={served.key} className="flex items-center gap-1.5 rounded-full bg-[#556b2f] px-3.5 py-1.5 text-[13px] font-medium text-white shadow-md animate-in fade-in slide-in-from-top-2 duration-300">
+              <Coffee className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              {i.t('flight_served', { n: served.flight })}
+            </p>
+          )}
         </div>
 
         <header className="sticky top-0 z-20 border-b-[0.5px] border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
@@ -491,8 +541,8 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
                   <span className="line-clamp-2 text-[15px] font-bold leading-tight text-[#333333] dark:text-foreground">{data.session.title}</span>
                   {inSession && form && (
                     <span className="shrink-0 text-[13px] tabular-nums text-muted-foreground">
-                      <span aria-hidden>{done}/{samples.length}</span>
-                      <span className="sr-only">{i.t('progress', { done, total: samples.length })}</span>
+                      <span aria-hidden>{done}/{tabbed.length}</span>
+                      <span className="sr-only">{i.t('progress', { done, total: tabbed.length })}</span>
                     </span>
                   )}
                 </p>
@@ -513,6 +563,11 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
               </button>
             )}
           </div>
+          {inSession && tab === 'samples' && several && form && (
+            <div className={cn('pt-1', wide ? 'mx-auto max-w-[1000px] px-6' : 'mx-auto max-w-[760px] px-4')}>
+              <FlightPills flights={flights} onTable={onTable} value={viewing} onSelect={openFlight} />
+            </div>
+          )}
           {inSession && tab === 'samples' && samples.length > 0 && form && activeId && (
             <SampleTabs
               label={i.t('tab_samples')}
@@ -522,7 +577,7 @@ export function GuestApp({ code, initialPosition }: { code: string; initialPosit
               fill={!wide}
               className="border-b-0"
               innerClassName={wide ? 'mx-auto max-w-[1000px] px-4' : 'mx-auto max-w-[760px] px-1'}
-              tabs={samples.map((s) => ({
+              tabs={tabbed.map((s) => ({
                 id: s.id,
                 number: s.position,
                 done: !!drafts[s.id] && isComplete(form, drafts[s.id].attributes),

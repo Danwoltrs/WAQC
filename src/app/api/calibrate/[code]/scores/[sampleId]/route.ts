@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server'
 import { computeTotal, sanitizeScore } from '@/lib/calibration/forms'
-import { SCORE_COLUMNS, acceptsScores, db, fail, guestFromRequest, handle, json, loadSessionByCode, missingCooledNotes, toScore } from '@/lib/calibration/server'
+import { SCORE_COLUMNS, acceptsScores, db, fail, guestFromRequest, guestLots, handle, json, loadSamples, loadSessionByCode, missingCooledNotes, toScore } from '@/lib/calibration/server'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,8 +20,10 @@ export const PUT = handle('save score', async (request: NextRequest, { params }:
   if (!me) return fail('unauthorized', 401)
   if (!acceptsScores(session)) return fail('closed', 409)
 
-  const { data: sample } = await d.from('calibration_samples').select('id').eq('id', sampleId).eq('session_id', session.id).maybeSingle()
+  const { data: sample } = await d.from('calibration_samples').select('*').eq('id', sampleId).eq('session_id', session.id).maybeSingle()
   if (!sample) return fail('not_found', 404)
+  // A flight not yet on the table is not the guest's to score.
+  if (!guestLots(await loadSamples(d, session.id), session).some((s) => s.id === sampleId)) return fail('not_yet', 409)
 
   const parsed = sanitizeScore(session.form, session.cups_per_sample, await request.json().catch(() => null))
   if (!parsed.ok) return fail(parsed.error, 400)

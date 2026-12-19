@@ -7,6 +7,7 @@ import { lotFactsLine } from '@/lib/calibration/lot-facts'
 import type { CalibrationReport, ReportLot, ReportNote } from '@/lib/calibration/report'
 import type { CalibrationSample, CupLayout } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
+import { flightOf, flightsOf } from '@/lib/calibration/flights'
 import { isGraded } from '@/lib/calibration/grading'
 import { AgreementList, AgreementWheel } from '../agreement-chart'
 import { AttributeGrid, AttributeRadar, GradingChart } from '../attribute-charts'
@@ -29,7 +30,9 @@ type Slide =
   | { key: string; kind: 'lot'; lot: ReportLot; profile: boolean }
   | { key: string; kind: 'attributes'; lot: ReportLot }
   | { key: string; kind: 'grading'; lot: ReportLot }
-  | { key: string; kind: 'ranking' }
+  | { key: string; kind: 'flight'; flight: number; lots: ReportLot[] }
+  /** `flight` null: the whole session's ranking; `comments`: the ranking notes go on this one. */
+  | { key: string; kind: 'ranking'; flight: number | null; comments: boolean }
 
 const REFRESH_MS = 20_000
 const IDLE_MS = 2500
@@ -57,14 +60,27 @@ const everyCupper = (report: CalibrationReport, showNames: boolean) => report.se
  */
 function slidesFor(report: CalibrationReport, showLots: boolean, showNames: boolean): Slide[] {
   const out: Slide[] = [{ key: 'title', kind: 'title' }]
-  for (const lot of report.lots) {
+  const lotSlides = (lot: ReportLot) => {
     const scored = lot.attributes.some((r) => r.values.length)
     const profile = scored && !everyCupper(report, showNames)
     out.push({ key: `${lot.sample.id}:lot`, kind: 'lot', lot, profile })
     if (scored && !profile) out.push({ key: `${lot.sample.id}:attributes`, kind: 'attributes', lot })
     if (showLots && isGraded(lot.sample.grading)) out.push({ key: `${lot.sample.id}:grading`, kind: 'grading', lot })
   }
-  if (report.lots.length > 1) out.push({ key: 'ranking', kind: 'ranking' })
+  const flights = flightsOf(report.lots.map((l) => l.sample))
+  if (flights.length < 2) {
+    report.lots.forEach(lotSlides)
+    if (report.lots.length > 1) out.push({ key: 'ranking', kind: 'ranking', flight: null, comments: true })
+    return out
+  }
+  // A section a flight: its title, its lots, then how the table ranked them.
+  const ranked = flights.filter((f) => report.lots.filter((l) => flightOf(l.sample) === f).length > 1)
+  for (const f of flights) {
+    const lots = report.lots.filter((l) => flightOf(l.sample) === f)
+    out.push({ key: `flight:${f}`, kind: 'flight', flight: f, lots })
+    lots.forEach(lotSlides)
+    if (ranked.includes(f)) out.push({ key: `ranking:${f}`, kind: 'ranking', flight: f, comments: f === ranked[ranked.length - 1] })
+  }
   return out
 }
 
@@ -297,7 +313,8 @@ function Toggle({ on, onClick, children }: { on: boolean; onClick: () => void; c
 
 function SlideView({ slide, report, showNames, showLots }: { slide: Slide; report: CalibrationReport; showNames: boolean; showLots: boolean }) {
   if (slide.kind === 'title') return <TitleSlide report={report} />
-  if (slide.kind === 'ranking') return <RankingSlide report={report} showNames={showNames} showLots={showLots} />
+  if (slide.kind === 'ranking') return <RankingSlide slide={slide} report={report} showNames={showNames} showLots={showLots} />
+  if (slide.kind === 'flight') return <FlightSlide slide={slide} showLots={showLots} />
   if (slide.kind === 'attributes') return <AttributesSlide slide={slide} report={report} showNames={showNames} showLots={showLots} />
   if (slide.kind === 'grading') return <GradingSlide slide={slide} showLots={showLots} />
   return <LotSlide slide={slide} layout={report.session.cup_layout} showNames={showNames} showLots={showLots} />
@@ -559,20 +576,43 @@ function Note({ note, showNames }: { note: ReportNote; showNames: boolean }) {
   )
 }
 
-function RankingSlide({ report, showNames, showLots }: { report: CalibrationReport; showNames: boolean; showLots: boolean }) {
+/** A flight's opening slide: its number and the lots in it. */
+function FlightSlide({ slide, showLots }: { slide: Extract<Slide, { kind: 'flight' }>; showLots: boolean }) {
+  const i = useI18n()
+  return (
+    <div className="flex min-h-0 flex-1 flex-col justify-center px-[3em]">
+      <Logo className="absolute right-[3em] top-[1em] h-[1.4em]" />
+      <p className={heading}>{i.t('samples_count', { n: slide.lots.length })}</p>
+      <h1 className={cn('mt-[0.2em] text-[3.2em] font-bold leading-[1.05]', charcoal)}>{i.t('flight_n', { n: slide.flight })}</h1>
+      <ol className="mt-[1.4em] grid max-w-[48em] grid-cols-2 gap-x-[2em] gap-y-[0.5em] text-[1em]">
+        {slide.lots.map((l) => (
+          <li key={l.sample.id} className="flex min-w-0 items-baseline gap-[0.6em]">
+            <span className="grid h-[1.5em] w-[1.5em] shrink-0 place-items-center rounded-full bg-muted text-[0.8em] font-semibold tabular-nums">{l.sample.position}</span>
+            <span className="truncate">{lotTitle(l.sample, showLots, i.t)}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  )
+}
+
+function RankingSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide, { kind: 'ranking' }>; report: CalibrationReport; showNames: boolean; showLots: boolean }) {
   const i = useI18n()
   const byId = new Map(report.lots.map((l) => [l.sample.id, l.sample] as const))
-  const top = Math.max(1, ...report.ranking.map((r) => r.points))
+  const ranking = slide.flight === null ? report.ranking : report.ranking.filter((r) => r.flight === slide.flight)
+  const voters = slide.flight === null ? report.voters : (report.flights.find((f) => f.flight === slide.flight)?.voters ?? 0)
+  const top = Math.max(1, ...ranking.map((r) => r.points))
+  const title = slide.flight === null ? i.t('preferred_lots') : `${i.t('preferred_lots')} · ${i.t('flight_n', { n: slide.flight })}`
   return (
     <>
-      <SlideHeader eyebrow={i.t('voters', { n: report.voters })} title={i.t('preferred_lots')} />
-      <Fit key={`ranking:${showNames}:${showLots}:${i.locale}`}>
-        <div className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] gap-[3em]">
-          {report.ranking.length === 0 ? (
+      <SlideHeader eyebrow={i.t('voters', { n: voters })} title={title} />
+      <Fit key={`${slide.key}:${showNames}:${showLots}:${i.locale}`}>
+        <div className={cn('grid gap-[3em]', slide.comments ? 'grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]' : 'max-w-[44em] grid-cols-1')}>
+          {ranking.length === 0 ? (
             <p className="text-muted-foreground">{i.t('no_rankings')}</p>
           ) : (
             <ol className="space-y-[0.9em]">
-              {report.ranking.map((r, k) => {
+              {ranking.map((r, k) => {
                 const sample = byId.get(r.sample_id)
                 if (!sample) return null
                 return (
@@ -592,14 +632,16 @@ function RankingSlide({ report, showNames, showLots }: { report: CalibrationRepo
               })}
             </ol>
           )}
-          <section>
-            <h3 className={cn(heading, 'mb-[0.8em]')}>{i.t('ranking_comments')}</h3>
-            {report.ranking_notes.length === 0 ? (
-              <p className="text-muted-foreground">{i.t('no_notes')}</p>
-            ) : (
-              report.ranking_notes.map((n) => <Note key={n.participant_id} note={n} showNames={showNames} />)
-            )}
-          </section>
+          {slide.comments && (
+            <section>
+              <h3 className={cn(heading, 'mb-[0.8em]')}>{i.t('ranking_comments')}</h3>
+              {report.ranking_notes.length === 0 ? (
+                <p className="text-muted-foreground">{i.t('no_notes')}</p>
+              ) : (
+                report.ranking_notes.map((n) => <Note key={n.participant_id} note={n} showNames={showNames} />)
+              )}
+            </section>
+          )}
         </div>
       </Fit>
     </>

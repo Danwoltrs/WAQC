@@ -628,6 +628,7 @@ describe('calibration report', () => {
       }],
       ranking: [],
       voters: 1,
+      flights: [{ flight: 1, voters: 1 }],
       ranking_notes: [n('p2', 'Joost', 'Ahold')],
     }
     const guest = forGuest(report, 'p2')

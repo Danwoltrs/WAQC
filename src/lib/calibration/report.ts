@@ -60,8 +60,11 @@ export interface CalibrationReport {
   /** Everyone at the table, guests by company then name, the Wolthers reference last. */
   people: ReportPerson[]
   lots: ReportLot[]
-  ranking: { sample_id: string; points: number; first_votes: number }[]
+  /** Lots ranked, by flight, then most preferred first; each flight ranked on its own. */
+  ranking: { sample_id: string; flight: number; points: number; first_votes: number }[]
   voters: number
+  /** Per flight, in order: how many ranked its lots. One entry for a session in one flight. */
+  flights: { flight: number; voters: number }[]
   ranking_notes: ReportNote[]
 }
 
@@ -127,8 +130,9 @@ export function buildReport(input: {
       .map((p) => ({ id: p.id, name: p.display_name, company: p.company_name, is_host: p.is_host }))
       .sort(noteOrder),
     lots,
-    ranking: results.ranking.filter((r) => r.points > 0).map((r) => ({ sample_id: r.sample_id, points: r.points, first_votes: r.first_votes })),
+    ranking: results.ranking.filter((r) => r.points > 0).map((r) => ({ sample_id: r.sample_id, flight: r.flight, points: r.points, first_votes: r.first_votes })),
     voters: results.voters,
+    flights: results.flights,
     ranking_notes: participants
       .map((p) => note(p.id, p.preference_note))
       .filter((n): n is ReportNote => n !== null)

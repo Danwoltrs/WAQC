@@ -92,6 +92,10 @@ const en = {
   cooled: 'After cooling',
   cooled_placeholder: 'How did the cup change as it cooled?',
   cooled_more: '+{n} more in the report',
+  flights: 'Flights',
+  flight_n: 'Flight {n}',
+  flight_now: 'on the table now',
+  flight_served: 'Flight {n} is on the table',
 
   saved: 'Saved',
   saving: 'Saving…',
@@ -307,6 +311,10 @@ const pt: Dict = {
   cooled: 'Após esfriar',
   cooled_placeholder: 'Como a xícara mudou ao esfriar?',
   cooled_more: '+{n} no relatório',
+  flights: 'Rodadas',
+  flight_n: 'Rodada {n}',
+  flight_now: 'na mesa agora',
+  flight_served: 'A rodada {n} está na mesa',
 
   saved: 'Salvo',
   saving: 'Salvando…',
@@ -519,6 +527,10 @@ const zh: Dict = {
   cooled: '冷却后',
   cooled_placeholder: '冷却过程中杯中风味有何变化？',
   cooled_more: '报告中另有 {n} 条',
+  flights: '轮次',
+  flight_n: '第 {n} 轮',
+  flight_now: '正在品鉴',
+  flight_served: '第 {n} 轮已上桌',
 
   saved: '已保存',
   saving: '保存中…',
@@ -731,6 +743,10 @@ const ja: Dict = {
   cooled: '冷めてから',
   cooled_placeholder: '冷めるにつれてカップはどう変わりましたか？',
   cooled_more: 'ほか {n} 件はレポートに',
+  flights: 'フライト',
+  flight_n: 'フライト {n}',
+  flight_now: '現在テーブルに',
+  flight_served: 'フライト {n} がテーブルに出ました',
 
   saved: '保存しました',
   saving: '保存中…',

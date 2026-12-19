@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import QRCode from 'qrcode'
 import {
-  ArrowDown, ArrowUp, ChevronLeft, Copy, ExternalLink, Maximize2, MoreHorizontal, Pencil, Plus, Printer, Settings2, Trash2, UserMinus, Star, Presentation,
+  ChevronLeft, ChevronRight, Copy, ExternalLink, Maximize2, MoreHorizontal, Plus, Printer, Settings2, Trash2, UserMinus, Star, Presentation,
 } from 'lucide-react'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -17,15 +17,15 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useToast } from '@/hooks/use-toast'
 import { scalesNote } from '@/lib/calibration/forms'
-import { isGraded, type Grading } from '@/lib/calibration/grading'
 import { LOCALE_NAMES, LOCALES, type Locale } from '@/lib/calibration/i18n'
-import { farmBesideName, formatAltitude } from '@/lib/calibration/lot-facts'
+import { currentFlight, flightsOf } from '@/lib/calibration/flights'
 import type { CalibrationSample, SessionStatus } from '@/lib/calibration/types'
 import { CalibrationI18nProvider } from '../i18n-context'
 import { ResultsView } from '../results/results-view'
 import { guestUrl, staffApi, type SessionDetail, type StaffResults } from './api'
 import { CardsDialog } from './cards-dialog'
 import { CompanyRequests } from './company-requests'
+import { LotList } from './lot-list'
 import { GradingDialog, SampleDialog, emptySampleText, type SampleText } from './sample-dialogs'
 import { CUP_LAYOUT_LABEL, SessionFormDialog, sessionFormFrom } from './session-form-dialog'
 import { StatusBadge } from './status'
@@ -41,24 +41,6 @@ function ago(iso: string): string {
   if (s < 86400) return `${Math.round(s / 3600)} h ago`
   return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 }
-
-function gradingSummary(g: Grading | null): string | null {
-  if (!g || !isGraded(g)) return null
-  const parts: string[] = []
-  if (g.moisture !== null) parts.push(`${g.moisture}% moisture`)
-  if (g.water_activity !== null) parts.push(`aw ${g.water_activity}`)
-  if (g.total !== null) parts.push(`${g.total} defects`)
-  const top = Object.entries(g.screens).filter(([k]) => k !== 'below').sort((a, b) => Number(b[0]) - Number(a[0]))
-  const over16 = top.filter(([k]) => Number(k) >= 16).reduce((n, [, v]) => n + v, 0)
-  if (top.length) parts.push(`${Math.round(over16)}% #16 up`)
-  if (g.green_aspect) parts.push(g.green_aspect)
-  return parts.join(' · ') || 'Graded'
-}
-
-/** Shown under the lot name; the quality sits beside it. */
-const lotFacts = (s: CalibrationSample): string[] =>
-  [farmBesideName(s), s.producer, s.origin, s.region, formatAltitude('en', s.altitude), s.variety, s.process, s.crop_year, s.screen, s.exporter, s.reference]
-    .filter((v): v is string => !!v)
 
 export function SessionDetailView({ id: ref }: { id: string }) {
   const router = useRouter()
@@ -150,6 +132,27 @@ export function SessionDetailView({ id: ref }: { id: string }) {
   const progressOf = new Map(progress.map((p) => [p.participant_id, p] as const))
   const signUps = (d.company_requests ?? []).filter((r) => r.status === 'pending').length
   const link = guestUrl(session.code)
+  const flights = flightsOf(samples)
+  const activeFlight = currentFlight(samples, session.active_flight)
+  const flightsApi = `/api/calibration/sessions/${id}/flights`
+
+  const moveLots = async (ids: string[], flight: number | 'new') => {
+    try {
+      const r = await staffApi<{ samples: CalibrationSample[] }>(flightsApi, { method: 'POST', body: JSON.stringify({ samples: ids, flight }) })
+      const to = flight === 'new' ? Math.max(...flightsOf(r.samples)) : flight
+      toast({ title: `${ids.length === 1 ? '1 lot' : `${ids.length} lots`} moved to flight ${to}` })
+      await load()
+      return true
+    } catch (e) {
+      toast({ title: 'Could not move the lots', description: e instanceof Error ? e.message : undefined, variant: 'destructive' })
+      return false
+    }
+  }
+  const serveFlight = (flight: number) =>
+    act(
+      () => staffApi(flightsApi, { method: 'PUT', body: JSON.stringify({ active: flight }) }),
+      session.status === 'draft' ? `Flight ${flight} goes first` : `Flight ${flight} is on the table: guests see it now`,
+    )
 
   const statusActions = (() => {
     switch (session.status) {
@@ -239,6 +242,20 @@ export function SessionDetailView({ id: ref }: { id: string }) {
               <Presentation className="mr-2 h-4 w-4" />
               TV report
             </Button>
+            {flights.length > 1 && (
+              // the flight on the table: guests see it and the ones before it
+              <div role="group" aria-label="Flight on the table" className="flex h-10 items-center rounded-md border bg-background sm:h-9">
+                <Button variant="ghost" size="icon" className="h-full w-9 rounded-r-none" aria-label="Previous flight" disabled={activeFlight <= flights[0]}
+                  onClick={() => serveFlight(flights[flights.indexOf(activeFlight) - 1])}>
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <span className="px-1.5 text-sm font-medium tabular-nums" aria-live="polite">Flight {activeFlight} of {flights.length}</span>
+                <Button variant="ghost" size="icon" className="h-full w-9 rounded-l-none" aria-label="Next flight" disabled={activeFlight >= flights[flights.length - 1]}
+                  onClick={() => serveFlight(flights[flights.indexOf(activeFlight) + 1])}>
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
             {statusActions}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -313,52 +330,24 @@ export function SessionDetailView({ id: ref }: { id: string }) {
           {samples.length === 0 ? (
             <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">Add the lots on the table. Each gets a number and a QR card.</div>
           ) : (
-            <ul className="divide-y rounded-lg border bg-card">
-              {samples.map((s, idx) => {
-                const facts = lotFacts(s)
-                const g = gradingSummary(s.grading)
-                const ps = perSample.find((p) => p.sample_id === s.id)
-                return (
-                  <li key={s.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5 sm:px-4">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold tabular-nums">{s.position}</span>
-                    <div className="min-w-[min(220px,70%)] flex-1">
-                      <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <span className="font-medium">{s.name}</span>
-                        {s.quality && <Badge variant="outline" className="font-normal">{s.quality}</Badge>}
-                      </p>
-                      {facts.length > 0 && <p className="text-sm text-muted-foreground">{facts.join(' · ')}</p>}
-                      <p className="text-xs text-muted-foreground">{g ?? 'Not graded'}</p>
-                    </div>
-                    {participants.length > 0 && (
-                      <span className="text-sm tabular-nums text-muted-foreground" title="Cuppers with a complete sheet">{ps?.complete ?? 0}/{participants.length} scored</span>
-                    )}
-                    {/* finger-sized on a touchscreen; on a phone the row's own line, the edit actions at the end */}
-                    <div className="flex items-center gap-1 max-sm:w-full max-sm:justify-end coarse:[&>*]:h-10 coarse:[&>[aria-label]]:w-10">
-                      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Move up" disabled={idx === 0}
-                        onClick={() => act(() => staffApi(`/api/calibration/sessions/${id}/samples`, { method: 'PUT', body: JSON.stringify({ order: swap(samples.map((x) => x.id), idx, idx - 1) }) }))}>
-                        <ArrowUp className="h-4 w-4" />
-                      </Button>
-                      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Move down" disabled={idx === samples.length - 1}
-                        onClick={() => act(() => staffApi(`/api/calibration/sessions/${id}/samples`, { method: 'PUT', body: JSON.stringify({ order: swap(samples.map((x) => x.id), idx, idx + 1) }) }))}>
-                        <ArrowDown className="h-4 w-4" />
-                      </Button>
-                      <Button variant="outline" size="sm" onClick={() => setGradeFor(s)}>{g ? 'Grading' : 'Grade'}</Button>
-                      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Edit lot" onClick={() => setSampleEdit({ sample: s })}><Pencil className="h-4 w-4" /></Button>
-                      <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" aria-label="Delete lot"
-                        onClick={() => setConfirm({
-                          title: `Delete lot ${s.position}?`,
-                          body: `${s.name} and every score on it are removed. The lots after it move up a number, so reprint the cards.`,
-                          action: 'Delete',
-                          destructive: true,
-                          run: () => act(() => staffApi(`/api/calibration/sessions/${id}/samples/${s.id}`, { method: 'DELETE' }), 'Lot deleted'),
-                        })}>
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </li>
-                )
+            <LotList
+              samples={samples}
+              activeFlight={activeFlight}
+              cuppers={participants.length}
+              complete={(sid) => perSample.find((x) => x.sample_id === sid)?.complete ?? 0}
+              onReorder={(order) => act(() => staffApi(`/api/calibration/sessions/${id}/samples`, { method: 'PUT', body: JSON.stringify({ order }) }))}
+              onMove={moveLots}
+              onActivate={serveFlight}
+              onGrade={setGradeFor}
+              onEdit={(s) => setSampleEdit({ sample: s })}
+              onDelete={(s) => setConfirm({
+                title: `Delete lot ${s.position}?`,
+                body: `${s.name} and every score on it are removed. The lots after it move up a number, so reprint the cards.`,
+                action: 'Delete',
+                destructive: true,
+                run: () => act(() => staffApi(`/api/calibration/sessions/${id}/samples/${s.id}`, { method: 'DELETE' }), 'Lot deleted'),
               })}
-            </ul>
+            />
           )}
         </TabsContent>
 
@@ -516,12 +505,6 @@ export function SessionDetailView({ id: ref }: { id: string }) {
       </AlertDialog>
     </div>
   )
-}
-
-function swap(ids: string[], a: number, b: number): string[] {
-  const next = [...ids]
-  ;[next[a], next[b]] = [next[b], next[a]]
-  return next
 }
 
 function pickText(s: CalibrationSample): SampleText {

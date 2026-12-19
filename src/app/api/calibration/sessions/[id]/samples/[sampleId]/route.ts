@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { sampleFieldPatch } from '@/lib/calibration/sample-fields'
 import { sanitizeGrading } from '@/lib/calibration/grading'
 import {
-  LOT_DETAILS_PENDING, SAMPLE_COLUMNS, SAMPLE_COLUMNS_BEFORE_DETAILS, db, fail, handle, json, loadSamples, loadSessionById, missingLotDetails, requireStaff,
+  LOT_DETAILS_PENDING, SAMPLE_COLUMNS, closeFlightGaps, SAMPLE_COLUMNS_BEFORE_DETAILS, db, fail, handle, json, loadSamples, loadSessionById, missingLotDetails, requireStaff,
   toSample, withoutLotDetails,
 } from '@/lib/calibration/server'
 
@@ -54,6 +54,8 @@ export const DELETE = handle('delete sample', async (_request: NextRequest, { pa
   if (rest.length) {
     const { error: e2 } = await d.rpc('calibration_reorder_samples', { p_session: id, p_ids: rest.map((s) => s.id) })
     if (e2) throw new Error(e2.message)
+    // its flight may be empty now
+    await closeFlightGaps(d, session, rest)
   }
   // Drop the lot from everyone's ranking.
   const { data: ranked } = await d.from('calibration_participants').select('id, preference_order').eq('session_id', id).contains('preference_order', [sampleId])

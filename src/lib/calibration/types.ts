@@ -122,7 +122,10 @@ export interface SessionCompany {
 
 export interface CalibrationSample {
   id: string
+  /** The lot's number on the table and its card; flights do not change it. */
   position: number
+  /** The flight it is cupped in: 1, 2, 3 ... (src/lib/calibration/flights.ts). */
+  flight: number
   name: string
   farm: string | null
   producer: string | null
@@ -159,6 +162,8 @@ export interface CalibrationSession {
   share_results: boolean
   default_locale: Locale
   notes: string | null
+  /** The flight on the table now; guests see it and the ones before it. */
+  active_flight: number
   created_at: string
   opened_at: string | null
   revealed_at: string | null

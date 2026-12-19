@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase-server'
 import { serviceRoleClient } from '@/lib/supabase-service'
 import { accessKindForUser, fetchAccessKind } from '@/lib/auth/access-kind'
 import { REQUEST_COLUMNS, toCompanyRequest, type CompanyRequest } from './company-requests'
+import { compactFlights, compactedFlight, currentFlight, flightOf, guestCanSee, isFlight } from './flights'
 import { parseForm } from './forms'
 import { LOT_DETAIL_FIELDS } from './sample-fields'
 import { buildReport, type CalibrationReport } from './report'
@@ -110,11 +111,14 @@ export function viewerView(v: Viewer | null) {
 
 /* ---------- row mapping ---------- */
 
-const SESSION_COLUMNS =
-  'id, code, title, session_date, location, laboratory_id, status, blind, cups_per_sample, cup_layout, form, show_grading, share_results, default_locale, notes, created_at, opened_at, revealed_at, closed_at, deleted_at'
+/*
+ * Sessions and lots read every column: a database without the latest
+ * migration (flights, 20261222000000) still reads, and toSession and
+ * toSample keep only the fields the app uses.
+ */
+const SESSION_COLUMNS = '*'
 
-export const SAMPLE_COLUMNS =
-  'id, session_id, position, name, farm, producer, origin, region, exporter, reference, variety, process, crop_year, altitude, screen, quality, notes, grading'
+export const SAMPLE_COLUMNS = '*'
 
 /** The lot columns before migration 20261220000000 added farm, producer and altitude. */
 export const SAMPLE_COLUMNS_BEFORE_DETAILS =
@@ -188,6 +192,7 @@ export function toSession(row: any): CalibrationSession | null {
     share_results: !!row.share_results,
     default_locale: isLocale(row.default_locale) ? row.default_locale : 'en',
     notes: row.notes ?? null,
+    active_flight: isFlight(row.active_flight) ? row.active_flight : 1,
     created_at: row.created_at,
     opened_at: row.opened_at ?? null,
     revealed_at: row.revealed_at ?? null,
@@ -199,6 +204,7 @@ export function toSample(row: any): CalibrationSample {
   return {
     id: row.id,
     position: row.position,
+    flight: flightOf(row),
     name: row.name,
     farm: row.farm ?? null,
     producer: row.producer ?? null,
@@ -359,7 +365,7 @@ export async function computeResults(d: Db, session: CalibrationSession): Promis
   const results = buildResults({
     form: session.form,
     cups: session.cups_per_sample,
-    samples: samples.map((s) => ({ id: s.id, position: s.position })),
+    samples: samples.map((s) => ({ id: s.id, position: s.position, flight: s.flight })),
     participants: participants.map((p) => ({ id: p.id, company: p.company_name, is_host: p.is_host, preference_order: p.preference_order })),
     scores,
   })
@@ -374,7 +380,7 @@ export async function loadReport(d: Db, session: CalibrationSession): Promise<Ca
   const results = buildResults({
     form: session.form,
     cups: session.cups_per_sample,
-    samples: samples.map((s) => ({ id: s.id, position: s.position })),
+    samples: samples.map((s) => ({ id: s.id, position: s.position, flight: s.flight })),
     participants: participants.map((p) => ({ id: p.id, company: p.company_name, is_host: p.is_host, preference_order: p.preference_order })),
     scores,
   })
@@ -604,15 +610,45 @@ export function guestSample(s: CalibrationSample, session: CalibrationSession): 
   const showGrading = revealed || (session.show_grading && !session.blind)
   if (hidden) {
     return {
-      id: s.id, position: s.position, name: '', farm: null, producer: null, origin: null, region: null, exporter: null, reference: null,
+      id: s.id, position: s.position, flight: s.flight, name: '', farm: null, producer: null, origin: null, region: null, exporter: null, reference: null,
       variety: null, process: null, crop_year: null, altitude: null, screen: null, quality: null, notes: null, grading: null, hidden: true,
     }
   }
   return { ...s, grading: showGrading ? s.grading : null, hidden: false }
 }
 
+/**
+ * Flights renumbered 1, 2, 3 after lots left one, and the flight on the table
+ * kept to the same lots (or the one before, when it emptied). Nothing to do
+ * while every lot is in flight 1, so a database before flights is untouched.
+ */
+export async function closeFlightGaps(d: Db, session: CalibrationSession, lots: CalibrationSample[]): Promise<number> {
+  const byFlight = new Map<number, string[]>()
+  for (const [sid, f] of compactFlights(lots)) byFlight.set(f, [...(byFlight.get(f) ?? []), sid])
+  for (const [flight, ids] of byFlight) {
+    const { error } = await d.from('calibration_samples').update({ flight }).in('id', ids).eq('session_id', session.id)
+    if (error) throw new Error(error.message)
+  }
+  const active = compactedFlight(lots, session.active_flight)
+  if (active !== session.active_flight) {
+    const { error } = await d.from('calibration_sessions').update({ active_flight: active }).eq('id', session.id)
+    if (error) throw new Error(error.message)
+  }
+  return active
+}
+
+/**
+ * The lots a guest sees: the flight on the table and the ones before it
+ * (still theirs to change); every lot once revealed.
+ */
+export function guestLots<T extends CalibrationSample>(samples: T[], session: CalibrationSession): T[] {
+  if (isRevealed(session)) return samples
+  const active = currentFlight(samples, session.active_flight)
+  return samples.filter((s) => guestCanSee(s, active))
+}
+
 /** The public view of a session: no lab id, no internal notes. */
-export function guestSession(s: CalibrationSession, companies: SessionCompany[]) {
+export function guestSession(s: CalibrationSession, companies: SessionCompany[], samples: CalibrationSample[] = []) {
   return {
     code: s.code,
     title: s.title,
@@ -624,6 +660,7 @@ export function guestSession(s: CalibrationSession, companies: SessionCompany[])
     cup_layout: s.cup_layout,
     share_results: s.share_results,
     default_locale: s.default_locale,
+    active_flight: currentFlight(samples, s.active_flight),
     form: s.form,
     companies: companies.map((c) => ({ id: c.id, name: c.name, role: c.role })),
   }

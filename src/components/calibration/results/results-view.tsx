@@ -458,31 +458,45 @@ function DescriptorList({ items }: { items: { key: string; path: string[]; count
 function Preferences({ results, samples, people }: Pick<ResultsViewProps, 'results' | 'samples' | 'people'>) {
   const i = useI18n()
   if (results.voters === 0) return null
-  const max = Math.max(1, ...results.ranking.map((r) => r.points))
   const name = (id: string) => {
     const s = samples.find((x) => x.id === id)
     return s ? (s.hidden || !s.name ? i.t('sample_n', { n: s.position }) : `${s.position}. ${s.name}`) : ''
   }
   void people
+  // A ranking a flight: each flight's lots were ranked among themselves.
+  const flights = results.flights?.length ? results.flights : [{ flight: 1, voters: results.voters }]
+  const several = flights.length > 1
   return (
-    <Card title={i.t('preferred_lots')} hint={i.t('voters', { n: results.voters })}>
-      <ol className="space-y-2">
-        {results.ranking.map((r, k) => (
-          <li key={r.sample_id} className="grid grid-cols-[24px_minmax(0,1fr)] items-center gap-2">
-            <span className={cn('grid h-6 w-6 place-items-center rounded-full text-[12px] font-semibold', k === 0 ? 'bg-[var(--cal-bar)] text-white' : 'bg-muted')}>{k + 1}</span>
-            <div className="min-w-0">
-              <div className="flex items-baseline justify-between gap-2 text-[13px]">
-                <span className="truncate font-medium">{name(r.sample_id)}</span>
-                <span className="shrink-0 tabular-nums text-muted-foreground">
-                  <span className="font-semibold text-foreground">{r.points}</span> {i.t('points')}{r.first_votes ? ` · ${r.first_votes} ${i.t('first_choice')}` : ''}
-                </span>
-              </div>
-              <div className="mt-1 h-2.5 rounded-r-[4px] bg-[var(--cal-bar)]" style={{ width: `${(r.points / max) * 100}%`, minWidth: r.points ? 3 : 0 }} />
-            </div>
-          </li>
-        ))}
-      </ol>
-    </Card>
+    <>
+      {flights.filter((f) => f.voters > 0).map((f) => {
+        const rows = results.ranking.filter((r) => !several || (r.flight ?? 1) === f.flight)
+        const max = Math.max(1, ...rows.map((r) => r.points))
+        return (
+          <Card
+            key={f.flight}
+            title={several ? `${i.t('preferred_lots')} · ${i.t('flight_n', { n: f.flight })}` : i.t('preferred_lots')}
+            hint={i.t('voters', { n: f.voters })}
+          >
+            <ol className="space-y-2">
+              {rows.map((r, k) => (
+                <li key={r.sample_id} className="grid grid-cols-[24px_minmax(0,1fr)] items-center gap-2">
+                  <span className={cn('grid h-6 w-6 place-items-center rounded-full text-[12px] font-semibold', k === 0 ? 'bg-[var(--cal-bar)] text-white' : 'bg-muted')}>{k + 1}</span>
+                  <div className="min-w-0">
+                    <div className="flex items-baseline justify-between gap-2 text-[13px]">
+                      <span className="truncate font-medium">{name(r.sample_id)}</span>
+                      <span className="shrink-0 tabular-nums text-muted-foreground">
+                        <span className="font-semibold text-foreground">{r.points}</span> {i.t('points')}{r.first_votes ? ` · ${r.first_votes} ${i.t('first_choice')}` : ''}
+                      </span>
+                    </div>
+                    <div className="mt-1 h-2.5 rounded-r-[4px] bg-[var(--cal-bar)]" style={{ width: `${(r.points / max) * 100}%`, minWidth: r.points ? 3 : 0 }} />
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </Card>
+        )
+      })}
+    </>
   )
 }
 

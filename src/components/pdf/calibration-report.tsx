@@ -6,6 +6,7 @@ import { LOCALE_TAGS, defectTerm, formEnglish, formTerm, formatNumber, roleTerm,
 import {
   canRadar, deviationStep, labelLines, radarGrid, radarPath, radarRows, radarXY, scalePos, valueRange, type AttributeRow,
 } from '@/lib/calibration/attributes'
+import { flightOf, flightsOf } from '@/lib/calibration/flights'
 import { defectBars, isGraded, screenBars, type Grading } from '@/lib/calibration/grading'
 import { NODES, VIEW, arcPathD } from '@/lib/cva/flavor-wheel-data'
 import type { CalibrationReport, ReportLot, ReportNote, ReportPerson } from '@/lib/calibration/report'
@@ -90,6 +91,7 @@ const s = StyleSheet.create({
   contents: { marginTop: 36, borderTopWidth: 0.5, borderTopColor: RULE },
   contentsRow: { flexDirection: 'row', paddingVertical: 6, borderBottomWidth: 0.5, borderBottomColor: RULE },
   contentsN: { width: 26, fontWeight: 700 },
+  contentsFlight: { marginTop: 8, paddingBottom: 3, fontSize: 8, fontWeight: 700, color: MUTED, textTransform: 'uppercase', letterSpacing: 0.8, borderBottomWidth: 0.5, borderBottomColor: RULE },
   contentsName: { flex: 1, lineHeight: 1.4 },
   contentsFacts: { color: MUTED },
   // lot
@@ -416,6 +418,7 @@ function NoteTally({ notes, locale }: { notes: ReportNote[]; locale: Locale }) {
 function CoverPage({ report, locale, showLots, logo, page }: { report: CalibrationReport; locale: Locale; showLots: boolean; logo: string | null; page: Style }) {
   const session = report.session
   const date = new Date(`${session.session_date}T12:00:00`).toLocaleDateString(LOCALE_TAGS[locale], { day: 'numeric', month: 'long', year: 'numeric' })
+  const sections = byFlight(report)
   return (
     <Page size="A4" style={page}>
       <Logo logo={logo} style={s.coverLogo} />
@@ -436,19 +439,27 @@ function CoverPage({ report, locale, showLots, logo, page }: { report: Calibrati
         {t(locale, 'samples_count', { n: report.lots.length })} · {t(locale, 'report_cuppers', { n: report.cuppers })}
       </Text>
       {report.lots.length > 0 && (
-        <View style={s.contents}>
-          {report.lots.map((l) => {
-            const facts = showLots ? lotFactsLine(locale, l.sample) : ''
-            return (
-              <View key={l.sample.id} style={s.contentsRow} wrap={false}>
-                <Text style={s.contentsN}>{l.sample.position}</Text>
-                <Text style={s.contentsName}>
-                  {lotTitle(locale, l.sample, showLots)}
-                  {facts ? <Text style={s.contentsFacts}>{`  ${facts}`}</Text> : null}
-                </Text>
-              </View>
-            )
-          })}
+        // flights' headings take the room of the space above
+        <View style={[s.contents, sections.length > 1 ? { marginTop: 18, borderTopWidth: 0 } : {}]}>
+          {sections.map(({ flight, lots }, k) => (
+            <React.Fragment key={flight ?? 0}>
+              {flight !== null && (
+                <Text style={[s.contentsFlight, k === 0 ? { marginTop: 0 } : {}, cjk(locale) ? s.untracked : {}]} minPresenceAhead={40}>{t(locale, 'flight_n', { n: flight })}</Text>
+              )}
+              {lots.map((l) => {
+                const facts = showLots ? lotFactsLine(locale, l.sample) : ''
+                return (
+                  <View key={l.sample.id} style={s.contentsRow} wrap={false}>
+                    <Text style={s.contentsN}>{l.sample.position}</Text>
+                    <Text style={s.contentsName}>
+                      {lotTitle(locale, l.sample, showLots)}
+                      {facts ? <Text style={s.contentsFacts}>{`  ${facts}`}</Text> : null}
+                    </Text>
+                  </View>
+                )
+              })}
+            </React.Fragment>
+          ))}
         </View>
       )}
       <Footer title={session.title} />
@@ -456,10 +467,18 @@ function CoverPage({ report, locale, showLots, logo, page }: { report: Calibrati
   )
 }
 
-function LotPage({ lot, layout, locale, showNames, showLots, logo, page, sessionTitle }: {
-  lot: ReportLot; layout: CupLayout; locale: Locale; showNames: boolean; showLots: boolean; logo: string | null; page: Style; sessionTitle: string
+/** The lots a flight at a time; one section, `flight` null, for a session in one flight. */
+function byFlight(report: CalibrationReport): { flight: number | null; lots: ReportLot[] }[] {
+  const flights = flightsOf(report.lots.map((l) => l.sample))
+  if (flights.length < 2) return [{ flight: null, lots: report.lots }]
+  return flights.map((f) => ({ flight: f, lots: report.lots.filter((l) => flightOf(l.sample) === f) }))
+}
+
+function LotPage({ lot, flight, layout, locale, showNames, showLots, logo, page, sessionTitle }: {
+  lot: ReportLot; flight: number | null; layout: CupLayout; locale: Locale; showNames: boolean; showLots: boolean; logo: string | null; page: Style; sessionTitle: string
 }) {
   const sample = lot.sample
+  const eyebrow = [flight !== null ? t(locale, 'flight_n', { n: flight }) : '', t(locale, 'sample_n', { n: sample.position })].filter(Boolean).join(' · ')
   const title = lotTitle(locale, sample, showLots)
   const facts = showLots ? lotFactsLine(locale, sample) : ''
   // a tally of one note would only repeat it
@@ -474,7 +493,7 @@ function LotPage({ lot, layout, locale, showNames, showLots, logo, page, session
       />
       <View style={s.head}>
         <View style={s.headText}>
-          <Text style={[s.eyebrow, cjk(locale) ? s.untracked : {}]}>{t(locale, 'sample_n', { n: sample.position })}</Text>
+          <Text style={[s.eyebrow, cjk(locale) ? s.untracked : {}]}>{eyebrow}</Text>
           <Text style={s.title}>{title}</Text>
           {facts ? <Text style={s.facts}>{facts}</Text> : null}
         </View>
@@ -847,25 +866,30 @@ function AttributesPage({ lot, report, locale, showNames, showLots, everyCupper,
   )
 }
 
-function RankingPage({ report, locale, showNames, showLots, logo, page }: {
-  report: CalibrationReport; locale: Locale; showNames: boolean; showLots: boolean; logo: string | null; page: Style
+/** `flight` null: the whole session's ranking. The ranking comments go on the last one. */
+function RankingPage({ report, flight, comments, locale, showNames, showLots, logo, page }: {
+  report: CalibrationReport; flight: number | null; comments: boolean; locale: Locale; showNames: boolean; showLots: boolean; logo: string | null; page: Style
 }) {
   const byId = new Map(report.lots.map((l) => [l.sample.id, l.sample] as const))
-  const top = Math.max(1, ...report.ranking.map((r) => r.points))
+  const ranking = flight === null ? report.ranking : report.ranking.filter((r) => r.flight === flight)
+  const voters = flight === null ? report.voters : (report.flights.find((f) => f.flight === flight)?.voters ?? 0)
+  const top = Math.max(1, ...ranking.map((r) => r.points))
   return (
     <Page size="A4" style={page}>
       <View style={s.head}>
         <View style={s.headText}>
-          <Text style={[s.eyebrow, cjk(locale) ? s.untracked : {}]}>{t(locale, 'voters', { n: report.voters })}</Text>
+          <Text style={[s.eyebrow, cjk(locale) ? s.untracked : {}]}>
+            {[flight !== null ? t(locale, 'flight_n', { n: flight }) : '', t(locale, 'voters', { n: voters })].filter(Boolean).join(' · ')}
+          </Text>
           <Text style={s.title}>{t(locale, 'preferred_lots')}</Text>
         </View>
         <Logo logo={logo} style={s.headLogo} />
       </View>
       <View style={s.section}>
-        {report.ranking.length === 0 ? (
+        {ranking.length === 0 ? (
           <Text style={s.empty}>{t(locale, 'no_rankings')}</Text>
         ) : (
-          report.ranking.map((r, k) => {
+          ranking.map((r, k) => {
             const sample = byId.get(r.sample_id)
             if (!sample) return null
             return (
@@ -887,13 +911,15 @@ function RankingPage({ report, locale, showNames, showLots, logo, page }: {
           })
         )}
       </View>
-      <Section title={t(locale, 'ranking_comments')} locale={locale}>
-        {report.ranking_notes.length === 0 ? (
-          <Text style={s.empty}>{t(locale, 'no_notes')}</Text>
-        ) : (
-          report.ranking_notes.map((n) => <NoteView key={n.participant_id} note={n} locale={locale} showNames={showNames} />)
-        )}
-      </Section>
+      {comments && (
+        <Section title={t(locale, 'ranking_comments')} locale={locale}>
+          {report.ranking_notes.length === 0 ? (
+            <Text style={s.empty}>{t(locale, 'no_notes')}</Text>
+          ) : (
+            report.ranking_notes.map((n) => <NoteView key={n.participant_id} note={n} locale={locale} showNames={showNames} />)
+          )}
+        </Section>
+      )}
       <Footer title={report.session.title} />
     </Page>
   )
@@ -901,6 +927,8 @@ function RankingPage({ report, locale, showNames, showLots, logo, page }: {
 
 export function CalibrationReportDocument({ report, locale, fontFamily, showNames, showLots, everyCupper = false, logo }: CalibrationReportPdfProps) {
   const page = { ...s.page, fontFamily }
+  const sections = byFlight(report)
+  const lastRanked = sections.filter((x) => x.lots.length > 1).map((x) => x.flight).pop()
   return (
     <Document
       title={`${report.session.title} · ${t(locale, 'report_title')}`}
@@ -908,15 +936,22 @@ export function CalibrationReportDocument({ report, locale, fontFamily, showName
       language={LOCALE_TAGS[locale]}
     >
       <CoverPage report={report} locale={locale} showLots={showLots} logo={logo} page={page} />
-      {report.lots.map((lot) => (
-        <React.Fragment key={lot.sample.id}>
-          <LotPage lot={lot} layout={report.session.cup_layout} locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} sessionTitle={report.session.title} />
-          {hasAttributesPage(lot, showLots) && (
-            <AttributesPage lot={lot} report={report} locale={locale} showNames={showNames} showLots={showLots} everyCupper={everyCupper} logo={logo} page={page} />
+      {/* A section a flight: its lots, then how the table ranked them. */}
+      {sections.map(({ flight, lots }) => (
+        <React.Fragment key={flight ?? 0}>
+          {lots.map((lot) => (
+            <React.Fragment key={lot.sample.id}>
+              <LotPage lot={lot} flight={flight} layout={report.session.cup_layout} locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} sessionTitle={report.session.title} />
+              {hasAttributesPage(lot, showLots) && (
+                <AttributesPage lot={lot} report={report} locale={locale} showNames={showNames} showLots={showLots} everyCupper={everyCupper} logo={logo} page={page} />
+              )}
+            </React.Fragment>
+          ))}
+          {lots.length > 1 && (
+            <RankingPage report={report} flight={flight} comments={flight === lastRanked} locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} />
           )}
         </React.Fragment>
       ))}
-      {report.lots.length > 1 && <RankingPage report={report} locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} />}
     </Document>
   )
 }

@@ -7,7 +7,7 @@ import { missingLotDetails, withoutLotDetails } from './server'
 import type { CalibrationSample } from './types'
 
 const lot = (over: Partial<CalibrationSample> = {}): CalibrationSample => ({
-  id: 's1', position: 1, name: 'Santa Inês Yellow Bourbon', farm: null, producer: null, origin: null, region: null, exporter: null, reference: null,
+  id: 's1', position: 1, flight: 1, name: 'Santa Inês Yellow Bourbon', farm: null, producer: null, origin: null, region: null, exporter: null, reference: null,
   variety: null, process: null, crop_year: null, altitude: null, screen: null, quality: null, notes: null, grading: null, ...over,
 })
 
