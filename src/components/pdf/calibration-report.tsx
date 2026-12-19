@@ -143,8 +143,9 @@ const s = StyleSheet.create({
   rankNText: { fontSize: 8.5, fontWeight: 700, lineHeight: 1, marginTop: -3.6 },
   rankBody: { flex: 1 },
   rankLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
-  rankName: { flex: 1, fontSize: 10.5, fontWeight: 700, paddingRight: 10, lineHeight: 1.3 },
+  rankName: { flex: 1, fontSize: 10.5, fontWeight: 700, paddingRight: 10, lineHeight: 1.3, maxLines: 2, textOverflow: 'ellipsis' },
   rankPoints: { fontSize: 8, color: MUTED },
+  rankFacts: { fontSize: 8, fontWeight: 400, color: MUTED },
   rankBar: { height: 4, backgroundColor: OLIVE, borderTopRightRadius: 2, borderBottomRightRadius: 2, marginTop: 3 },
 })
 
@@ -922,7 +923,10 @@ function RankingPage({ report, flight, overall = false, comments, locale, showNa
                 </View>
                 <View style={s.rankBody}>
                   <View style={s.rankLine}>
-                    <Text style={s.rankName}>{lotTitle(locale, sample, showLots)}</Text>
+                    <Text style={s.rankName}>
+                      {lotTitle(locale, sample, showLots)}
+                      {showLots && lotFactsLine(locale, sample) ? <Text style={s.rankFacts}>{`   ${lotFactsLine(locale, sample)}`}</Text> : null}
+                    </Text>
                     <Text style={s.rankPoints}>
                       {overall ? `${Math.round(r.size * 100)}% · ${t(locale, 'flight_n', { n: r.flight })}` : `${r.points} ${t(locale, 'points')}`}
                       {r.first_votes > 0 ? ` · ${r.first_votes} ${t(locale, 'first_choice')}` : ''}

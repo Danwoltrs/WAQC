@@ -646,7 +646,11 @@ function RankingSlide({ slide, report, showNames, showLots }: { slide: Extract<S
                     <span className={cn('grid h-[1.6em] w-[1.6em] place-items-center rounded-full text-[0.9em] font-semibold', r.place === 1 ? 'bg-[var(--cal-bar)] text-white' : 'bg-muted')}>{r.place}</span>
                     <div className="min-w-0">
                       <div className="flex items-baseline justify-between gap-[1em]">
-                        <span className="truncate text-[1.05em] font-semibold">{lotTitle(sample, showLots, i.t)}</span>
+                        {/* the lot's details beside its name, or under it when a long name leaves no room */}
+                        <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-[0.6em]">
+                          <span className="max-w-full truncate text-[1.05em] font-semibold">{lotTitle(sample, showLots, i.t)}</span>
+                          {showLots && lotFactsLine(i.locale, sample) && <span className="min-w-[min(100%,16em)] flex-1 basis-0 truncate text-[0.7em] text-muted-foreground">{lotFactsLine(i.locale, sample)}</span>}
+                        </span>
                         <span className="shrink-0 text-[0.7em] tabular-nums text-muted-foreground">
                           {slide.overall
                             ? [`${Math.round(r.size * 100)}%`, i.t('flight_n', { n: r.flight })].join(' · ')
