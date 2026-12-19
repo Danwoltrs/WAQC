@@ -49,6 +49,8 @@ export interface ReportLot {
   /** Every cup in table order: how many cuppers rejected it, for what, and each cupper's intensity. */
   cups: { cup: number; flagged: number; defects: { defect: string; count: number; intensities: number[] }[] }[]
   notes: ReportNote[]
+  /** What each cupper noticed as the cup cooled, apart from their notes. */
+  cooled: ReportNote[]
 }
 
 export interface CalibrationReport {
@@ -93,11 +95,14 @@ export function buildReport(input: {
 
   const lots: ReportLot[] = samples.map((sample) => {
     const st = stats.get(sample.id)
-    const notes = scores
-      .filter((s) => s.sample_id === sample.id)
-      .map((s) => note(s.participant_id, s.notes))
-      .filter((n): n is ReportNote => n !== null)
-      .sort(noteOrder)
+    const mine = scores.filter((s) => s.sample_id === sample.id)
+    const written = (text: (s: ScoreRow) => string | null | undefined) =>
+      mine
+        .map((s) => note(s.participant_id, text(s)))
+        .filter((n): n is ReportNote => n !== null)
+        .sort(noteOrder)
+    const notes = written((s) => s.notes)
+    const cooled = written((s) => s.cooled_notes)
     return {
       sample,
       scored_by: st?.scored_by ?? 0,
@@ -110,6 +115,7 @@ export function buildReport(input: {
         ? st.cups.map((c) => ({ cup: c.cup, flagged: c.flagged, defects: c.defects.map((d) => ({ defect: d.defect, count: d.count, intensities: d.intensities })) }))
         : Array.from({ length: session.cups_per_sample }, (_, k) => ({ cup: k + 1, flagged: 0, defects: [] })),
       notes,
+      cooled,
     }
   })
 
@@ -145,6 +151,7 @@ export function forGuest(report: CalibrationReport, meId: string | null, { names
     lots: report.lots.map((l) => ({
       ...l,
       notes: l.notes.map(strip),
+      cooled: l.cooled.map(strip),
       descriptors: l.descriptors.map((d) => ({ ...d, me: meId !== null && d.by.includes(meId) })),
       attributes: withReader(l.attributes, meId),
     })),

@@ -91,9 +91,11 @@ describe('forms', () => {
       cup_defects: [{ cup: 3, defect: 'Phenolic', intensity: 2 }, { cup: 3, defect: 'Earthy', intensity: 1 }, { cup: 1, defect: 'Earthy', intensity: 4 }],
       descriptors: [['Fruity', 'Berry', 'Blueberry'], ['Not', 'A', 'Path'], ['Sweet']],
       notes: '  bright  ',
+      cooled_notes: '  sweeter, acidity softer ',
     })
     expect(ok.ok).toBe(true)
     if (!ok.ok) return
+    expect(ok.value.cooled_notes).toBe('sweeter, acidity softer')
     expect(ok.value.attributes).toEqual({ Flavor: 8.25 })
     expect(ok.value.cup_defects).toEqual([{ cup: 1, defect: 'Earthy', intensity: 4 }, { cup: 3, defect: 'Phenolic', intensity: 2 }])
     expect(ok.value.descriptors).toEqual([['Fruity', 'Berry', 'Blueberry'], ['Sweet']])
@@ -622,6 +624,7 @@ describe('calibration report', () => {
         defects: [],
         cups: [{ cup: 1, flagged: 0, defects: [] }],
         notes: [n('p1', 'Sarah', "Dunkin'"), n('p2', 'Joost', 'Ahold'), n('p3', 'Ana', 'Wolthers', true)],
+        cooled: [n('p2', 'Joost', 'Ahold')],
       }],
       ranking: [],
       voters: 1,
@@ -631,6 +634,7 @@ describe('calibration report', () => {
     const notes = [...guest.lots[0].notes, ...guest.ranking_notes]
     expect(notes.every((x) => x.name === '')).toBe(true)
     expect(notes.filter((x) => x.is_me).map((x) => x.participant_id)).toEqual(['p2', 'p2'])
+    expect(guest.lots[0].cooled).toEqual([expect.objectContaining({ name: '', is_me: true })])
     expect(guest.lots[0].notes.map((x) => x.company)).toEqual(["Dunkin'", 'Ahold', 'Wolthers'])
     expect(report.lots[0].notes[0].name).toBe('Sarah')
     expect(forGuest(report, null).lots[0].notes.some((x) => x.is_me)).toBe(false)
@@ -646,6 +650,32 @@ describe('calibration report', () => {
     expect(shared.people.map((p) => p.name)).toEqual(['Sarah', 'Joost', 'Ana'])
     expect(shared.lots[0].notes.map((x) => x.name)).toEqual(['Sarah', 'Joost', 'Ana'])
     expect(shared.lots[0].notes.find((x) => x.is_me)?.participant_id).toBe('p2')
+  })
+
+  it('keeps what changed as the cup cooled apart from the notes', async () => {
+    const { buildReport } = await import('./report')
+    const people = [
+      { id: 'g1', display_name: 'Sarah', company_name: 'Dunkin', is_host: false, preference_order: [], preference_note: null },
+      { id: 'g2', display_name: 'Joost', company_name: 'Ahold', is_host: false, preference_order: [], preference_note: null },
+    ]
+    const score = (participant_id: string, notes: string | null, cooled_notes: string | null): ScoreRow => ({
+      sample_id: 's1', participant_id, total: null, attributes: {}, cup_defects: [], descriptors: [], notes, cooled_notes,
+    })
+    const scores = [score('g1', 'Bright, citric', 'Sweeter, acidity softer'), score('g2', null, ' Drier finish ')]
+    const results = buildResults({ form: sca, cups: 3, samples: [{ id: 's1', position: 1 }], participants: people.map((p) => ({ id: p.id, company: p.company_name, is_host: p.is_host, preference_order: [] })), scores })
+    const report = buildReport({
+      session: { form: sca, cups_per_sample: 3 } as never,
+      companies: [],
+      samples: [{ id: 's1', position: 1 } as never],
+      participants: people as never,
+      scores,
+      results,
+    })
+    const lot = report.lots[0]
+    expect(lot.notes.map((n) => n.text)).toEqual(['Bright, citric'])
+    expect(lot.cooled.map((n) => [n.name, n.text])).toEqual([['Joost', 'Drier finish'], ['Sarah', 'Sweeter, acidity softer']])
+    // a cooling note alone still counts as having cupped the lot
+    expect(lot.scored_by).toBe(2)
   })
 
   it('draws the attributes: one stacked dot per cupper on each scale, a radar of the averages', async () => {

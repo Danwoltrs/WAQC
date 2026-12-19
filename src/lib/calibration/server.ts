@@ -157,7 +157,17 @@ export async function insertLots(d: Db, rows: Record<string, unknown>[], { lossy
 export const PARTICIPANT_COLUMNS =
   'id, session_id, display_name, company_name, session_company_id, is_host, locale, preference_order, preference_note, joined_at, last_seen_at, account_id, removed_at'
 
-export const SCORE_COLUMNS = 'sample_id, participant_id, attributes, total, cup_defects, descriptors, notes, updated_at'
+/**
+ * Every column of a score: a database without migration 20261221000000
+ * (cooled_notes) still reads, and toScore keeps the fields the app uses.
+ */
+export const SCORE_COLUMNS = '*'
+
+/** The database has not had migration 20261221000000 (cooled_notes) yet. */
+export function missingCooledNotes(error: { message?: string } | null | undefined): boolean {
+  const m = error?.message ?? ''
+  return /\bcooled_notes\b/.test(m) && /does not exist|schema cache|could not find/i.test(m)
+}
 
 export function toSession(row: any): CalibrationSession | null {
   const form = parseForm(row?.form)
@@ -232,6 +242,7 @@ export function toScore(row: any): ScoreRow {
     cup_defects: Array.isArray(row.cup_defects) ? row.cup_defects : [],
     descriptors: Array.isArray(row.descriptors) ? row.descriptors : [],
     notes: row.notes ?? null,
+    cooled_notes: row.cooled_notes ?? null,
     updated_at: row.updated_at,
   }
 }

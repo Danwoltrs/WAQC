@@ -3,7 +3,7 @@ import { accountFromRequest, clearAccountCookie } from '@/lib/calibration/accoun
 import { isComplete } from '@/lib/calibration/forms'
 import { mean } from '@/lib/calibration/stats'
 import { bearerToken, hashToken } from '@/lib/calibration/tokens'
-import { db, handle, json, toScore, toSession } from '@/lib/calibration/server'
+import { SCORE_COLUMNS, db, handle, json, toScore, toSession } from '@/lib/calibration/server'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,7 +26,7 @@ export const GET = handle('account history', async (request: NextRequest) => {
   const ids = (parts ?? []).map((p: any) => p.id)
   const sessionIds = [...new Set((parts ?? []).map((p: any) => p.session_id))]
   const [{ data: scores }, { data: counts }] = await Promise.all([
-    ids.length ? d.from('calibration_scores').select('sample_id, participant_id, attributes, total, cup_defects, descriptors, notes, updated_at').in('participant_id', ids) : Promise.resolve({ data: [] as any[] }),
+    ids.length ? d.from('calibration_scores').select(SCORE_COLUMNS).in('participant_id', ids) : Promise.resolve({ data: [] as any[] }),
     sessionIds.length ? d.from('calibration_samples').select('session_id').in('session_id', sessionIds) : Promise.resolve({ data: [] as any[] }),
   ])
   const lotCount = new Map<string, number>()

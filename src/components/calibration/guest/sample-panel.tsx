@@ -176,17 +176,33 @@ export function SamplePanel({ sample, form, cups, layout, value, onChange, readO
     </>
   )
 
+  const box = 'w-full resize-y rounded-[12px] border-[0.5px] border-border bg-background p-3 text-[16px] outline-none focus:ring-2 focus:ring-[#556b2f]/40 lg:text-[14px]'
+  // Your note on the hot cup, then, apart, how it changed as it cooled.
   const notes = (
-    <textarea
-      value={value.notes ?? ''}
-      disabled={readOnly}
-      onChange={(e) => onChange({ ...value, notes: e.target.value })}
-      placeholder={i.t('notes_placeholder')}
-      rows={3}
-      maxLength={2000}
-      aria-label={i.t('notes')}
-      className="w-full resize-y rounded-[12px] border-[0.5px] border-border bg-background p-3 text-[16px] outline-none focus:ring-2 focus:ring-[#556b2f]/40 lg:text-[14px]"
-    />
+    <div className="space-y-3">
+      <textarea
+        value={value.notes ?? ''}
+        disabled={readOnly}
+        onChange={(e) => onChange({ ...value, notes: e.target.value })}
+        placeholder={i.t('notes_placeholder')}
+        rows={3}
+        maxLength={2000}
+        aria-label={i.t('notes')}
+        className={box}
+      />
+      <label className="block space-y-1.5">
+        <span className="block text-[12px] font-medium text-muted-foreground">{i.t('cooled')}</span>
+        <textarea
+          value={value.cooled_notes ?? ''}
+          disabled={readOnly}
+          onChange={(e) => onChange({ ...value, cooled_notes: e.target.value })}
+          placeholder={i.t('cooled_placeholder')}
+          rows={2}
+          maxLength={2000}
+          className={box}
+        />
+      </label>
+    </div>
   )
 
   if (wide) {

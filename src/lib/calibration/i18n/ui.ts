@@ -89,6 +89,9 @@ const en = {
   notes_flavors: 'Flavors',
   notes_structure: 'Body, acidity, finish and more',
   notes_placeholder: 'Your notes on this sample',
+  cooled: 'After cooling',
+  cooled_placeholder: 'How did the cup change as it cooled?',
+  cooled_more: '+{n} more in the report',
 
   saved: 'Saved',
   saving: 'Saving…',
@@ -301,6 +304,9 @@ const pt: Dict = {
   notes_flavors: 'Sabores',
   notes_structure: 'Corpo, acidez, final e mais',
   notes_placeholder: 'Suas observações sobre esta amostra',
+  cooled: 'Após esfriar',
+  cooled_placeholder: 'Como a xícara mudou ao esfriar?',
+  cooled_more: '+{n} no relatório',
 
   saved: 'Salvo',
   saving: 'Salvando…',
@@ -510,6 +516,9 @@ const zh: Dict = {
   notes_flavors: '风味',
   notes_structure: '醇厚度、酸度、余韵等',
   notes_placeholder: '您对该样品的备注',
+  cooled: '冷却后',
+  cooled_placeholder: '冷却过程中杯中风味有何变化？',
+  cooled_more: '报告中另有 {n} 条',
 
   saved: '已保存',
   saving: '保存中…',
@@ -719,6 +728,9 @@ const ja: Dict = {
   notes_flavors: 'フレーバー',
   notes_structure: 'ボディ・酸味・余韻など',
   notes_placeholder: 'このサンプルについてのメモ',
+  cooled: '冷めてから',
+  cooled_placeholder: '冷めるにつれてカップはどう変わりましたか？',
+  cooled_more: 'ほか {n} 件はレポートに',
 
   saved: '保存しました',
   saving: '保存中…',

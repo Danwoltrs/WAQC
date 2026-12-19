@@ -459,8 +459,10 @@ export function sanitizeScore(form: CalibrationForm, cups: number, raw: unknown)
   cupDefects.sort((a, b) => a.cup - b.cup)
 
   const descriptors = sanitizePicks(r.descriptors, DESCRIPTOR_CAP)
-  const notesRaw = typeof r.notes === 'string' ? r.notes.trim() : ''
-  const notes = notesRaw ? notesRaw.slice(0, NOTES_MAX) : null
+  const text = (v: unknown) => {
+    const t = typeof v === 'string' ? v.trim() : ''
+    return t ? t.slice(0, NOTES_MAX) : null
+  }
 
-  return { ok: true, value: { attributes, cup_defects: cupDefects, descriptors, notes } }
+  return { ok: true, value: { attributes, cup_defects: cupDefects, descriptors, notes: text(r.notes), cooled_notes: text(r.cooled_notes) } }
 }

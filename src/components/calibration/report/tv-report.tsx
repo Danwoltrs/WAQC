@@ -401,6 +401,9 @@ function Fit({ children, className }: { children: ReactNode; className?: string 
   )
 }
 
+/** Cooling notes quoted on a lot's slide; the report has them all. */
+const COOLED_ON_TV = 4
+
 function LotSlide({ slide, layout, showNames, showLots }: { slide: Extract<Slide, { kind: 'lot' }>; layout: CupLayout; showNames: boolean; showLots: boolean }) {
   const i = useI18n()
   const { lot } = slide
@@ -409,14 +412,38 @@ function LotSlide({ slide, layout, showNames, showLots }: { slide: Extract<Slide
     ? lotFactsLine(i.locale, s)
     : ''
   const eyebrow = i.t('sample_n', { n: s.position })
+  const cooledShown = lot.cooled.slice(0, COOLED_ON_TV)
   const notesBlock = (
-    <section>
-      <div className="mb-[0.8em] flex items-baseline justify-between gap-[1em]">
-        <h3 className={heading}>{i.t('notes')}</h3>
-        {lot.notes.length > 0 && <span className="text-right text-[0.62em] text-muted-foreground">{i.t('notes_tally_hint', { n: lot.notes.length })}</span>}
-      </div>
-      <NoteTally notes={lot.notes} columns={slide.profile ? 2 : 1} rows={slide.profile ? tallyUnderProfile(lot) : 7} />
-    </section>
+    <div className="space-y-[1.4em]">
+      <section>
+        <div className="mb-[0.8em] flex items-baseline justify-between gap-[1em]">
+          <h3 className={heading}>{i.t('notes')}</h3>
+          {lot.notes.length > 0 && <span className="text-right text-[0.62em] text-muted-foreground">{i.t('notes_tally_hint', { n: lot.notes.length })}</span>}
+        </div>
+        <NoteTally notes={lot.notes} columns={slide.profile ? 2 : 1} rows={slide.profile ? tallyUnderProfile(lot) : 7} />
+      </section>
+      {cooledShown.length > 0 && (
+        // How it changed as it cooled: a direction more than a word, so in their own words.
+        <section>
+          <h3 className={cn(heading, 'mb-[0.6em]')}>{i.t('cooled')}</h3>
+          <ul className="space-y-[0.45em] text-[0.78em] leading-[1.35]">
+            {cooledShown.map((n) => (
+              <li key={n.participant_id} className="line-clamp-2">
+                <span className="italic">“{n.text}”</span>
+                {showNames && (
+                  <span className="ml-[0.5em] text-[0.8em] text-muted-foreground">
+                    {(n.is_host ? [n.name, i.t('wolthers_reference')] : [n.name, n.company]).filter(Boolean).join(' · ')}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+          {lot.cooled.length > cooledShown.length && (
+            <p className="mt-[0.4em] text-[0.62em] text-muted-foreground">{i.t('cooled_more', { n: lot.cooled.length - cooledShown.length })}</p>
+          )}
+        </section>
+      )}
+    </div>
   )
   const flavors = (
     <section>

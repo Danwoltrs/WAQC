@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import QRCode from 'qrcode'
 import {
-  ArrowDown, ArrowUp, ChevronLeft, Copy, ExternalLink, Maximize2, MoreHorizontal, Pencil, Plus, Printer, Scale, Settings2, Trash2, UserMinus, Star, Presentation,
+  ArrowDown, ArrowUp, ChevronLeft, Copy, ExternalLink, Maximize2, MoreHorizontal, Pencil, Plus, Printer, Settings2, Trash2, UserMinus, Star, Presentation,
 } from 'lucide-react'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -342,7 +342,7 @@ export function SessionDetailView({ id: ref }: { id: string }) {
                         onClick={() => act(() => staffApi(`/api/calibration/sessions/${id}/samples`, { method: 'PUT', body: JSON.stringify({ order: swap(samples.map((x) => x.id), idx, idx + 1) }) }))}>
                         <ArrowDown className="h-4 w-4" />
                       </Button>
-                      <Button variant="outline" size="sm" onClick={() => setGradeFor(s)}><Scale className="mr-1.5 h-4 w-4" />{g ? 'Grading' : 'Grade'}</Button>
+                      <Button variant="outline" size="sm" onClick={() => setGradeFor(s)}>{g ? 'Grading' : 'Grade'}</Button>
                       <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Edit lot" onClick={() => setSampleEdit({ sample: s })}><Pencil className="h-4 w-4" /></Button>
                       <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" aria-label="Delete lot"
                         onClick={() => setConfirm({

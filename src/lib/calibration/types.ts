@@ -101,6 +101,8 @@ export interface ScoreInput {
   /** Flavour-wheel paths, each 1-3 strings. */
   descriptors: string[][]
   notes: string | null
+  /** How the cup changed as it cooled; apart from the main note. */
+  cooled_notes?: string | null
 }
 
 export interface ScoreRow extends ScoreInput {

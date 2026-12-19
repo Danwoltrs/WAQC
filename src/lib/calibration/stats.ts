@@ -119,7 +119,7 @@ function countBy<T>(items: T[], key: (t: T) => string): Map<string, number> {
 }
 
 const hasAnything = (s: ScoreRow) =>
-  Object.values(s.attributes).some((v) => typeof v === 'number') || s.cup_defects.length > 0 || s.descriptors.length > 0 || !!s.notes
+  Object.values(s.attributes).some((v) => typeof v === 'number') || s.cup_defects.length > 0 || s.descriptors.length > 0 || !!s.notes || !!s.cooled_notes
 
 /**
  * Borda points: a voter who ranks lots gives N points to the first, N-1 to the

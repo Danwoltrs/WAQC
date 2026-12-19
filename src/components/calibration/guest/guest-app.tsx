@@ -82,9 +82,16 @@ const emptyScore = (form: CalibrationForm): ScoreInput => ({
   cup_defects: [],
   descriptors: [],
   notes: null,
+  cooled_notes: null,
 })
 
-const toInput = (r: ScoreRow): ScoreInput => ({ attributes: r.attributes, cup_defects: r.cup_defects, descriptors: r.descriptors, notes: r.notes })
+const toInput = (r: ScoreRow): ScoreInput => ({
+  attributes: r.attributes,
+  cup_defects: r.cup_defects,
+  descriptors: r.descriptors,
+  notes: r.notes,
+  cooled_notes: r.cooled_notes ?? null,
+})
 
 const acceptsScores = (s: SessionStatus) => s === 'open' || s === 'revealed'
 const revealed = (s: SessionStatus) => s === 'revealed' || s === 'closed'

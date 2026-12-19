@@ -507,6 +507,11 @@ function LotPage({ lot, layout, locale, showNames, showLots, logo, page, session
           </>
         )}
       </Section>
+      {lot.cooled.length > 0 && (
+        <Section title={t(locale, 'cooled')} locale={locale}>
+          {lot.cooled.map((n) => <NoteView key={n.participant_id} note={n} locale={locale} showNames={showNames} />)}
+        </Section>
+      )}
       <Footer title={sessionTitle} />
     </Page>
   )

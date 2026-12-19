@@ -1,13 +1,13 @@
 import type { NextRequest } from 'next/server'
 import { computeTotal, sanitizeScore } from '@/lib/calibration/forms'
-import { SCORE_COLUMNS, acceptsScores, db, fail, guestFromRequest, handle, json, loadSessionByCode, toScore } from '@/lib/calibration/server'
+import { SCORE_COLUMNS, acceptsScores, db, fail, guestFromRequest, handle, json, loadSessionByCode, missingCooledNotes, toScore } from '@/lib/calibration/server'
 
 export const dynamic = 'force-dynamic'
 
 type Ctx = { params: Promise<{ code: string; sampleId: string }> }
 
 /**
- * PUT { attributes, cup_defects, descriptors, notes }: the guest's whole
+ * PUT { attributes, cup_defects, descriptors, notes, cooled_notes }: the guest's whole
  * reading of one lot, replacing what was there. The phone saves after every
  * change, so the last write wins.
  */
@@ -27,23 +27,25 @@ export const PUT = handle('save score', async (request: NextRequest, { params }:
   if (!parsed.ok) return fail(parsed.error, 400)
   const v = parsed.value
 
-  const { data, error } = await d
-    .from('calibration_scores')
-    .upsert(
-      {
-        session_id: session.id,
-        sample_id: sampleId,
-        participant_id: me.id,
-        attributes: v.attributes,
-        total: computeTotal(session.form, v.attributes),
-        cup_defects: v.cup_defects,
-        descriptors: v.descriptors,
-        notes: v.notes,
-      },
-      { onConflict: 'sample_id,participant_id' },
-    )
-    .select(SCORE_COLUMNS)
-    .single()
+  const row: Record<string, unknown> = {
+    session_id: session.id,
+    sample_id: sampleId,
+    participant_id: me.id,
+    attributes: v.attributes,
+    total: computeTotal(session.form, v.attributes),
+    cup_defects: v.cup_defects,
+    descriptors: v.descriptors,
+    notes: v.notes,
+    cooled_notes: v.cooled_notes ?? null,
+  }
+  const save = (r: Record<string, unknown>) =>
+    d.from('calibration_scores').upsert(r, { onConflict: 'sample_id,participant_id' }).select(SCORE_COLUMNS).single()
+  let { data, error } = await save(row)
+  // Before migration 20261221000000 the rest still saves; the cooling note waits.
+  if (error && missingCooledNotes(error)) {
+    const { cooled_notes: _drop, ...rest } = row
+    ;({ data, error } = await save(rest))
+  }
   if (error) throw new Error(error.message)
   return json({ score: toScore(data) })
 })
