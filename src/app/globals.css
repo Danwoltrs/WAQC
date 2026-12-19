@@ -343,6 +343,13 @@
   background: hsl(var(--card));
   border: 2px dashed hsl(var(--muted-foreground));
 }
+/* held and dragging: the thumb lifts under the finger */
+.calibration-range.is-dragging::-webkit-slider-thumb {
+  transform: scale(1.18);
+}
+.calibration-range.is-dragging::-moz-range-thumb {
+  transform: scale(1.18);
+}
 .calibration-range:focus-visible {
   outline: none;
 }

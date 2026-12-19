@@ -1,12 +1,13 @@
 'use client'
 
-import { Fragment, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import { ChevronUp, Minus, Plus } from 'lucide-react'
 import type { AttributeScaleType } from '@/types/attribute-scales'
 import type { AttributeWithScale } from '@/types/cupping-templates'
 import { scaleValues, snapScore } from '@/lib/calibration/forms'
 import { scaleWord } from '@/lib/calibration/attributes'
 import { DECIMAL_TYPING, parseDecimal } from '@/lib/decimal-input'
+import { sliderIntent, stepAt } from '@/lib/calibration/slider-gesture'
 import { cn } from '@/lib/utils'
 import { EnglishName } from '../attribute-charts'
 import { useI18n } from '../i18n-context'
@@ -18,6 +19,84 @@ export interface AttributeInputProps {
   disabled?: boolean
   /** Tapping the name opens the attribute in the score sheet. */
   onOpen?: () => void
+}
+
+/**
+ * The scale as a slider, in a page people scroll on their phones. The native
+ * input stays for the keyboard and screen readers; fingers and the mouse go
+ * through the strip around it. A finger moves the score only once it drags
+ * sideways: a tap, or a scroll that starts on the slider, leaves the score as
+ * it was. The mouse drags at once, as a mouse does not scroll a page by
+ * dragging.
+ */
+function SwipeRange({ label, disabled, steps, index, empty, onStep }: {
+  label: string
+  disabled?: boolean
+  steps: number
+  /** Where the thumb stands; the middle while `empty`. */
+  index: number
+  /** Nothing scored yet: the thumb is drawn hollow. */
+  empty: boolean
+  onStep: (k: number) => void
+}) {
+  const strip = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const press = useRef<{ id: number; x: number; y: number; dragging: boolean } | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const moveTo = (x: number) => {
+    const r = strip.current?.getBoundingClientRect()
+    if (!r) return
+    const k = stepAt(x, r.left, r.width, steps)
+    if (k !== index || empty) onStep(k)
+  }
+  const grab = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId)
+    if (press.current) press.current.dragging = true
+    setDragging(true)
+    moveTo(e.clientX)
+  }
+  const release = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (press.current?.id !== e.pointerId) return
+    press.current = null
+    setDragging(false)
+  }
+  return (
+    <div
+      ref={strip}
+      className={cn('relative h-8 min-w-0 flex-1 [touch-action:pan-y]', !disabled && 'cursor-pointer')}
+      onPointerDown={(e) => {
+        if (disabled || (e.pointerType === 'mouse' && e.button !== 0)) return
+        press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, dragging: false }
+        if (e.pointerType === 'mouse') {
+          input.current?.focus({ preventScroll: true })
+          grab(e)
+        }
+      }}
+      onPointerMove={(e) => {
+        const p = press.current
+        if (!p || p.id !== e.pointerId) return
+        if (p.dragging) return moveTo(e.clientX)
+        const intent = sliderIntent(e.clientX - p.x, e.clientY - p.y)
+        if (intent === 'scroll') press.current = null
+        else if (intent === 'drag') grab(e)
+      }}
+      onPointerUp={release}
+      onPointerCancel={release}
+    >
+      <input
+        ref={input}
+        type="range"
+        aria-label={label}
+        disabled={disabled}
+        min={0}
+        max={steps - 1}
+        step={1}
+        value={index}
+        onChange={(e) => onStep(Number(e.target.value))}
+        className={cn('calibration-range pointer-events-none absolute inset-0 h-full w-full', empty && 'is-empty', dragging && 'is-dragging')}
+      />
+    </div>
+  )
 }
 
 /**
@@ -220,17 +299,13 @@ export function AttributeInput({ attribute, value, onChange, disabled, onOpen }:
       </div>
       <div className="flex items-center gap-2">
         <span aria-hidden className="w-4 shrink-0 text-[11px] text-muted-foreground tabular-nums">{i.num(values[0])}</span>
-        <input
-          type="range"
-          aria-label={label}
+        <SwipeRange
+          label={label}
           disabled={disabled}
-          min={0}
-          max={values.length - 1}
-          step={1}
-          value={idx < 0 ? Math.floor(values.length / 2) : idx}
-          onChange={(e) => onChange(values[Number(e.target.value)])}
-          onPointerDown={() => { if (idx < 0) onChange(mid) }}
-          className={cn('calibration-range h-8 min-w-0 flex-1 cursor-pointer', idx < 0 && 'is-empty')}
+          steps={values.length}
+          index={idx < 0 ? Math.floor(values.length / 2) : idx}
+          empty={idx < 0}
+          onStep={(k) => onChange(values[k])}
         />
         <span aria-hidden className="w-4 shrink-0 text-right text-[11px] text-muted-foreground tabular-nums">{i.num(values[values.length - 1])}</span>
       </div>
