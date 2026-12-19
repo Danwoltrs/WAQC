@@ -16,8 +16,8 @@ const COOLDOWN_MS = 60_000
 
 /**
  * POST { email, lang }: email this guest their report PDF, the same as the
- * download, once the results are out. The address is used for this email
- * only and never stored: the guest's phone keeps it.
+ * download, once the results are out. The seat keeps the address, so a
+ * calibration account opened later with that email finds this cupping.
  */
 export const POST = handle('guest report email', async (request: NextRequest, { params }: Ctx) => {
   const { code } = await params
@@ -52,5 +52,8 @@ export const POST = handle('guest report email', async (request: NextRequest, { 
     await d.from('calibration_participants').update({ report_emailed_at: null }).eq('id', me.id)
     return fail('send_failed', 502)
   }
+  // Best effort: before migration 20261224000000 the seat has no column for it.
+  const { error: kept } = await d.from('calibration_participants').update({ report_email: to }).eq('id', me.id)
+  if (kept && !/report_email/.test(kept.message)) console.error('[calibration] keeping the report email failed:', kept.message)
   return json({ ok: true })
 })

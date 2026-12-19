@@ -6,9 +6,10 @@ import { ChevronRight } from 'lucide-react'
 import { LOCALE_TAGS } from '@/lib/calibration/i18n'
 import type { SessionStatus } from '@/lib/calibration/types'
 import { quarter } from '@/lib/calibration/stats'
+import { DownloadReportButton } from '../download-report'
 import { CalibrationI18nProvider, makeI18n } from '../i18n-context'
 import { AccountPanel } from './account-panel'
-import { api } from './client'
+import { api, getToken } from './client'
 import { Brand, LanguageSelect, useGuestLocale } from './shell'
 
 interface HistoryItem {
@@ -23,7 +24,7 @@ interface HistoryItem {
   my_average: number | null
 }
 
-/** A guest's own cuppings, once they have an account. */
+/** A guest's own cuppings, once they have an account: each opens as theirs, and its report is a tap away once out. */
 export function MyCuppings() {
   const [locale, setLocale] = useGuestLocale()
   const i = makeI18n(locale)
@@ -65,8 +66,8 @@ export function MyCuppings() {
               ) : (
                 <ul className="space-y-2">
                   {data.sessions.map((s) => (
-                    <li key={s.code}>
-                      <Link href={`/calibrate/${s.code}`} className="flex items-center gap-3 rounded-[16px] border-[0.5px] border-border bg-card p-4">
+                    <li key={s.code} className="rounded-[16px] border-[0.5px] border-border bg-card">
+                      <Link href={`/calibrate/${s.code}`} className="flex items-center gap-3 p-4">
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-[15px] font-semibold">{s.title}</p>
                           <p className="truncate text-[12px] text-muted-foreground">
@@ -84,6 +85,17 @@ export function MyCuppings() {
                         )}
                         <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
                       </Link>
+                      {(s.status === 'revealed' || s.status === 'closed') && (
+                        <DownloadReportButton
+                          className="-mt-1 px-4 pb-4"
+                          url={`/api/calibrate/${s.code}/report?lang=${locale}`}
+                          token={() => getToken(s.code)}
+                          label={i.t('download_report')}
+                          busyLabel={i.t('preparing_report')}
+                          errorLabel={i.t('error_generic')}
+                          fallbackName={`calibration-report-${locale}.pdf`}
+                        />
+                      )}
                     </li>
                   ))}
                 </ul>

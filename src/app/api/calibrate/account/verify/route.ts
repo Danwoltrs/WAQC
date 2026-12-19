@@ -7,8 +7,9 @@ export const dynamic = 'force-dynamic'
 
 /**
  * POST { token }: spend an emailed link. Creates the account on first use,
- * attaches the cuppings the phone named when it asked for the link, and
- * signs this browser in with a cookie.
+ * attaches the cuppings the phone named when it asked for the link and every
+ * one whose report was emailed to this address (the link proves it is
+ * theirs), and signs this browser in with a cookie.
  */
 export const POST = handle('verify link', async (request: NextRequest) => {
   const body = await request.json().catch(() => null)
@@ -42,6 +43,9 @@ export const POST = handle('verify link', async (request: NextRequest) => {
     const { error: e } = await d.from('calibration_participants').update({ account_id: account.id }).in('id', pending).is('account_id', null)
     if (e) throw new Error(e.message)
   }
+  // Before migration 20261224000000 there is no report_email to match.
+  const { error: byEmail } = await d.from('calibration_participants').update({ account_id: account.id }).eq('report_email', account.email).is('account_id', null)
+  if (byEmail && !/report_email/.test(byEmail.message)) throw new Error(byEmail.message)
 
   const sessionToken = newToken()
   const { error: sErr } = await d.from('calibration_account_tokens').insert({

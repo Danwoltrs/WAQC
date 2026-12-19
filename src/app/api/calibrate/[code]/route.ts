@@ -3,7 +3,7 @@ import { accountFromRequest } from '@/lib/calibration/account'
 import { newToken } from '@/lib/calibration/tokens'
 import {
   addSeatDevice, consolidateSeat, db, fail, guestFromRequest, guestLots, guestSample, guestSession, handle, json, loadCompanies, loadParticipants, loadSamples, loadScores,
-  loadSeat, loadSessionByCode, seatOfUser, viewerBehindRequest, viewerView,
+  loadSeat, loadSessionByCode, seatOfAccount, seatOfUser, viewerBehindRequest, viewerView,
 } from '@/lib/calibration/server'
 
 export const dynamic = 'force-dynamic'
@@ -18,6 +18,9 @@ type Ctx = { params: Promise<{ code: string }> }
  * this phone (their own name and companies), to fill in the join form; one
  * who already has a seat here, from another device, gets it back with a
  * `token` for this one.
+ *
+ * A guest signed in to their calibration account gets their seat back the
+ * same way, on any device: their cuppings list opens each one as theirs.
  *
  * Seats the same person took on different devices fold into one here, so a
  * cupper back on another phone finds every score they gave.
@@ -36,7 +39,15 @@ export const GET = handle('guest session', async (request: NextRequest, { params
   let me = seat
   let token: string | null = null
   const signedIn = !me && request.nextUrl.searchParams.get('who') === '1' ? await viewerBehindRequest() : null
-  if (signedIn) {
+  if (!me && account) {
+    const own = await seatOfAccount(d, session.id, account.id)
+    const fresh = own ? newToken() : null
+    if (own && fresh && (await addSeatDevice(d, own.id, fresh))) {
+      token = fresh
+      me = await loadSeat(d, session.id, own.id)
+    }
+  }
+  if (!me && signedIn) {
     const own = await seatOfUser(d, session.id, signedIn.userId)
     const fresh = own ? newToken() : null
     if (own && fresh && (await addSeatDevice(d, own.id, fresh))) {
