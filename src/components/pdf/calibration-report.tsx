@@ -970,12 +970,18 @@ function ScoresPage({ report, locale, showLots, logo, page }: { report: Calibrat
     ? flights.map((f) => ({ flight: f as number | null, lots: st.lots.filter((l) => byId.get(l.sample_id) && flightOf(byId.get(l.sample_id)!) === f) }))
     : [{ flight: null, lots: st.lots }]
   const hasRef = st.lots.some((l) => l.ref !== null)
+  // The reader's own totals, in blue on top; only a personal copy has one.
+  const meId = report.people.find((p) => p.is_me)?.id ?? null
+  const hasMe = meId !== null && st.lots.some((l) => l.values.some((v) => v.by === meId))
   const label = (id: string) => {
     const smp = byId.get(id)
     if (!smp) return ''
     return showLots && smp.name ? `${smp.position}. ${smp.name}` : t(locale, 'sample_n', { n: smp.position })
   }
   const mid = STRIP_ROW / 2
+  const dot = (v: { by: string; v: number }, k: number, color: string, r: number) => (
+    <View key={v.by} style={{ position: 'absolute', left: x(v.v) - r, top: mid - r + ((k % 5) - 2) * 1.6, width: r * 2, height: r * 2, borderRadius: r, backgroundColor: color, borderWidth: 0.75, borderColor: '#ffffff' }} />
+  )
   return (
     <Page size="A4" style={page}>
       <View style={s.head}>
@@ -1010,13 +1016,12 @@ function ScoresPage({ report, locale, showLots, logo, page }: { report: Calibrat
                   {l.min !== null && l.max !== null && (
                     <View style={{ position: 'absolute', left: x(l.min), top: mid - 0.6, width: Math.max(0.5, x(l.max) - x(l.min)), height: 1.2, backgroundColor: BAND }} />
                   )}
-                  {l.values.map((v, k) => (
-                    <View key={v.by} style={{ position: 'absolute', left: x(v.v) - 3.25, top: mid - 3.25 + ((k % 5) - 2) * 1.6, width: 6.5, height: 6.5, borderRadius: 3.25, backgroundColor: DOT, borderWidth: 0.75, borderColor: '#ffffff' }} />
-                  ))}
+                  {l.values.map((v, k) => (v.by === meId ? null : dot(v, k, DOT, 3.25)))}
                   {avg !== null && <View style={{ position: 'absolute', left: x(avg) - 1, top: mid - 7, width: 2, height: 14, borderRadius: 1, backgroundColor: INK }} />}
                   {ref !== null && (
                     <View style={{ position: 'absolute', left: x(ref) - 3.25, top: mid - 3.25, width: 6.5, height: 6.5, backgroundColor: REF, borderWidth: 0.75, borderColor: '#ffffff', transform: 'rotate(45deg)' }} />
                   )}
+                  {l.values.map((v, k) => (v.by === meId ? dot(v, k, YOU, 3.75) : null))}
                 </View>
                 <Text style={{ width: STRIP_VALUE, marginLeft: STRIP_GAP, fontSize: 9 }}>
                   <Text style={{ fontWeight: 700 }}>{formatNumber(locale, avg)}</Text>
@@ -1029,6 +1034,7 @@ function ScoresPage({ report, locale, showLots, logo, page }: { report: Calibrat
       ))}
       <View style={[s.keys, { marginTop: 10 }]}>
         <View style={s.key}><View style={[s.keyDot, { backgroundColor: DOT }]} /><Text>{t(locale, 'cuppers')}</Text></View>
+        {hasMe && <View style={s.key}><View style={[s.keyDot, { backgroundColor: YOU }]} /><Text>{t(locale, 'you')}</Text></View>}
         <View style={s.key}><View style={{ width: 2, height: 9, borderRadius: 1, backgroundColor: INK, marginRight: 4 }} /><Text>{t(locale, 'table_average')}</Text></View>
         {hasRef && <View style={s.key}><View style={{ width: 6, height: 6, backgroundColor: REF, transform: 'rotate(45deg)', marginRight: 4 }} /><Text>{t(locale, 'wolthers_reference')}</Text></View>}
       </View>
