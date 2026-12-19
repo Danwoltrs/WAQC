@@ -2,7 +2,8 @@
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Table2, BarChart3 } from 'lucide-react'
-import { quarter, type ParticipantStats, type Results, type SampleStats } from '@/lib/calibration/stats'
+import { quarter, type Results, type SampleStats } from '@/lib/calibration/stats'
+import { furthestOn, niceDomain, signed, ticks } from '@/lib/calibration/standings'
 import { scaleValues } from '@/lib/calibration/forms'
 import { attributeRows } from '@/lib/calibration/attributes'
 import { isGraded, type Grading } from '@/lib/calibration/grading'
@@ -82,26 +83,6 @@ function Legend({ hasRef, hasMe }: { hasRef: boolean; hasMe: boolean }) {
       {hasMe && <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded-full border-[2.5px] border-[var(--cal-you)]" />{i.t('you')}</span>}
     </div>
   )
-}
-
-function niceDomain(values: number[], fallback: { min: number; max: number }): [number, number] {
-  if (!values.length) return [fallback.min, fallback.max]
-  let lo = Math.min(...values)
-  let hi = Math.max(...values)
-  const pad = Math.max(0.5, (hi - lo) * 0.12)
-  lo = Math.max(fallback.min, Math.floor(lo - pad))
-  hi = Math.min(fallback.max, Math.ceil(hi + pad))
-  if (hi <= lo) hi = lo + 1
-  return [lo, hi]
-}
-
-function ticks([lo, hi]: [number, number], count = 5): number[] {
-  const raw = (hi - lo) / count
-  const mag = 10 ** Math.floor(Math.log10(raw))
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw
-  const out: number[] = []
-  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(Math.round(v * 100) / 100)
-  return out
 }
 
 const TOTAL = ' total'
@@ -309,14 +290,6 @@ function ScoreStrip({ results, form, samples, people }: Pick<ResultsViewProps, '
 }
 
 const truncate = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
-
-const signed = (n: number, fmt: (n: number) => string) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${fmt(Math.abs(n))}`
-
-/** The attribute a cupper is furthest from the table on, in one direction; none within a quarter point. */
-function furthestOn(p: ParticipantStats) {
-  const top = [...p.attributes].sort((a, b) => Math.abs(b.bias ?? 0) - Math.abs(a.bias ?? 0))[0]
-  return top && Math.abs(top.bias ?? 0) > 0.25 ? { attribute: top.attribute, bias: top.bias ?? 0 } : null
-}
 
 /**
  * Guest: how close they sat to the table. Staff: every cupper, closest first.

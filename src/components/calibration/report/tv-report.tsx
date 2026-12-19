@@ -1,10 +1,12 @@
 'use client'
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Download, Loader2, Maximize2, Minimize2 } from 'lucide-react'
 import { LOCALE_TAGS, LOCALES, LOCALE_NAMES, isLocale, type Locale } from '@/lib/calibration/i18n'
 import { lotFactsLine } from '@/lib/calibration/lot-facts'
 import { overallRanking, type CalibrationReport, type ReportLot, type ReportNote } from '@/lib/calibration/report'
+import { cupperLetters, cupperRows, furthestOn, hasTotals, niceDomain, signed, ticks } from '@/lib/calibration/standings'
+import { quarter } from '@/lib/calibration/stats'
 import type { CalibrationSample } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
 import { flightOf, flightsOf } from '@/lib/calibration/flights'
@@ -35,6 +37,9 @@ type Slide =
    * `overall`; `comments`: the ranking notes go on this one.
    */
   | { key: string; kind: 'ranking'; flight: number | null; comments: boolean; overall?: boolean }
+  /** The close: every lot's totals, then how far each cupper sat from the table. */
+  | { key: string; kind: 'scores' }
+  | { key: string; kind: 'cuppers' }
 
 const REFRESH_MS = 20_000
 const IDLE_MS = 2500
@@ -69,17 +74,22 @@ function slidesFor(report: CalibrationReport, showLots: boolean, showNames: bool
   if (flights.length < 2) {
     report.lots.forEach(lotSlides)
     if (report.lots.length > 1) out.push({ key: 'ranking', kind: 'ranking', flight: null, comments: true })
-    return out
+  } else {
+    // A section a flight: its title, its lots, then how the table ranked them;
+    // then every flight's lots ranked together, with the ranking comments.
+    for (const f of flights) {
+      const lots = report.lots.filter((l) => flightOf(l.sample) === f)
+      out.push({ key: `flight:${f}`, kind: 'flight', flight: f, lots })
+      lots.forEach(lotSlides)
+      if (lots.length > 1) out.push({ key: `ranking:${f}`, kind: 'ranking', flight: f, comments: false })
+    }
+    out.push({ key: 'ranking:all', kind: 'ranking', flight: null, comments: true, overall: true })
   }
-  // A section a flight: its title, its lots, then how the table ranked them;
-  // then every flight's lots ranked together, with the ranking comments.
-  for (const f of flights) {
-    const lots = report.lots.filter((l) => flightOf(l.sample) === f)
-    out.push({ key: `flight:${f}`, kind: 'flight', flight: f, lots })
-    lots.forEach(lotSlides)
-    if (lots.length > 1) out.push({ key: `ranking:${f}`, kind: 'ranking', flight: f, comments: false })
+  // The close: how the table scored every lot, and how close each cupper sat.
+  if (hasTotals(report.standings)) {
+    out.push({ key: 'scores', kind: 'scores' })
+    if (cupperRows(report.people, report.standings.cuppers).length > 1) out.push({ key: 'cuppers', kind: 'cuppers' })
   }
-  out.push({ key: 'ranking:all', kind: 'ranking', flight: null, comments: true, overall: true })
   return out
 }
 
@@ -314,6 +324,8 @@ function SlideView({ slide, report, showNames, showLots }: { slide: Slide; repor
   if (slide.kind === 'title') return <TitleSlide report={report} />
   if (slide.kind === 'ranking') return <RankingSlide slide={slide} report={report} showNames={showNames} showLots={showLots} />
   if (slide.kind === 'flight') return <FlightSlide slide={slide} showLots={showLots} />
+  if (slide.kind === 'scores') return <ScoresSlide report={report} showLots={showLots} />
+  if (slide.kind === 'cuppers') return <CuppersSlide report={report} showNames={showNames} />
   return <LotSlide slide={slide} report={report} showNames={showNames} showLots={showLots} />
 }
 
@@ -642,6 +654,162 @@ function RankingSlide({ slide, report, showNames, showLots }: { slide: Extract<S
             </section>
           )}
         </div>
+      </Fit>
+    </>
+  )
+}
+
+/* ---------- the close ---------- */
+
+/**
+ * Every lot on a row: a dot a cupper's total, the table's average a bar, the
+ * Wolthers reference a diamond, and the average with how far apart the
+ * cuppers were. Lots by flight when there are several.
+ */
+function ScoresSlide({ report, showLots }: { report: CalibrationReport; showLots: boolean }) {
+  const i = useI18n()
+  const st = report.standings!
+  const byId = new Map(report.lots.map((l) => [l.sample.id, l.sample] as const))
+  const domain = niceDomain(st.lots.flatMap((l) => l.values.map((v) => v.v)), st.total_range)
+  const at = (v: number) => `${((v - domain[0]) / (domain[1] - domain[0])) * 100}%`
+  const marks = ticks(domain)
+  const flights = flightsOf(report.lots.map((l) => l.sample))
+  const groups = flights.length > 1
+    ? flights.map((f) => ({ flight: f as number | null, lots: st.lots.filter((l) => byId.get(l.sample_id) && flightOf(byId.get(l.sample_id)!) === f) }))
+    : [{ flight: null, lots: st.lots }]
+  const hasRef = st.lots.some((l) => l.ref !== null)
+  const cols = 'grid grid-cols-[16em_minmax(0,1fr)_5.5em] gap-x-[1.2em]'
+  const label = (id: string) => {
+    const smp = byId.get(id)
+    if (!smp) return ''
+    return showLots && smp.name ? `${smp.position}. ${smp.name}` : i.t('sample_n', { n: smp.position })
+  }
+  const grid = marks.map((v) => <span key={v} className="absolute inset-y-0 w-px bg-foreground/10" style={{ left: at(v) }} aria-hidden />)
+  return (
+    <>
+      <SlideHeader eyebrow={i.t('samples_count', { n: st.lots.length })} title={i.t('scores_by_sample')} facts={i.t('scores_by_sample_hint', { max: i.num(st.total_range.max) })} />
+      <Fit key={`scores:${showLots}:${i.locale}`} min={0.55}>
+        <div className={cn(cols, 'mb-[0.3em]')}>
+          <span />
+          <div className="relative h-[1.2em] text-[0.62em] tabular-nums text-muted-foreground">
+            {marks.map((v) => <span key={v} className="absolute -translate-x-1/2" style={{ left: at(v) }}>{i.num(v, 1)}</span>)}
+          </div>
+          <span />
+        </div>
+        {groups.map((g) => (
+          <Fragment key={g.flight ?? 0}>
+            {g.flight !== null && <p className={cn(heading, 'mb-[0.2em] mt-[0.7em]')}>{i.t('flight_n', { n: g.flight })}</p>}
+            {g.lots.map((l) => {
+              const avg = quarter(l.mean)
+              const ref = quarter(l.ref)
+              return (
+                <div key={l.sample_id} className={cn(cols, 'items-center')}>
+                  <span className="truncate text-[0.85em]">{label(l.sample_id)}</span>
+                  <div className="relative h-[1.9em]">
+                    {grid}
+                    {l.min !== null && l.max !== null && (
+                      <span className="absolute top-1/2 h-[0.12em] -translate-y-1/2 rounded-full bg-foreground/20" style={{ left: at(l.min), width: `calc(${at(l.max)} - ${at(l.min)})` }} />
+                    )}
+                    {l.values.map((v, k) => (
+                      <span
+                        key={v.by}
+                        className="absolute h-[0.62em] w-[0.62em] -translate-x-1/2 -translate-y-1/2 rounded-full border-[0.08em] border-background bg-[var(--cal-dot)]"
+                        style={{ left: at(v.v), top: `calc(50% + ${((k % 5) - 2) * 0.14}em)` }}
+                      />
+                    ))}
+                    {avg !== null && <span className="absolute top-1/2 h-[1.3em] w-[0.18em] -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground" style={{ left: at(avg) }} />}
+                    {ref !== null && (
+                      <span className="absolute top-1/2 h-[0.62em] w-[0.62em] -translate-x-1/2 -translate-y-1/2 rotate-45 border-[0.08em] border-background bg-[var(--cal-ref)]" style={{ left: at(ref) }} />
+                    )}
+                  </div>
+                  <span className="text-[0.85em] tabular-nums">
+                    <span className="font-semibold">{i.num(avg)}</span>
+                    {l.sd !== null && <span className="text-[0.8em] text-muted-foreground"> ±{i.num(l.sd, 1)}</span>}
+                  </span>
+                </div>
+              )
+            })}
+          </Fragment>
+        ))}
+        <div className="mt-[0.8em] flex flex-wrap gap-x-[1.4em] gap-y-[0.3em] text-[0.62em] text-muted-foreground">
+          <span className="inline-flex items-center gap-[0.5em]"><span className="h-[0.9em] w-[0.9em] rounded-full bg-[var(--cal-dot)]" />{i.t('cuppers')}</span>
+          <span className="inline-flex items-center gap-[0.5em]"><span className="h-[1.3em] w-[0.25em] rounded-full bg-foreground" />{i.t('table_average')}</span>
+          {hasRef && <span className="inline-flex items-center gap-[0.5em]"><span className="h-[0.8em] w-[0.8em] rotate-45 bg-[var(--cal-ref)]" />{i.t('wolthers_reference')}</span>}
+        </div>
+      </Fit>
+    </>
+  )
+}
+
+/**
+ * How far each cupper sat from the others, attribute by attribute, closest
+ * first. Names off: their company, with a letter when it sat several.
+ */
+function CuppersSlide({ report, showNames }: { report: CalibrationReport; showNames: boolean }) {
+  const i = useI18n()
+  const st = report.standings!
+  const rows = cupperRows(report.people, st.cuppers)
+  const letters = cupperLetters(rows.map((r) => r.p))
+  const named = showNames && rows.some((r) => r.p.name)
+  const hasRef = rows.some((r) => r.s.host_abs_dev !== null)
+  const top = Math.max(0.5, ...rows.map((r) => r.s.mean_abs_dev ?? 0))
+  const who = (p: (typeof rows)[number]['p']) => {
+    if (named && p.name) return p.name
+    const l = letters.get(p.id)
+    return `${p.company ?? i.t('cupper')}${l ? ` · ${l}` : ''}`
+  }
+  const th = 'px-[0.6em] pb-[0.5em] font-medium'
+  return (
+    <>
+      <SlideHeader eyebrow={i.t('report_cuppers', { n: rows.length })} title={i.t('calibration_by_cupper')} facts={i.t('calibration_by_cupper_hint')} />
+      <Fit key={`cuppers:${showNames}:${i.locale}`} min={0.55}>
+        <table className="w-full text-[0.82em] tabular-nums">
+          <thead className="text-left text-[0.72em] text-muted-foreground">
+            <tr>
+              <th className={cn(th, 'pl-0')}>{i.t('cupper')}</th>
+              {named && <th className={th}>{i.t('company')}</th>}
+              <th className={th}>{i.t('lots')}</th>
+              <th className={cn(th, 'w-[24%]')}>{i.t('distance_short')}</th>
+              <th className={th}>{i.t('bias')}</th>
+              <th className={th}>{i.t('furthest_on')}</th>
+              {hasRef && <th className={th}>{i.t('from_reference')}</th>}
+              <th className={th}>{i.t('cups_flagged')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ p, s }) => {
+              const gap = furthestOn(s)
+              return (
+                <tr key={p.id} className="border-t border-border">
+                  <td className="whitespace-nowrap py-[0.45em] pr-[0.6em] font-medium">
+                    {who(p)}
+                    {/* the reference's diamond, as on the scores */}
+                    {p.is_host && <span className="ml-[0.5em] inline-block h-[0.55em] w-[0.55em] rotate-45 bg-[var(--cal-ref)] align-middle" aria-label={i.t('wolthers_reference')} />}
+                    {p.is_me && <span className="ml-[0.5em] rounded-full bg-[var(--cal-you)]/15 px-[0.5em] text-[0.65em] font-semibold uppercase text-[var(--cal-you)]">{i.t('you')}</span>}
+                  </td>
+                  {named && <td className="whitespace-nowrap px-[0.6em] text-muted-foreground">{p.company ?? '–'}</td>}
+                  <td className="px-[0.6em]">{s.scored}</td>
+                  <td className="px-[0.6em]">
+                    <span className="flex items-center gap-[0.6em]">
+                      <span className="h-[0.45em] rounded-r-[4px] bg-[var(--cal-bar)]" style={{ width: `${((s.mean_abs_dev ?? 0) / top) * 80}%`, minWidth: 2 }} />
+                      <span>{i.num(s.mean_abs_dev, 2)}</span>
+                    </span>
+                  </td>
+                  <td className="px-[0.6em]">{s.bias === null ? '–' : signed(s.bias, (n) => i.num(n))}</td>
+                  <td className="whitespace-nowrap px-[0.6em]">{gap ? <>{i.form(gap.attribute)} <span className="text-muted-foreground">{signed(gap.bias, (n) => i.num(n))}</span></> : '–'}</td>
+                  {hasRef && <td className="px-[0.6em]">{s.host_abs_dev === null ? '–' : i.num(s.host_abs_dev, 2)}</td>}
+                  <td className="px-[0.6em]">{s.cups_flagged}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+        {rows.some((r) => r.p.is_host) && (
+          <p className="mt-[0.8em] inline-flex items-center gap-[0.5em] text-[0.62em] text-muted-foreground">
+            <span className="h-[0.8em] w-[0.8em] rotate-45 bg-[var(--cal-ref)]" />
+            {i.t('wolthers_reference')}
+          </p>
+        )}
       </Fit>
     </>
   )

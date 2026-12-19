@@ -14,6 +14,8 @@ import type { CalibrationSample, CupLayout } from '@/lib/calibration/types'
 import { CUP_CLEAN, CUP_CLEAN_EDGE, CUP_REJECTED, cupMapGeometry, cupParts, cuppersPrefix } from '@/lib/calibration/cup-map'
 import { lotFactsLine } from '@/lib/calibration/lot-facts'
 import { noteTerms, tallyTerms, type NoteTerm } from '@/lib/calibration/note-terms'
+import { cupperLetters, cupperRows, furthestOn, hasTotals, niceDomain, signed, ticks } from '@/lib/calibration/standings'
+import { quarter } from '@/lib/calibration/stats'
 
 /**
  * The calibration report as a PDF: what the TV shows, slide for page, in the
@@ -23,7 +25,8 @@ import { noteTerms, tallyTerms, type NoteTerm } from '@/lib/calibration/note-ter
  * note), and a page of attributes (the table's radar in
  * a personal calibration, every cupper against the reference when the table
  * agreed to share) with the green grading when Wolthers graded the lot; then the
- * preferred lots with the ranking comments. A guest's copy of a personal
+ * preferred lots with the ranking comments; to close, every lot's totals and
+ * how far each cupper sat from the table. A guest's copy of a personal
  * calibration names companies only and marks the reader's own notes.
  */
 
@@ -146,6 +149,24 @@ const s = StyleSheet.create({
 })
 
 const cjk = (locale: Locale) => locale === 'zh' || locale === 'ja'
+
+// Line breaks without hyphens: Latin words stay whole; CJK may break between characters, except
+// before closing punctuation and small kana or after an opening bracket. An empty part is a
+// zero-width break point.
+const CJK_CHAR = /[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]/
+const NO_LINE_START = /[、。，．・：；！？）」』】〕〉》ーッャュョァィゥェォっゃゅょぁぃぅぇぉ々]/
+const NO_LINE_END = /[（「『【〔〈《]/
+const noHyphens = (word: string): string[] => {
+  if (!CJK_CHAR.test(word)) return [word]
+  const parts: string[] = []
+  for (const c of word) {
+    const prev = parts[parts.length - 1]
+    if (prev !== undefined && !NO_LINE_START.test(c) && !NO_LINE_END.test(prev.slice(-1))) parts.push('', c)
+    else if (prev !== undefined) parts[parts.length - 1] = prev + c
+    else parts.push(c)
+  }
+  return parts
+}
 
 function lotTitle(locale: Locale, sample: CalibrationSample, showLots: boolean): string {
   return showLots && sample.name ? sample.name : t(locale, 'sample_n', { n: sample.position })
@@ -928,6 +949,169 @@ function RankingPage({ report, flight, overall = false, comments, locale, showNa
   )
 }
 
+/* ---------- the close: every lot's totals, every cupper's distance ---------- */
+
+const STRIP_LABEL = 150
+const STRIP_VALUE = 62
+const STRIP_GAP = 8
+const STRIP_W = CW - STRIP_LABEL - STRIP_VALUE - STRIP_GAP * 2
+const STRIP_ROW = 22
+const DOT = '#8f9199'
+
+/** The close of the report: a row a lot, a dot a cupper's total, the table's average and the reference. */
+function ScoresPage({ report, locale, showLots, logo, page }: { report: CalibrationReport; locale: Locale; showLots: boolean; logo: string | null; page: Style }) {
+  const st = report.standings!
+  const byId = new Map(report.lots.map((l) => [l.sample.id, l.sample] as const))
+  const domain = niceDomain(st.lots.flatMap((l) => l.values.map((v) => v.v)), st.total_range)
+  const x = (v: number) => ((v - domain[0]) / (domain[1] - domain[0])) * STRIP_W
+  const marks = ticks(domain)
+  const flights = flightsOf(report.lots.map((l) => l.sample))
+  const groups = flights.length > 1
+    ? flights.map((f) => ({ flight: f as number | null, lots: st.lots.filter((l) => byId.get(l.sample_id) && flightOf(byId.get(l.sample_id)!) === f) }))
+    : [{ flight: null, lots: st.lots }]
+  const hasRef = st.lots.some((l) => l.ref !== null)
+  const label = (id: string) => {
+    const smp = byId.get(id)
+    if (!smp) return ''
+    return showLots && smp.name ? `${smp.position}. ${smp.name}` : t(locale, 'sample_n', { n: smp.position })
+  }
+  const mid = STRIP_ROW / 2
+  return (
+    <Page size="A4" style={page}>
+      <View style={s.head}>
+        <View style={s.headText}>
+          <Text style={[s.eyebrow, cjk(locale) ? s.untracked : {}]}>{t(locale, 'samples_count', { n: st.lots.length })}</Text>
+          <Text style={s.title}>{t(locale, 'scores_by_sample')}</Text>
+          <Text style={s.facts} hyphenationCallback={noHyphens}>{t(locale, 'scores_by_sample_hint', { max: formatNumber(locale, st.total_range.max) })}</Text>
+        </View>
+        <Logo logo={logo} style={s.headLogo} />
+      </View>
+      <View style={{ flexDirection: 'row', height: 12 }}>
+        <View style={{ width: STRIP_LABEL + STRIP_GAP }} />
+        <View style={{ width: STRIP_W, position: 'relative' }}>
+          {marks.map((v) => (
+            <Text key={v} style={{ position: 'absolute', left: x(v) - 15, width: 30, textAlign: 'center', fontSize: 7, color: MUTED }}>{formatNumber(locale, v, 1)}</Text>
+          ))}
+        </View>
+      </View>
+      {groups.map((g) => (
+        <React.Fragment key={g.flight ?? 0}>
+          {g.flight !== null && (
+            <Text style={[s.sectionTitle, { marginTop: 8, marginBottom: 2 }, cjk(locale) ? s.untracked : {}]} minPresenceAhead={STRIP_ROW}>{t(locale, 'flight_n', { n: g.flight })}</Text>
+          )}
+          {g.lots.map((l) => {
+            const avg = quarter(l.mean)
+            const ref = quarter(l.ref)
+            return (
+              <View key={l.sample_id} style={{ flexDirection: 'row', alignItems: 'center', height: STRIP_ROW }} wrap={false}>
+                <Text style={{ width: STRIP_LABEL, fontSize: 9, maxLines: 1, textOverflow: 'ellipsis' }}>{label(l.sample_id)}</Text>
+                <View style={{ width: STRIP_W, height: STRIP_ROW, marginLeft: STRIP_GAP, position: 'relative' }}>
+                  {marks.map((v) => <View key={v} style={{ position: 'absolute', left: x(v), top: 0, width: 0.5, height: STRIP_ROW, backgroundColor: RULE }} />)}
+                  {l.min !== null && l.max !== null && (
+                    <View style={{ position: 'absolute', left: x(l.min), top: mid - 0.6, width: Math.max(0.5, x(l.max) - x(l.min)), height: 1.2, backgroundColor: BAND }} />
+                  )}
+                  {l.values.map((v, k) => (
+                    <View key={v.by} style={{ position: 'absolute', left: x(v.v) - 3.25, top: mid - 3.25 + ((k % 5) - 2) * 1.6, width: 6.5, height: 6.5, borderRadius: 3.25, backgroundColor: DOT, borderWidth: 0.75, borderColor: '#ffffff' }} />
+                  ))}
+                  {avg !== null && <View style={{ position: 'absolute', left: x(avg) - 1, top: mid - 7, width: 2, height: 14, borderRadius: 1, backgroundColor: INK }} />}
+                  {ref !== null && (
+                    <View style={{ position: 'absolute', left: x(ref) - 3.25, top: mid - 3.25, width: 6.5, height: 6.5, backgroundColor: REF, borderWidth: 0.75, borderColor: '#ffffff', transform: 'rotate(45deg)' }} />
+                  )}
+                </View>
+                <Text style={{ width: STRIP_VALUE, marginLeft: STRIP_GAP, fontSize: 9 }}>
+                  <Text style={{ fontWeight: 700 }}>{formatNumber(locale, avg)}</Text>
+                  {l.sd !== null ? <Text style={{ fontSize: 7, color: MUTED }}>{`  ±${formatNumber(locale, l.sd, 1)}`}</Text> : null}
+                </Text>
+              </View>
+            )
+          })}
+        </React.Fragment>
+      ))}
+      <View style={[s.keys, { marginTop: 10 }]}>
+        <View style={s.key}><View style={[s.keyDot, { backgroundColor: DOT }]} /><Text>{t(locale, 'cuppers')}</Text></View>
+        <View style={s.key}><View style={{ width: 2, height: 9, borderRadius: 1, backgroundColor: INK, marginRight: 4 }} /><Text>{t(locale, 'table_average')}</Text></View>
+        {hasRef && <View style={s.key}><View style={{ width: 6, height: 6, backgroundColor: REF, transform: 'rotate(45deg)', marginRight: 4 }} /><Text>{t(locale, 'wolthers_reference')}</Text></View>}
+      </View>
+      <Footer title={report.session.title} />
+    </Page>
+  )
+}
+
+/** Every cupper, closest to the table first. Names off: their company, with a letter when it sat several. */
+function CuppersPage({ report, locale, showNames, logo, page }: { report: CalibrationReport; locale: Locale; showNames: boolean; logo: string | null; page: Style }) {
+  const st = report.standings!
+  const rows = cupperRows(report.people, st.cuppers)
+  const letters = cupperLetters(rows.map((r) => r.p))
+  const named = showNames && rows.some((r) => r.p.name)
+  const hasRef = rows.some((r) => r.s.host_abs_dev !== null)
+  const top = Math.max(0.5, ...rows.map((r) => r.s.mean_abs_dev ?? 0))
+  const n = (v: number | null, d = 2) => (v === null ? '–' : formatNumber(locale, v, d))
+  const who = (p: ReportPerson) => {
+    if (named && p.name) return p.name
+    const l = letters.get(p.id)
+    return `${p.company ?? t(locale, 'cupper')}${l ? ` · ${l}` : ''}`
+  }
+  // Column widths, in points of the content width.
+  const W = { who: named ? 96 : 150, company: named ? 104 : 0, lots: 28, dist: 0, bias: 34, far: cjk(locale) ? 100 : 84, ref: hasRef ? 42 : 0, cups: 34 }
+  const spare = CW - Object.values(W).reduce((a, b) => a + b, 0)
+  W.dist += spare
+  const head = { fontSize: 7, color: MUTED }
+  const cell = { fontSize: 8.5 }
+  return (
+    <Page size="A4" style={page}>
+      <View style={s.head}>
+        <View style={s.headText}>
+          <Text style={[s.eyebrow, cjk(locale) ? s.untracked : {}]}>{t(locale, 'report_cuppers', { n: rows.length })}</Text>
+          <Text style={s.title}>{t(locale, 'calibration_by_cupper')}</Text>
+          <Text style={s.facts} hyphenationCallback={noHyphens}>{t(locale, 'calibration_by_cupper_hint')}</Text>
+        </View>
+        <Logo logo={logo} style={s.headLogo} />
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', paddingBottom: 4, borderBottomWidth: 0.5, borderBottomColor: RULE }} fixed>
+        <Text hyphenationCallback={noHyphens} style={[head, { paddingRight: 4, width: W.who }]}>{t(locale, 'cupper')}</Text>
+        {named && <Text hyphenationCallback={noHyphens} style={[head, { paddingRight: 4, width: W.company }]}>{t(locale, 'company')}</Text>}
+        <Text hyphenationCallback={noHyphens} style={[head, { paddingRight: 4, width: W.lots }]}>{t(locale, 'lots')}</Text>
+        <Text hyphenationCallback={noHyphens} style={[head, { paddingRight: 4, width: W.dist }]}>{t(locale, 'distance_short')}</Text>
+        <Text hyphenationCallback={noHyphens} style={[head, { paddingRight: 4, width: W.bias }]}>{t(locale, 'bias')}</Text>
+        <Text hyphenationCallback={noHyphens} style={[head, { paddingRight: 4, width: W.far }]}>{t(locale, 'furthest_on')}</Text>
+        {hasRef && <Text hyphenationCallback={noHyphens} style={[head, { paddingRight: 4, width: W.ref }]}>{t(locale, 'from_reference')}</Text>}
+        <Text hyphenationCallback={noHyphens} style={[head, { paddingRight: 4, width: W.cups }]}>{t(locale, 'cups_flagged')}</Text>
+      </View>
+      {rows.map(({ p, s: c }) => {
+        const gap = furthestOn(c)
+        return (
+          <View key={p.id} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 5, borderBottomWidth: 0.5, borderBottomColor: RULE }} wrap={false}>
+            <View style={{ width: W.who, flexDirection: 'row', alignItems: 'center', paddingRight: 4 }}>
+              <Text hyphenationCallback={noHyphens} style={[cell, { fontWeight: 700, maxLines: 1, textOverflow: 'ellipsis', flexShrink: 1 }]}>{who(p)}</Text>
+              {p.is_host && <View style={{ width: 5, height: 5, marginLeft: 5, backgroundColor: REF, transform: 'rotate(45deg)' }} />}
+              {p.is_me && <Text style={{ fontSize: 6.5, fontWeight: 700, color: YOU, marginLeft: 5 }}>{t(locale, 'you')}</Text>}
+            </View>
+            {named && <Text hyphenationCallback={noHyphens} style={[cell, { width: W.company, color: MUTED, paddingRight: 4, maxLines: 1, textOverflow: 'ellipsis' }]}>{p.company ?? '–'}</Text>}
+            <Text style={[cell, { width: W.lots }]}>{c.scored}</Text>
+            <View style={{ width: W.dist, flexDirection: 'row', alignItems: 'center', paddingRight: 6 }}>
+              <View style={{ width: Math.max(2, ((c.mean_abs_dev ?? 0) / top) * (W.dist - 34)), height: 4, backgroundColor: OLIVE, borderTopRightRadius: 2, borderBottomRightRadius: 2, marginRight: 4 }} />
+              <Text style={cell}>{n(c.mean_abs_dev)}</Text>
+            </View>
+            <Text style={[cell, { width: W.bias }]}>{c.bias === null ? '–' : signed(c.bias, (v) => formatNumber(locale, v))}</Text>
+            <Text hyphenationCallback={noHyphens} style={[cell, { width: W.far, maxLines: 1, textOverflow: 'ellipsis' }]}>
+              {gap ? formTerm(locale, gap.attribute) : '–'}
+              {gap ? <Text style={{ color: MUTED }}>{` ${signed(gap.bias, (v) => formatNumber(locale, v))}`}</Text> : null}
+            </Text>
+            {hasRef && <Text style={[cell, { width: W.ref }]}>{n(c.host_abs_dev)}</Text>}
+            <Text style={[cell, { width: W.cups }]}>{c.cups_flagged}</Text>
+          </View>
+        )
+      })}
+      {rows.some((r) => r.p.is_host) && (
+        <View style={[s.keys, { marginTop: 8 }]}>
+          <View style={s.key}><View style={{ width: 6, height: 6, backgroundColor: REF, transform: 'rotate(45deg)', marginRight: 4 }} /><Text>{t(locale, 'wolthers_reference')}</Text></View>
+        </View>
+      )}
+      <Footer title={report.session.title} />
+    </Page>
+  )
+}
+
 export function CalibrationReportDocument({ report, locale, fontFamily, showNames, showLots, everyCupper = false, logo }: CalibrationReportPdfProps) {
   const page = { ...s.page, fontFamily }
   const sections = byFlight(report)
@@ -957,6 +1141,10 @@ export function CalibrationReportDocument({ report, locale, fontFamily, showName
       ))}
       {flights && (
         <RankingPage report={report} flight={null} overall comments locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} />
+      )}
+      {hasTotals(report.standings) && <ScoresPage report={report} locale={locale} showLots={showLots} logo={logo} page={page} />}
+      {hasTotals(report.standings) && cupperRows(report.people, report.standings.cuppers).length > 1 && (
+        <CuppersPage report={report} locale={locale} showNames={showNames} logo={logo} page={page} />
       )}
     </Document>
   )

@@ -2,6 +2,7 @@ import type { AgreementRow } from './agreement'
 import { attributeRows, withReader, type AttributeRow } from './attributes'
 import type { Results } from './stats'
 import { flightOf } from './flights'
+import { standingsOf, type Standings } from './standings'
 import type { CalibrationSample, CalibrationSession, Participant, ScoreRow, SessionCompany } from './types'
 
 /**
@@ -67,6 +68,8 @@ export interface CalibrationReport {
   /** Per flight, in order: how many ranked its lots. One entry for a session in one flight. */
   flights: { flight: number; voters: number }[]
   ranking_notes: ReportNote[]
+  /** Every lot's totals and every cupper's distance from the table: the close of the report. */
+  standings?: Standings
 }
 
 /** A lot in the whole session's ranking: `share` of the most its flight could give it, 0 to 1. */
@@ -178,6 +181,7 @@ export function buildReport(input: {
       .map((p) => note(p.id, p.preference_note))
       .filter((n): n is ReportNote => n !== null)
       .sort(noteOrder),
+    standings: standingsOf(results),
   }
 }
 
