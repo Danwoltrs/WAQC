@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { MAX_FLIGHTS, flightOf, flightsOf, isFlight } from '@/lib/calibration/flights'
-import { closeFlightGaps, db, fail, handle, json, loadSamples, loadSessionById, requireStaff, type Db } from '@/lib/calibration/server'
+import { closeFlightGaps, db, fail, handle, isRevealed, json, loadSamples, loadSessionById, requireStaff, type Db } from '@/lib/calibration/server'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,7 +20,8 @@ async function setActive(d: Db, id: string, flight: number) {
 /**
  * POST { samples: [ids], flight: n | "new" }: move lots to a flight (a new one
  * goes after the last). Flights left empty close up, so they stay 1, 2, 3.
- * Lot numbers do not change.
+ * Lot numbers do not change. Once the results are revealed (or the session
+ * closed) the flights are final: the report and every ranking stand on them.
  */
 export const POST = handle('move lots to a flight', async (request: NextRequest, { params }: Ctx) => {
   const staff = await requireStaff()
@@ -29,6 +30,7 @@ export const POST = handle('move lots to a flight', async (request: NextRequest,
   const d = db()
   const session = await loadSessionById(d, id)
   if (!session) return fail('Not found', 404)
+  if (isRevealed(session)) return fail('The flights are final once the results are revealed. Hide the results first to move lots.', 409)
   const body = await request.json().catch(() => null)
   const lots = await loadSamples(d, id)
   const ids: unknown = body?.samples

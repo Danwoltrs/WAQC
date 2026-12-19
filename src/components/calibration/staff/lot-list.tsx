@@ -38,6 +38,8 @@ export type LotListProps = {
   activeFlight: number
   /** Flights locked: their scores and ranking are final. */
   lockedFlights: number[]
+  /** Results revealed or the session closed: the flights are final, no lot moves. */
+  frozen?: boolean
   cuppers: number
   /** Cuppers with a complete sheet on the lot. */
   complete: (sampleId: string) => number
@@ -55,7 +57,8 @@ export type LotListProps = {
  * The lots on the table, a block a flight when there are several. Click a
  * lot to pick it, Shift-click for everything between, Cmd or Ctrl-click to
  * add or drop one; on a touchscreen "Select" puts a tick box on each. Picked
- * lots move to a flight from the bar at the bottom; their numbers stay.
+ * lots move to a flight from the bar at the bottom; their numbers stay. Once
+ * the results are revealed the flights are final and nothing is picked.
  */
 export function LotList(p: LotListProps) {
   const { samples, activeFlight, lockedFlights } = p
@@ -93,7 +96,7 @@ export function LotList(p: LotListProps) {
     })
 
   const pick = (e: MouseEvent, id: string) => {
-    if (onControl(e)) return
+    if (p.frozen || onControl(e)) return
     if (e.shiftKey && anchor.current) {
       const range = rangeBetween(ids, anchor.current, id)
       setPicked((prev) => new Set(e.metaKey || e.ctrlKey ? [...prev, ...range] : range))
@@ -121,7 +124,7 @@ export function LotList(p: LotListProps) {
     if (e.key === 'Escape' && picked.size) clear()
   }
 
-  const boxes = ticking || picked.size > 0
+  const boxes = !p.frozen && (ticking || picked.size > 0)
   const pickedLots = samples.filter((s) => picked.has(s.id))
   const allIn = (f: number) => pickedLots.length > 0 && pickedLots.every((s) => flightOf(s) === f)
   // Lots in a locked flight stay put until it is unlocked.
@@ -197,7 +200,10 @@ export function LotList(p: LotListProps) {
   return (
     // Takes the focus a click on a lot leaves, for Escape, without a ring round the list.
     <div className="space-y-3 outline-none" tabIndex={-1} onKeyDown={onKey}>
-      {samples.length > 1 && (
+      {samples.length > 1 && p.frozen && several && (
+        <p className="text-xs text-muted-foreground">The results are out, so the flights are final. Hide the results to move lots between flights.</p>
+      )}
+      {samples.length > 1 && !p.frozen && (
         <div className="flex items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground coarse:hidden">
             {several ? 'Guests see the flight on the table and the ones before it. Lock a flight once it is cupped to make its scores final.' : 'Pick lots to split the table into flights: Shift-click for a run, ⌘ or Ctrl-click for one more.'}
@@ -270,7 +276,7 @@ export function LotList(p: LotListProps) {
         )
       })}
 
-      {picked.size > 0 && (
+      {picked.size > 0 && !p.frozen && (
         <div
           role="toolbar"
           aria-label="Move the picked lots"

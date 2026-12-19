@@ -18,7 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useToast } from '@/hooks/use-toast'
 import { scalesNote } from '@/lib/calibration/forms'
 import { LOCALE_NAMES, LOCALES, type Locale } from '@/lib/calibration/i18n'
-import { currentFlight, flightsOf } from '@/lib/calibration/flights'
+import { currentFlight, flightsOf, inFlight } from '@/lib/calibration/flights'
 import type { CalibrationSample, SessionStatus } from '@/lib/calibration/types'
 import { CalibrationI18nProvider } from '../i18n-context'
 import { ResultsView } from '../results/results-view'
@@ -32,7 +32,7 @@ import { StatusBadge } from './status'
 
 const POLL_MS = 10_000
 
-type Confirm = { title: string; body: string; action: string; destructive?: boolean; run: () => Promise<void> }
+type Confirm = { title: string; body: string; action: string; destructive?: boolean; run: () => Promise<void>; cancel?: () => void }
 
 function ago(iso: string): string {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
@@ -136,7 +136,7 @@ export function SessionDetailView({ id: ref }: { id: string }) {
   const activeFlight = currentFlight(samples, session.active_flight)
   const flightsApi = `/api/calibration/sessions/${id}/flights`
 
-  const moveLots = async (ids: string[], flight: number | 'new') => {
+  const sendLots = async (ids: string[], flight: number | 'new') => {
     try {
       const r = await staffApi<{ samples: CalibrationSample[] }>(flightsApi, { method: 'POST', body: JSON.stringify({ samples: ids, flight }) })
       const to = flight === 'new' ? Math.max(...flightsOf(r.samples)) : flight
@@ -147,6 +147,23 @@ export function SessionDetailView({ id: ref }: { id: string }) {
       toast({ title: 'Could not move the lots', description: e instanceof Error ? e.message : undefined, variant: 'destructive' })
       return false
     }
+  }
+  // Moving every lot out of a flight into another merges the two: asked first.
+  const moveLots = (ids: string[], flight: number | 'new'): Promise<boolean> => {
+    const picked = new Set(ids)
+    const emptied = flight === 'new' ? [] : flights.filter((f) => f !== flight && inFlight(samples, f).every((s) => picked.has(s.id)))
+    if (!emptied.length) return sendLots(ids, flight)
+    const which = emptied.length === 1 ? `flight ${emptied[0]}` : `flights ${emptied.join(' and ')}`
+    return new Promise((resolve) =>
+      setConfirm({
+        title: `Merge ${which} into flight ${flight}?`,
+        body: `Every lot of ${which} moves to flight ${flight} and the flights after it move up a number. Scores stay, but guests' rankings of these lots count as one flight from now on.`,
+        action: 'Merge',
+        destructive: true,
+        run: async () => resolve(await sendLots(ids, flight)),
+        cancel: () => resolve(false),
+      }),
+    )
   }
   const serveFlight = (flight: number) =>
     act(
@@ -340,6 +357,7 @@ export function SessionDetailView({ id: ref }: { id: string }) {
               samples={samples}
               activeFlight={activeFlight}
               lockedFlights={session.locked_flights ?? []}
+              frozen={session.status === 'revealed' || session.status === 'closed'}
               cuppers={participants.length}
               complete={(sid) => perSample.find((x) => x.sample_id === sid)?.complete ?? 0}
               onReorder={(order) => act(() => staffApi(`/api/calibration/sessions/${id}/samples`, { method: 'PUT', body: JSON.stringify({ order }) }))}
@@ -491,13 +509,13 @@ export function SessionDetailView({ id: ref }: { id: string }) {
       <CardsDialog open={cardsOpen} onOpenChange={setCardsOpen} session={session} samples={samples} />
 
       <AlertDialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)}>
-        <AlertDialogContent>
+        <AlertDialogContent onEscapeKeyDown={() => confirm?.cancel?.()}>
           <AlertDialogHeader>
             <AlertDialogTitle>{confirm?.title}</AlertDialogTitle>
             <AlertDialogDescription>{confirm?.body}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel onClick={() => confirm?.cancel?.()}>Cancel</AlertDialogCancel>
             <AlertDialogAction
               className={confirm?.destructive ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90' : undefined}
               onClick={async () => {
