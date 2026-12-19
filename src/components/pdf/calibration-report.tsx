@@ -82,7 +82,7 @@ const s = StyleSheet.create({
   // Chinese and Japanese are not tracked out.
   untracked: { letterSpacing: 0 },
   // cover
-  coverLogo: { width: 150, height: 40.2, marginBottom: 64 },
+  coverLogo: { width: 150, height: 40.2, marginBottom: 64, alignSelf: 'center' },
   logoText: { fontSize: 13, fontWeight: 700, color: OLIVE },
   coverTitle: { fontSize: 30, fontWeight: 700, color: CHARCOAL, lineHeight: 1.15, marginTop: 6 },
   coverMeta: { fontSize: 11, color: MUTED, marginTop: 8, lineHeight: 1.4 },
