@@ -3,6 +3,7 @@ import type { NextResponse } from 'next/server'
 import { escapeHtml, isValidEmail } from '@/lib/html'
 import { t, type Locale } from './i18n'
 import { ACCOUNT_COOKIE } from './server'
+import { CALIBRATION_FROM, CALIBRATION_REPLY_TO } from './mail-from'
 export { accountFromRequest, type Account } from './server'
 
 /**
@@ -63,7 +64,8 @@ export async function sendSignInEmail(args: { to: string; link: string; locale: 
   try {
     const resend = new Resend(process.env.RESEND_API_KEY)
     const { error } = await resend.emails.send({
-      from: 'Wolthers QC <qualitycontrol@wolthers.com>',
+      from: CALIBRATION_FROM,
+      replyTo: CALIBRATION_REPLY_TO,
       to: [to],
       subject: `${t(locale, 'calibration')}: ${title}`,
       html,

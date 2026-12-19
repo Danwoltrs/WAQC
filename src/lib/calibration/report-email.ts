@@ -1,6 +1,7 @@
 import { Resend } from 'resend'
 import { escapeHtml } from '@/lib/html'
 import { LOCALE_TAGS, t, type Locale } from './i18n'
+import { CALIBRATION_FROM, CALIBRATION_REPLY_TO } from './mail-from'
 
 /**
  * The calibration report, emailed to a guest who asked for it. The address
@@ -24,7 +25,8 @@ export async function sendReportEmail(args: {
     </div>`
   try {
     const { error } = await new Resend(process.env.RESEND_API_KEY).emails.send({
-      from: 'Wolthers QC <qualitycontrol@wolthers.com>',
+      from: CALIBRATION_FROM,
+      replyTo: CALIBRATION_REPLY_TO,
       to: [to],
       subject: `${t(locale, 'report_title')}: ${session.title}`,
       html,
