@@ -435,7 +435,7 @@ function LotSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide
         <h3 className={heading}>{i.t('notes')}</h3>
         {lot.notes.length > 0 && <span className="text-right text-[0.62em] text-muted-foreground">{i.t('notes_tally_hint', { n: lot.notes.length })}</span>}
       </div>
-      <NoteTally notes={lot.notes} columns={profile ? 2 : 1} rows={tallyRows} />
+      <NoteTally notes={lot.notes} columns={slide.scores === 'radar' ? 2 : 1} rows={tallyRows} />
     </section>
   )
   const flavors = (
@@ -468,7 +468,8 @@ function LotSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide
     // Two columns from the top: the lot, what the table tasted, the cups and
     // the grading; beside them, how it scored, level with the title, then
     // the notes. Every cupper's row takes a wider column than the radar, in
-    // type small enough for all the attributes to fit across it.
+    // type small enough for all the attributes to fit across it, with the
+    // table's radar under it beside the notes.
     const grid = slide.scores === 'grid'
     const gridSize = Math.min(0.85, GRID_COLUMN / (7.5 + lot.attributes.length * 4.6))
     return (
@@ -494,7 +495,14 @@ function LotSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide
                   <AttributeRadar rows={lot.attributes} compact className="mt-[1em]" />
                 )}
               </section>
-              {notesBlock}
+              {grid ? (
+                <div className="grid grid-cols-[minmax(0,0.6fr)_minmax(0,1fr)] items-start gap-x-[1.6em]">
+                  <AttributeRadar rows={lot.attributes} compact numbers={false} />
+                  {notesBlock}
+                </div>
+              ) : (
+                notesBlock
+              )}
             </div>
           </div>
         </Fit>

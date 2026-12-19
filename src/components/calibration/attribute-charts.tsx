@@ -212,9 +212,10 @@ function LineKey({ className, children }: { className: string; children: React.R
 /**
  * Personal calibration: the radar with the table's range, and the numbers.
  * `compact` keeps them side by side at any width, in tighter type: the TV's
- * lot slide, where they share the screen with the flavors.
+ * lot slide, where they share the screen with the flavors. `numbers` off
+ * leaves the radar alone, beside a table that already has them.
  */
-export function AttributeRadar({ rows, compact = false, className }: { rows: AttributeRow[]; compact?: boolean; className?: string }) {
+export function AttributeRadar({ rows, compact = false, numbers = true, className }: { rows: AttributeRow[]; compact?: boolean; numbers?: boolean; className?: string }) {
   const i = useI18n()
   if (!rows.some((r) => r.values.length)) return <p className="text-muted-foreground">{i.t('no_scores')}</p>
   const axes = radarRows(rows)
@@ -224,9 +225,9 @@ export function AttributeRadar({ rows, compact = false, className }: { rows: Att
   const cols = compact ? 'grid-cols-[minmax(0,1fr)_auto]' : 'md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]'
   return (
     <div className={className}>
-      <div className={cn('grid items-center', compact ? 'gap-[1em]' : 'gap-[1.2em]', radar && cols)}>
+      <div className={cn('grid items-center', compact ? 'gap-[1em]' : 'gap-[1.2em]', radar && numbers && cols)}>
         {radar && (compact ? <div className="mx-auto w-full max-w-[16.5em]"><Radar rows={axes} label={LABEL_COMPACT} /></div> : <Radar rows={axes} />)}
-        <div className={cn(compact && 'text-[0.85em]')}><ValuesTable rows={rows} compact={compact} /></div>
+        {(numbers || !radar) && <div className={cn(compact && 'text-[0.85em]')}><ValuesTable rows={rows} compact={compact} /></div>}
       </div>
       <div className={cn('flex flex-wrap gap-x-[1.1em] gap-y-[0.3em] text-muted-foreground', compact ? 'mt-[0.5em] text-[0.7em]' : 'mt-[0.8em] text-[0.8em]')}>
         <LineKey className="bg-[#333333] dark:bg-foreground">{i.t('table_average')}</LineKey>
