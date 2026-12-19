@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight, Download, Loader2, Maximize2, Minimize2 } fr
 import { LOCALE_TAGS, LOCALES, LOCALE_NAMES, isLocale, type Locale } from '@/lib/calibration/i18n'
 import { lotFactsLine } from '@/lib/calibration/lot-facts'
 import type { CalibrationReport, ReportLot, ReportNote } from '@/lib/calibration/report'
-import type { CalibrationSample, CupLayout } from '@/lib/calibration/types'
+import type { CalibrationSample } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
 import { flightOf, flightsOf } from '@/lib/calibration/flights'
 import { isGraded } from '@/lib/calibration/grading'
@@ -27,9 +27,8 @@ import { staffApi } from '../staff/api'
 
 type Slide =
   | { key: string; kind: 'title' }
-  | { key: string; kind: 'lot'; lot: ReportLot; profile: boolean }
-  | { key: string; kind: 'attributes'; lot: ReportLot }
-  | { key: string; kind: 'grading'; lot: ReportLot }
+  /** `scores`: the table's radar, every cupper's row, or nothing scored. */
+  | { key: string; kind: 'lot'; lot: ReportLot; scores: 'radar' | 'grid' | null }
   | { key: string; kind: 'flight'; flight: number; lots: ReportLot[] }
   /** `flight` null: the whole session's ranking; `comments`: the ranking notes go on this one. */
   | { key: string; kind: 'ranking'; flight: number | null; comments: boolean }
@@ -51,10 +50,9 @@ const tallyUnderProfile = (lot: ReportLot) => Math.max(3, 7 - Math.max(0, lot.at
 const everyCupper = (report: CalibrationReport, showNames: boolean) => report.session.share_results || showNames
 
 /**
- * Per lot: flavors, the cups with what they were rejected for, the attribute
- * profile and what the notes say, as a tally, then the green grading when
- * Wolthers graded the lot. The radar and its numbers share the lot's
- * first slide; every cupper's scores, a row each, take a slide of their own.
+ * A slide per lot: flavors, the cups with what they were rejected for, the
+ * attribute profile (the table's radar, or every cupper's row), what the
+ * notes say as a tally, and the green grading when Wolthers graded the lot.
  * The grading stays off while the lot names are hidden, as on the guests'
  * phones.
  */
@@ -62,10 +60,7 @@ function slidesFor(report: CalibrationReport, showLots: boolean, showNames: bool
   const out: Slide[] = [{ key: 'title', kind: 'title' }]
   const lotSlides = (lot: ReportLot) => {
     const scored = lot.attributes.some((r) => r.values.length)
-    const profile = scored && !everyCupper(report, showNames)
-    out.push({ key: `${lot.sample.id}:lot`, kind: 'lot', lot, profile })
-    if (scored && !profile) out.push({ key: `${lot.sample.id}:attributes`, kind: 'attributes', lot })
-    if (showLots && isGraded(lot.sample.grading)) out.push({ key: `${lot.sample.id}:grading`, kind: 'grading', lot })
+    out.push({ key: `${lot.sample.id}:lot`, kind: 'lot', lot, scores: scored ? (everyCupper(report, showNames) ? 'grid' : 'radar') : null })
   }
   const flights = flightsOf(report.lots.map((l) => l.sample))
   if (flights.length < 2) {
@@ -315,9 +310,7 @@ function SlideView({ slide, report, showNames, showLots }: { slide: Slide; repor
   if (slide.kind === 'title') return <TitleSlide report={report} />
   if (slide.kind === 'ranking') return <RankingSlide slide={slide} report={report} showNames={showNames} showLots={showLots} />
   if (slide.kind === 'flight') return <FlightSlide slide={slide} showLots={showLots} />
-  if (slide.kind === 'attributes') return <AttributesSlide slide={slide} report={report} showNames={showNames} showLots={showLots} />
-  if (slide.kind === 'grading') return <GradingSlide slide={slide} showLots={showLots} />
-  return <LotSlide slide={slide} layout={report.session.cup_layout} showNames={showNames} showLots={showLots} />
+  return <LotSlide slide={slide} report={report} showNames={showNames} showLots={showLots} />
 }
 
 const heading = 'text-[0.62em] font-semibold uppercase tracking-[0.08em] text-muted-foreground'
@@ -395,15 +388,17 @@ function TitleBlock({ eyebrow, title, facts, wrap = false }: { eyebrow: string; 
 }
 
 /** Shrinks its content in steps until it fits the space left on the slide. */
-function Fit({ children, className }: { children: ReactNode; className?: string }) {
+function Fit({ children, className, min = 0.7 }: { children: ReactNode; className?: string; min?: number }) {
   const outer = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(1)
   useLayoutEffect(() => {
     const o = outer.current
     const n = inner.current
-    if (o && n && n.offsetTop - o.offsetTop + n.scrollHeight > o.clientHeight + 1 && scale > 0.7) setScale((s) => Math.max(0.7, Math.round((s - 0.05) * 100) / 100))
-  }, [scale, children])
+    // what a bottom padding keeps clear counts as full
+    const room = o ? o.clientHeight - (parseFloat(getComputedStyle(o).paddingBottom) || 0) : 0
+    if (o && n && n.offsetTop - o.offsetTop + n.scrollHeight > room + 1 && scale > min) setScale((s) => Math.max(min, Math.round((s - 0.05) * 100) / 100))
+  }, [scale, children, min])
   useEffect(() => {
     const o = outer.current
     if (!o || typeof ResizeObserver === 'undefined') return
@@ -418,7 +413,12 @@ function Fit({ children, className }: { children: ReactNode; className?: string 
   )
 }
 
-function LotSlide({ slide, layout, showNames, showLots }: { slide: Extract<Slide, { kind: 'lot' }>; layout: CupLayout; showNames: boolean; showLots: boolean }) {
+/** How small a lot's slide may get to keep everything about the lot on it. */
+const LOT_FIT_MIN = 0.55
+/** The width, in em of the slide, of the column every cupper's scores sit in. */
+const GRID_COLUMN = 32
+
+function LotSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide, { kind: 'lot' }>; report: CalibrationReport; showNames: boolean; showLots: boolean }) {
   const i = useI18n()
   const { lot } = slide
   const s = lot.sample
@@ -426,13 +426,16 @@ function LotSlide({ slide, layout, showNames, showLots }: { slide: Extract<Slide
     ? lotFactsLine(i.locale, s)
     : ''
   const eyebrow = i.t('sample_n', { n: s.position })
+  const profile = slide.scores !== null
+  // the tally takes what the rows of cuppers leave under them
+  const tallyRows = slide.scores === 'grid' ? Math.max(3, 8 - Math.ceil(lot.scored_by / 2)) : slide.scores === 'radar' ? tallyUnderProfile(lot) : 7
   const notesBlock = (
     <section>
       <div className="mb-[0.8em] flex items-baseline justify-between gap-[1em]">
         <h3 className={heading}>{i.t('notes')}</h3>
         {lot.notes.length > 0 && <span className="text-right text-[0.62em] text-muted-foreground">{i.t('notes_tally_hint', { n: lot.notes.length })}</span>}
       </div>
-      <NoteTally notes={lot.notes} columns={slide.profile ? 2 : 1} rows={slide.profile ? tallyUnderProfile(lot) : 7} />
+      <NoteTally notes={lot.notes} columns={profile ? 2 : 1} rows={tallyRows} />
     </section>
   )
   const flavors = (
@@ -442,8 +445,8 @@ function LotSlide({ slide, layout, showNames, showLots }: { slide: Extract<Slide
         <p className="text-muted-foreground">{i.t('no_descriptors')}</p>
       ) : (
         <div className="flex items-start gap-[1.4em]">
-          <AgreementWheel descriptors={lot.descriptors} total={lot.scored_by} className={slide.profile ? 'w-[7.5em]' : 'w-[9.5em]'} />
-          <AgreementList rows={lot.descriptors} total={lot.scored_by} max={slide.profile ? 7 : 9} className="flex-1 pt-[0.2em] text-[0.78em]" />
+          <AgreementWheel descriptors={lot.descriptors} total={lot.scored_by} className={profile ? 'w-[7.5em]' : 'w-[9.5em]'} />
+          <AgreementList rows={lot.descriptors} total={lot.scored_by} max={profile ? 7 : 9} className="flex-1 pt-[0.2em] text-[0.78em]" />
         </div>
       )}
     </section>
@@ -451,28 +454,45 @@ function LotSlide({ slide, layout, showNames, showLots }: { slide: Extract<Slide
   const defects = (
     <section>
       <h3 className={cn(heading, 'mb-[0.8em]')}>{i.t('defects_found')}</h3>
-      <CupMap cups={lot.cups} layout={layout} unit="0.2em" />
+      <CupMap cups={lot.cups} layout={report.session.cup_layout} unit="0.2em" />
     </section>
   )
+  const grading = showLots && s.grading && isGraded(s.grading) ? (
+    <section>
+      <h3 className={cn(heading, 'mb-[0.8em]')}>{`${i.t('green_grading')} · Wolthers`}</h3>
+      <GradingChart grading={s.grading} className="text-[0.8em]" />
+    </section>
+  ) : null
   const fitKey = `${slide.key}:${showNames}:${showLots}:${i.locale}`
-  if (slide.profile) {
-    // Two columns from the top: the lot, what the table tasted and the cups;
-    // beside them, how it scored, level with the title, then the notes.
+  if (profile) {
+    // Two columns from the top: the lot, what the table tasted, the cups and
+    // the grading; beside them, how it scored, level with the title, then
+    // the notes. Every cupper's row takes a wider column than the radar, in
+    // type small enough for all the attributes to fit across it.
+    const grid = slide.scores === 'grid'
+    const gridSize = Math.min(0.85, GRID_COLUMN / (7.5 + lot.attributes.length * 4.6))
     return (
       <>
         <Logo className="absolute right-[3em] top-[1em] h-[1.4em]" />
-        <Fit key={fitKey} className="pt-[2em]">
-          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-x-[2.5em]">
+        <Fit key={fitKey} className="pb-[0.8em] pt-[2em]" min={LOT_FIT_MIN}>
+          <div className={cn('grid gap-x-[2.5em]', grid ? 'grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]' : 'grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]')}>
             <div className="space-y-[1.6em]">
               <TitleBlock eyebrow={eyebrow} title={lotTitle(s, showLots, i.t)} facts={facts} wrap />
               {flavors}
               {defects}
+              {grading}
             </div>
             <div className="space-y-[1.4em]">
               <section>
                 <h3 className={cn(heading, 'mb-[0.8em]')}>{i.t('attribute_profile')}</h3>
                 {/* Clear of the logo above the table's column names. */}
-                <AttributeRadar rows={lot.attributes} compact className="mt-[1em]" />
+                {grid ? (
+                  <div className="mt-[1em]" style={{ fontSize: `${gridSize}em` }}>
+                    <AttributeGrid rows={lot.attributes} people={report.people} showNames={showNames} />
+                  </div>
+                ) : (
+                  <AttributeRadar rows={lot.attributes} compact className="mt-[1em]" />
+                )}
               </section>
               {notesBlock}
             </div>
@@ -484,50 +504,15 @@ function LotSlide({ slide, layout, showNames, showLots }: { slide: Extract<Slide
   return (
     <>
       <SlideHeader eyebrow={eyebrow} title={lotTitle(s, showLots, i.t)} facts={facts} />
-      <Fit key={fitKey}>
+      <Fit key={fitKey} className="pb-[0.8em]" min={LOT_FIT_MIN}>
         <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-[3em]">
           <div className="space-y-[1.6em]">
             {flavors}
             {defects}
+            {grading}
           </div>
           {notesBlock}
         </div>
-      </Fit>
-    </>
-  )
-}
-
-/**
- * The lot's attributes: every cupper against the reference when the table
- * agreed to share or names are on (names follow the Names switch, companies
- * otherwise); the radar of the table otherwise.
- */
-function AttributesSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide, { kind: 'attributes' }>; report: CalibrationReport; showNames: boolean; showLots: boolean }) {
-  const i = useI18n()
-  const s = slide.lot.sample
-  return (
-    <>
-      <SlideHeader eyebrow={`${i.t('sample_n', { n: s.position })} · ${i.t('attribute_profile')}`} title={lotTitle(s, showLots, i.t)} />
-      <Fit key={`${slide.key}:${showNames}:${showLots}:${i.locale}`}>
-        {everyCupper(report, showNames) ? (
-          <AttributeGrid rows={slide.lot.attributes} people={report.people} showNames={showNames} />
-        ) : (
-          <AttributeRadar rows={slide.lot.attributes} className="mx-auto max-w-[54em]" />
-        )}
-      </Fit>
-    </>
-  )
-}
-
-function GradingSlide({ slide, showLots }: { slide: Extract<Slide, { kind: 'grading' }>; showLots: boolean }) {
-  const i = useI18n()
-  const s = slide.lot.sample
-  if (!s.grading) return null
-  return (
-    <>
-      <SlideHeader eyebrow={`${i.t('sample_n', { n: s.position })} · ${i.t('green_grading')} · Wolthers`} title={lotTitle(s, showLots, i.t)} />
-      <Fit key={`${slide.key}:${i.locale}`}>
-        <GradingChart grading={s.grading} className="text-[1.15em]" />
       </Fit>
     </>
   )
