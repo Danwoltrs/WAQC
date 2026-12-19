@@ -56,7 +56,7 @@ export function SessionList() {
         <ul className="divide-y rounded-lg border bg-card">
           {sessions.map((s) => (
             <li key={s.id}>
-              <Link href={`/calibration/${s.id}`} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 hover:bg-accent/50">
+              <Link href={`/calibration/${s.slug ?? s.id}`} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 hover:bg-accent/50">
                 <div className="min-w-[240px] flex-1">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold">{s.title}</span>

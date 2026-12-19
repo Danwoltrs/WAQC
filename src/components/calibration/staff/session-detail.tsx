@@ -60,7 +60,7 @@ const lotFacts = (s: CalibrationSample): string[] =>
   [farmBesideName(s), s.producer, s.origin, s.region, formatAltitude('en', s.altitude), s.variety, s.process, s.crop_year, s.screen, s.exporter, s.reference]
     .filter((v): v is string => !!v)
 
-export function SessionDetailView({ id }: { id: string }) {
+export function SessionDetailView({ id: ref }: { id: string }) {
   const router = useRouter()
   const { toast } = useToast()
   const [d, setD] = useState<SessionDetail | null>(null)
@@ -73,11 +73,34 @@ export function SessionDetailView({ id }: { id: string }) {
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [qr, setQr] = useState<string | null>(null)
 
+  // Reached by its title-and-date address or by its id; once loaded, the calls
+  // go by the id (a rename can't break them) and the address bar shows the title.
+  const idRef = useRef(ref)
+  const slugRef = useRef<string | null>(null)
+  const [sid, setSid] = useState<string | null>(null)
+  const id = sid ?? ref
+  useEffect(() => {
+    // another session in the same page
+    if (ref === idRef.current || ref === slugRef.current) return
+    idRef.current = ref
+    slugRef.current = null
+    knownCuppers.current = null
+    setSid(null)
+    setD(null)
+  }, [ref])
+
   // Who was at the table at the last look, to say who has joined since
   const knownCuppers = useRef<Set<string> | null>(null)
   const load = useCallback(async () => {
     try {
-      const next = await staffApi<SessionDetail>(`/api/calibration/sessions/${id}`)
+      const next = await staffApi<SessionDetail>(`/api/calibration/sessions/${encodeURIComponent(idRef.current)}`)
+      idRef.current = next.session.id
+      setSid(next.session.id)
+      if (next.slug) {
+        slugRef.current = next.slug
+        const path = `/calibration/${next.slug}`
+        if (window.location.pathname !== path) window.history.replaceState(window.history.state, '', `${path}${window.location.search}${window.location.hash}`)
+      }
       const seen = knownCuppers.current
       const fresh = seen ? next.participants.filter((p) => !seen.has(p.id)) : []
       if (fresh.length) toast({ title: `${fresh.map((p) => p.display_name).join(', ')} joined the session` })
@@ -87,11 +110,11 @@ export function SessionDetailView({ id }: { id: string }) {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load the session')
     }
-  }, [id, toast])
+  }, [toast])
 
   useEffect(() => {
     load()
-  }, [load])
+  }, [load, ref])
 
   // live: progress and new cuppers while the table is cupping
   const live = d?.session.status === 'open' || d?.session.status === 'revealed'

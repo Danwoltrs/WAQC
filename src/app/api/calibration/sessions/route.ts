@@ -3,11 +3,12 @@ import { newSessionCode } from '@/lib/calibration/tokens'
 import { cleanText, db, fail, handle, insertLots, json, requireStaff, sanitizeLocale, toSession } from '@/lib/calibration/server'
 import { MAX_CUPS, isCupLayout } from '@/lib/calibration/types'
 import { sampleFields } from '@/lib/calibration/sample-fields'
+import { canonicalSlug } from '@/lib/calibration/slug'
 import { cleanCompanies, resolveForm } from '@/lib/calibration/session-input'
 
 export const dynamic = 'force-dynamic'
 
-/** GET: every calibration session, newest first, with lot and cupper counts. */
+/** GET: every calibration session, newest first, with lot and cupper counts and its title-and-date address. */
 export const GET = handle('list sessions', async () => {
   const staff = await requireStaff()
   if (staff instanceof NextResponse) return staff
@@ -20,10 +21,13 @@ export const GET = handle('list sessions', async () => {
     .order('created_at', { ascending: false })
     .limit(200)
   if (error) throw new Error(error.message)
+  // the plain address goes to the oldest of same-titled sessions on a day
+  const oldestFirst = [...(data ?? [])].sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)) || String(a.id).localeCompare(String(b.id)))
   const sessions = (data ?? []).map((row: any) => {
     const s = toSession(row)
     return s && {
       ...s,
+      slug: canonicalSlug(oldestFirst, s),
       sample_count: row.calibration_samples?.[0]?.count ?? 0,
       participant_count: row.calibration_participants?.[0]?.count ?? 0,
       companies: [...(row.calibration_session_companies ?? [])].sort((a: any, b: any) => a.display_order - b.display_order).map((c: any) => ({ name: c.name, role: c.role })),

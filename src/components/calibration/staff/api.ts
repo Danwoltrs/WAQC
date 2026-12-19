@@ -17,6 +17,8 @@ export async function staffApi<T>(path: string, init: RequestInit = {}): Promise
 }
 
 export interface SessionListItem extends CalibrationSession {
+  /** The session's title-and-date address ("rich-2026-12-18"). */
+  slug?: string
   sample_count: number
   participant_count: number
   companies: { name: string; role: CompanyRole }[]
