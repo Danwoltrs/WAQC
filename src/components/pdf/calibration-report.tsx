@@ -9,7 +9,7 @@ import {
 import { flightOf, flightsOf } from '@/lib/calibration/flights'
 import { defectBars, isGraded, screenBars, type Grading } from '@/lib/calibration/grading'
 import { NODES, VIEW, arcPathD } from '@/lib/cva/flavor-wheel-data'
-import type { CalibrationReport, ReportLot, ReportNote, ReportPerson } from '@/lib/calibration/report'
+import { overallRanking, type CalibrationReport, type ReportLot, type ReportNote, type ReportPerson } from '@/lib/calibration/report'
 import type { CalibrationSample, CupLayout } from '@/lib/calibration/types'
 import { CUP_CLEAN, CUP_CLEAN_EDGE, CUP_REJECTED, cupMapGeometry, cupParts, cuppersPrefix } from '@/lib/calibration/cup-map'
 import { lotFactsLine } from '@/lib/calibration/lot-facts'
@@ -861,22 +861,29 @@ function AttributesPage({ lot, report, locale, showNames, showLots, everyCupper,
   )
 }
 
-/** `flight` null: the whole session's ranking. The ranking comments go on the last one. */
-function RankingPage({ report, flight, comments, locale, showNames, showLots, logo, page }: {
-  report: CalibrationReport; flight: number | null; comments: boolean; locale: Locale; showNames: boolean; showLots: boolean; logo: string | null; page: Style
+/**
+ * `flight` null: the whole session's ranking, across every flight when
+ * `overall`. The ranking comments go on the last one.
+ */
+function RankingPage({ report, flight, overall = false, comments, locale, showNames, showLots, logo, page }: {
+  report: CalibrationReport; flight: number | null; overall?: boolean; comments: boolean; locale: Locale; showNames: boolean; showLots: boolean; logo: string | null; page: Style
 }) {
   const byId = new Map(report.lots.map((l) => [l.sample.id, l.sample] as const))
-  const ranking = flight === null ? report.ranking : report.ranking.filter((r) => r.flight === flight)
+  // Across flights a lot's bar is its share of the most its flight could give; within one, its points.
+  const ranking = overall
+    ? overallRanking(report).map((r) => ({ ...r, size: r.share }))
+    : (flight === null ? report.ranking : report.ranking.filter((r) => r.flight === flight)).map((r, k) => ({ ...r, size: r.points, place: k + 1 }))
   const voters = flight === null ? report.voters : (report.flights.find((f) => f.flight === flight)?.voters ?? 0)
-  const top = Math.max(1, ...ranking.map((r) => r.points))
+  const top = Math.max(Number.EPSILON, ...ranking.map((r) => r.size))
   return (
     <Page size="A4" style={page}>
       <View style={s.head}>
         <View style={s.headText}>
           <Text style={[s.eyebrow, cjk(locale) ? s.untracked : {}]}>
-            {[flight !== null ? t(locale, 'flight_n', { n: flight }) : '', t(locale, 'voters', { n: voters })].filter(Boolean).join(' · ')}
+            {[flight !== null ? t(locale, 'flight_n', { n: flight }) : overall ? t(locale, 'all_flights') : '', t(locale, 'voters', { n: voters })].filter(Boolean).join(' · ')}
           </Text>
           <Text style={s.title}>{t(locale, 'preferred_lots')}</Text>
+          {overall && ranking.length > 0 ? <Text style={s.facts}>{t(locale, 'overall_hint')}</Text> : null}
         </View>
         <Logo logo={logo} style={s.headLogo} />
       </View>
@@ -884,22 +891,23 @@ function RankingPage({ report, flight, comments, locale, showNames, showLots, lo
         {ranking.length === 0 ? (
           <Text style={s.empty}>{t(locale, 'no_rankings')}</Text>
         ) : (
-          ranking.map((r, k) => {
+          ranking.map((r) => {
             const sample = byId.get(r.sample_id)
             if (!sample) return null
             return (
               <View key={r.sample_id} style={s.rankRow} wrap={false}>
-                <View style={[s.rankN, k === 0 ? { backgroundColor: OLIVE } : {}]}>
-                  <Text style={[s.rankNText, k === 0 ? { color: '#ffffff' } : {}]}>{k + 1}</Text>
+                <View style={[s.rankN, r.place === 1 ? { backgroundColor: OLIVE } : {}]}>
+                  <Text style={[s.rankNText, r.place === 1 ? { color: '#ffffff' } : {}]}>{r.place}</Text>
                 </View>
                 <View style={s.rankBody}>
                   <View style={s.rankLine}>
                     <Text style={s.rankName}>{lotTitle(locale, sample, showLots)}</Text>
                     <Text style={s.rankPoints}>
-                      {r.points} {t(locale, 'points')}{r.first_votes > 0 ? ` · ${r.first_votes} ${t(locale, 'first_choice')}` : ''}
+                      {overall ? `${Math.round(r.size * 100)}% · ${t(locale, 'flight_n', { n: r.flight })}` : `${r.points} ${t(locale, 'points')}`}
+                      {r.first_votes > 0 ? ` · ${r.first_votes} ${t(locale, 'first_choice')}` : ''}
                     </Text>
                   </View>
-                  <View style={[s.rankBar, { width: `${Math.max(1, (r.points / top) * 100)}%` }]} />
+                  <View style={[s.rankBar, { width: `${Math.max(1, (r.size / top) * 100)}%` }]} />
                 </View>
               </View>
             )
@@ -923,7 +931,7 @@ function RankingPage({ report, flight, comments, locale, showNames, showLots, lo
 export function CalibrationReportDocument({ report, locale, fontFamily, showNames, showLots, everyCupper = false, logo }: CalibrationReportPdfProps) {
   const page = { ...s.page, fontFamily }
   const sections = byFlight(report)
-  const lastRanked = sections.filter((x) => x.lots.length > 1).map((x) => x.flight).pop()
+  const flights = sections.length > 1
   return (
     <Document
       title={`${report.session.title} · ${t(locale, 'report_title')}`}
@@ -931,7 +939,7 @@ export function CalibrationReportDocument({ report, locale, fontFamily, showName
       language={LOCALE_TAGS[locale]}
     >
       <CoverPage report={report} locale={locale} showLots={showLots} logo={logo} page={page} />
-      {/* A section a flight: its lots, then how the table ranked them. */}
+      {/* A section a flight: its lots, then how the table ranked them; then every flight's lots together. */}
       {sections.map(({ flight, lots }) => (
         <React.Fragment key={flight ?? 0}>
           {lots.map((lot) => (
@@ -943,10 +951,13 @@ export function CalibrationReportDocument({ report, locale, fontFamily, showName
             </React.Fragment>
           ))}
           {lots.length > 1 && (
-            <RankingPage report={report} flight={flight} comments={flight === lastRanked} locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} />
+            <RankingPage report={report} flight={flight} comments={!flights} locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} />
           )}
         </React.Fragment>
       ))}
+      {flights && (
+        <RankingPage report={report} flight={null} overall comments locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} />
+      )}
     </Document>
   )
 }

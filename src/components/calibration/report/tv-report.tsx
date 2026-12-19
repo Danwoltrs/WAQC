@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ChevronLeft, ChevronRight, Download, Loader2, Maximize2, Minimize2 } from 'lucide-react'
 import { LOCALE_TAGS, LOCALES, LOCALE_NAMES, isLocale, type Locale } from '@/lib/calibration/i18n'
 import { lotFactsLine } from '@/lib/calibration/lot-facts'
-import type { CalibrationReport, ReportLot, ReportNote } from '@/lib/calibration/report'
+import { overallRanking, type CalibrationReport, type ReportLot, type ReportNote } from '@/lib/calibration/report'
 import type { CalibrationSample } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
 import { flightOf, flightsOf } from '@/lib/calibration/flights'
@@ -30,8 +30,11 @@ type Slide =
   /** `scores`: the table's radar, every cupper's row, or nothing scored. */
   | { key: string; kind: 'lot'; lot: ReportLot; scores: 'radar' | 'grid' | null }
   | { key: string; kind: 'flight'; flight: number; lots: ReportLot[] }
-  /** `flight` null: the whole session's ranking; `comments`: the ranking notes go on this one. */
-  | { key: string; kind: 'ranking'; flight: number | null; comments: boolean }
+  /**
+   * `flight` null: the whole session's ranking, across every flight when
+   * `overall`; `comments`: the ranking notes go on this one.
+   */
+  | { key: string; kind: 'ranking'; flight: number | null; comments: boolean; overall?: boolean }
 
 const REFRESH_MS = 20_000
 const IDLE_MS = 2500
@@ -68,14 +71,15 @@ function slidesFor(report: CalibrationReport, showLots: boolean, showNames: bool
     if (report.lots.length > 1) out.push({ key: 'ranking', kind: 'ranking', flight: null, comments: true })
     return out
   }
-  // A section a flight: its title, its lots, then how the table ranked them.
-  const ranked = flights.filter((f) => report.lots.filter((l) => flightOf(l.sample) === f).length > 1)
+  // A section a flight: its title, its lots, then how the table ranked them;
+  // then every flight's lots ranked together, with the ranking comments.
   for (const f of flights) {
     const lots = report.lots.filter((l) => flightOf(l.sample) === f)
     out.push({ key: `flight:${f}`, kind: 'flight', flight: f, lots })
     lots.forEach(lotSlides)
-    if (ranked.includes(f)) out.push({ key: `ranking:${f}`, kind: 'ranking', flight: f, comments: f === ranked[ranked.length - 1] })
+    if (lots.length > 1) out.push({ key: `ranking:${f}`, kind: 'ranking', flight: f, comments: false })
   }
+  out.push({ key: 'ranking:all', kind: 'ranking', flight: null, comments: true, overall: true })
   return out
 }
 
@@ -580,33 +584,41 @@ function FlightSlide({ slide, showLots }: { slide: Extract<Slide, { kind: 'fligh
 function RankingSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide, { kind: 'ranking' }>; report: CalibrationReport; showNames: boolean; showLots: boolean }) {
   const i = useI18n()
   const byId = new Map(report.lots.map((l) => [l.sample.id, l.sample] as const))
-  const ranking = slide.flight === null ? report.ranking : report.ranking.filter((r) => r.flight === slide.flight)
+  // Across flights a lot's bar is its share of the most its flight could
+  // give; within one, its points.
+  const ranking = slide.overall
+    ? overallRanking(report).map((r) => ({ ...r, size: r.share }))
+    : (slide.flight === null ? report.ranking : report.ranking.filter((r) => r.flight === slide.flight)).map((r, k) => ({ ...r, size: r.points, place: k + 1 }))
   const voters = slide.flight === null ? report.voters : (report.flights.find((f) => f.flight === slide.flight)?.voters ?? 0)
-  const top = Math.max(1, ...ranking.map((r) => r.points))
+  const top = Math.max(Number.EPSILON, ...ranking.map((r) => r.size))
   const title = slide.flight === null ? i.t('preferred_lots') : `${i.t('preferred_lots')} · ${i.t('flight_n', { n: slide.flight })}`
+  const eyebrow = slide.overall ? `${i.t('all_flights')} · ${i.t('voters', { n: voters })}` : i.t('voters', { n: voters })
   return (
     <>
-      <SlideHeader eyebrow={i.t('voters', { n: voters })} title={title} />
+      <SlideHeader eyebrow={eyebrow} title={title} facts={slide.overall && ranking.length > 0 ? i.t('overall_hint') : undefined} />
       <Fit key={`${slide.key}:${showNames}:${showLots}:${i.locale}`}>
         <div className={cn('grid gap-[3em]', slide.comments ? 'grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]' : 'max-w-[44em] grid-cols-1')}>
           {ranking.length === 0 ? (
             <p className="text-muted-foreground">{i.t('no_rankings')}</p>
           ) : (
             <ol className="space-y-[0.9em]">
-              {ranking.map((r, k) => {
+              {ranking.map((r) => {
                 const sample = byId.get(r.sample_id)
                 if (!sample) return null
                 return (
                   <li key={r.sample_id} className="grid grid-cols-[2em_minmax(0,1fr)] items-start gap-[0.8em]">
-                    <span className={cn('grid h-[1.6em] w-[1.6em] place-items-center rounded-full text-[0.9em] font-semibold', k === 0 ? 'bg-[var(--cal-bar)] text-white' : 'bg-muted')}>{k + 1}</span>
+                    <span className={cn('grid h-[1.6em] w-[1.6em] place-items-center rounded-full text-[0.9em] font-semibold', r.place === 1 ? 'bg-[var(--cal-bar)] text-white' : 'bg-muted')}>{r.place}</span>
                     <div className="min-w-0">
                       <div className="flex items-baseline justify-between gap-[1em]">
                         <span className="truncate text-[1.05em] font-semibold">{lotTitle(sample, showLots, i.t)}</span>
                         <span className="shrink-0 text-[0.7em] tabular-nums text-muted-foreground">
-                          {r.points} {i.t('points')}{r.first_votes > 0 && ` · ${r.first_votes} ${i.t('first_choice')}`}
+                          {slide.overall
+                            ? [`${Math.round(r.size * 100)}%`, i.t('flight_n', { n: r.flight })].join(' · ')
+                            : `${r.points} ${i.t('points')}`}
+                          {r.first_votes > 0 && ` · ${r.first_votes} ${i.t('first_choice')}`}
                         </span>
                       </div>
-                      <div className="mt-[0.3em] h-[0.35em] rounded-r-[4px] bg-[var(--cal-bar)]" style={{ width: `${(r.points / top) * 100}%`, minWidth: 4 }} />
+                      <div className="mt-[0.3em] h-[0.35em] rounded-r-[4px] bg-[var(--cal-bar)]" style={{ width: `${(r.size / top) * 100}%`, minWidth: 4 }} />
                     </div>
                   </li>
                 )

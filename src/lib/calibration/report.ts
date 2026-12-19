@@ -1,6 +1,7 @@
 import type { AgreementRow } from './agreement'
 import { attributeRows, withReader, type AttributeRow } from './attributes'
 import type { Results } from './stats'
+import { flightOf } from './flights'
 import type { CalibrationSample, CalibrationSession, Participant, ScoreRow, SessionCompany } from './types'
 
 /**
@@ -66,6 +67,46 @@ export interface CalibrationReport {
   /** Per flight, in order: how many ranked its lots. One entry for a session in one flight. */
   flights: { flight: number; voters: number }[]
   ranking_notes: ReportNote[]
+}
+
+/** A lot in the whole session's ranking: `share` of the most its flight could give it, 0 to 1. */
+export interface OverallRank {
+  sample_id: string
+  flight: number
+  points: number
+  first_votes: number
+  share: number
+  /** 1 for the first; lots tied on share and first choices share a place (1, 1, 3). */
+  place: number
+}
+
+/**
+ * The whole session's ranking, from the flights' own. A flight of N lots
+ * gives its first N points, so a big flight hands out more than a small one:
+ * each lot counts as its points over the most its flight could give it
+ * (every voter of the flight putting it first), and flights of any size sit
+ * on one scale. Ties go to the lot more of its flight's voters put first;
+ * lots tied on both share a place.
+ */
+export function overallRanking(report: { lots: { sample: { flight?: number | null } }[] } & Pick<CalibrationReport, 'ranking' | 'flights'>): OverallRank[] {
+  const size = new Map<number, number>()
+  for (const l of report.lots) size.set(flightOf(l.sample), (size.get(flightOf(l.sample)) ?? 0) + 1)
+  const voters = new Map(report.flights.map((f) => [f.flight, f.voters] as const))
+  const same = (a: number, b: number) => Math.abs(a - b) < 1e-9
+  const sorted = report.ranking
+    .map((r) => {
+      const n = voters.get(r.flight) ?? 0
+      const most = (size.get(r.flight) ?? 0) * n
+      return { ...r, share: most > 0 ? Math.min(1, r.points / most) : 0, firsts: n > 0 ? r.first_votes / n : 0 }
+    })
+    .sort((a, b) => b.share - a.share || b.firsts - a.firsts || a.flight - b.flight)
+  const out: OverallRank[] = []
+  sorted.forEach(({ firsts, ...r }, k) => {
+    const prev = sorted[k - 1]
+    const tied = prev && same(prev.share, r.share) && same(prev.firsts, firsts)
+    out.push({ ...r, place: tied ? out[k - 1].place : k + 1 })
+  })
+  return out
 }
 
 /**

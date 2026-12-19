@@ -96,6 +96,8 @@ const en = {
   flight_n: 'Flight {n}',
   flight_now: 'on the table now',
   flight_served: 'Flight {n} is on the table',
+  all_flights: 'All flights',
+  overall_hint: 'Each lot’s points as a share of the most its flight could give, so flights of any size compare.',
 
   saved: 'Saved',
   saving: 'Saving…',
@@ -315,6 +317,8 @@ const pt: Dict = {
   flight_n: 'Rodada {n}',
   flight_now: 'na mesa agora',
   flight_served: 'A rodada {n} está na mesa',
+  all_flights: 'Todas as rodadas',
+  overall_hint: 'Os pontos de cada lote como parte do máximo que sua rodada podia dar, para comparar rodadas de qualquer tamanho.',
 
   saved: 'Salvo',
   saving: 'Salvando…',
@@ -531,6 +535,8 @@ const zh: Dict = {
   flight_n: '第 {n} 轮',
   flight_now: '正在品鉴',
   flight_served: '第 {n} 轮已上桌',
+  all_flights: '全部轮次',
+  overall_hint: '每个样品的得分按其所在轮次可得最高分的比例计算，不同规模的轮次可以直接比较。',
 
   saved: '已保存',
   saving: '保存中…',
@@ -747,6 +753,8 @@ const ja: Dict = {
   flight_n: 'フライト {n}',
   flight_now: '現在テーブルに',
   flight_served: 'フライト {n} がテーブルに出ました',
+  all_flights: '全フライト',
+  overall_hint: '各ロットの得点を、そのフライトで得られる最高点に対する割合で示します。フライトの大きさが違っても比べられます。',
 
   saved: '保存しました',
   saving: '保存中…',

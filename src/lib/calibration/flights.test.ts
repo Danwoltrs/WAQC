@@ -3,6 +3,8 @@ import {
   compactFlights, compactedFlight, currentFlight, flightOf, flightsOf, guestCanSee, hasFlights, orderWithin, rangeBetween, replaceFlightOrder,
 } from './flights'
 import { buildResults } from './stats'
+import { overallRanking } from './report'
+import type { CalibrationSample } from './types'
 import { builtinForm } from './forms'
 
 const lot = (id: string, flight?: number | null) => ({ id, flight })
@@ -72,5 +74,55 @@ describe('flights', () => {
     ])
     expect(res.flights).toEqual([{ flight: 1, voters: 2 }, { flight: 2, voters: 1 }])
     expect(res.voters).toBe(2)
+  })
+})
+
+describe('overallRanking', () => {
+  // Flight 1 has three lots, flight 2 two; four voters ranked flight 1, two ranked flight 2.
+  const sample = (id: string, flight: number) => ({ sample: { id, flight } as CalibrationSample })
+  const report = {
+    lots: [sample('a', 1), sample('b', 1), sample('c', 1), sample('d', 2), sample('e', 2)],
+    flights: [{ flight: 1, voters: 4 }, { flight: 2, voters: 2 }],
+    ranking: [
+      { sample_id: 'a', flight: 1, points: 10, first_votes: 2 },
+      { sample_id: 'b', flight: 1, points: 9, first_votes: 2 },
+      { sample_id: 'c', flight: 1, points: 5, first_votes: 0 },
+      { sample_id: 'd', flight: 2, points: 4, first_votes: 2 },
+      { sample_id: 'e', flight: 2, points: 2, first_votes: 0 },
+    ],
+  }
+
+  it('puts every flight on one scale: points over the most the flight could give', () => {
+    const all = overallRanking(report)
+    expect(all.map((r) => r.sample_id)).toEqual(['d', 'a', 'b', 'e', 'c'])
+    // d: first for both voters of a two-lot flight, 4 of 2 × 2
+    expect(all[0].share).toBe(1)
+    // a: 10 of 3 × 4
+    expect(all[1].share).toBeCloseTo(10 / 12)
+    expect(all[3].share).toBe(0.5)
+  })
+
+  it('breaks a tie on the lot more voters put first', () => {
+    const tied = overallRanking({
+      ...report,
+      ranking: [
+        { sample_id: 'c', flight: 1, points: 6, first_votes: 0 },
+        { sample_id: 'a', flight: 1, points: 6, first_votes: 1 },
+      ],
+    })
+    expect(tied.map((r) => r.sample_id)).toEqual(['a', 'c'])
+    expect(tied.map((r) => r.place)).toEqual([1, 2])
+  })
+
+  it('gives lots tied on share and first choices the same place', () => {
+    const tied = overallRanking({
+      ...report,
+      ranking: [
+        { sample_id: 'a', flight: 1, points: 12, first_votes: 4 },
+        { sample_id: 'd', flight: 2, points: 4, first_votes: 2 },
+        { sample_id: 'b', flight: 1, points: 6, first_votes: 0 },
+      ],
+    })
+    expect(tied.map((r) => [r.sample_id, r.place])).toEqual([['a', 1], ['d', 1], ['b', 3]])
   })
 })
