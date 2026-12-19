@@ -380,13 +380,13 @@ function SlideHeader({ eyebrow, title, facts }: { eyebrow: string; title: string
   )
 }
 
-/** The slide's eyebrow, title and facts; in a narrow column they wrap instead of cutting off. */
+/** The slide's eyebrow, title and facts; in a narrow column the title wraps. The facts take two lines at most. */
 function TitleBlock({ eyebrow, title, facts, wrap = false }: { eyebrow: string; title: string; facts?: string; wrap?: boolean }) {
   return (
     <div className="min-w-0">
       <p className={heading}>{eyebrow}</p>
       <h2 className={cn('mt-[0.1em] text-[2.1em] font-bold leading-tight', wrap ? 'line-clamp-2' : 'truncate', charcoal)}>{title}</h2>
-      {facts && <p className={cn('mt-[0.2em] text-[0.8em] text-muted-foreground', !wrap && 'truncate')}>{facts}</p>}
+      {facts && <p className={cn('mt-[0.2em] line-clamp-2 leading-snug text-muted-foreground', wrap ? 'text-[0.7em]' : 'text-[0.8em]')}>{facts}</p>}
     </div>
   )
 }
@@ -569,11 +569,17 @@ function FlightSlide({ slide, showLots }: { slide: Extract<Slide, { kind: 'fligh
       <Logo className="absolute right-[3em] top-[1em] h-[1.4em]" />
       <p className={heading}>{i.t('samples_count', { n: slide.lots.length })}</p>
       <h1 className={cn('mt-[0.2em] text-[3.2em] font-bold leading-[1.05]', charcoal)}>{i.t('flight_n', { n: slide.flight })}</h1>
-      <ol className="mt-[1.4em] grid max-w-[48em] grid-cols-2 gap-x-[2em] gap-y-[0.5em] text-[1em]">
+      {/* the lots' details take the slide's width, two lines at most each */}
+      <ol className={cn('mt-[1.4em] grid grid-cols-2 gap-x-[2em] text-[1em]', showLots ? 'gap-y-[0.8em]' : 'max-w-[48em] gap-y-[0.5em]')}>
         {slide.lots.map((l) => (
           <li key={l.sample.id} className="flex min-w-0 items-baseline gap-[0.6em]">
             <span className="grid h-[1.5em] w-[1.5em] shrink-0 place-items-center rounded-full bg-muted text-[0.8em] font-semibold tabular-nums">{l.sample.position}</span>
-            <span className="truncate">{lotTitle(l.sample, showLots, i.t)}</span>
+            <span className="min-w-0">
+              <span className="block truncate">{lotTitle(l.sample, showLots, i.t)}</span>
+              {showLots && lotFactsLine(i.locale, l.sample) && (
+                <span className="mt-[0.1em] line-clamp-2 text-[0.62em] leading-snug text-muted-foreground">{lotFactsLine(i.locale, l.sample)}</span>
+              )}
+            </span>
           </li>
         ))}
       </ol>

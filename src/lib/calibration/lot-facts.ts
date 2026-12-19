@@ -17,20 +17,25 @@ export function farmBesideName(sample: Pick<CalibrationSample, 'name' | 'farm'>)
 }
 
 /**
- * The line under a lot's name on the TV and in the report: where it grows,
- * the farm, how high, what and how it was grown, the crop, the exporter and
- * the quality.
+ * Everything written on a lot, in one run under its name on the TV and in
+ * the report (kept to two lines there): where it grows, the farm and its
+ * producer, how high, what and how it was grown, the crop, the screen, the
+ * exporter, the quality and the reference.
  */
 export function lotFactsLine(locale: Locale, sample: CalibrationSample): string {
   return [
     [sample.origin, sample.region].filter(Boolean).join(', '),
     farmBesideName(sample),
+    sample.producer,
     formatAltitude(locale, sample.altitude),
     sample.variety,
     sample.process,
     sample.crop_year,
+    // "17/18" says nothing more beside "NY2 17/18 SS FC"
+    sample.screen && sample.quality?.includes(sample.screen) ? null : sample.screen,
     sample.exporter,
     sample.quality,
+    sample.reference,
   ]
     .filter(Boolean)
     .join(' · ')

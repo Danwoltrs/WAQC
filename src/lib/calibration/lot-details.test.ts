@@ -40,6 +40,14 @@ describe('lot details', () => {
       .toBe('Brazil, Sul de Minas · Fazenda Primavera · 1,100 masl · Gesha · 25/26')
   })
 
+  it('puts everything written on a lot in its facts, the screen once', () => {
+    const full = { origin: 'Brazil', region: 'Sul de Minas', farm: 'Fazenda Primavera', producer: 'Coop. Expocaccer', altitude: '1050', variety: 'Yellow Catuaí', process: 'Natural', crop_year: '25/26', exporter: 'Serra Alta', reference: 'RD-2231' }
+    expect(lotFactsLine('en', lot({ ...full, screen: '17/18', quality: 'NY2 17/18 SS FC' })))
+      .toBe('Brazil, Sul de Minas · Fazenda Primavera · Coop. Expocaccer · 1,050 masl · Yellow Catuaí · Natural · 25/26 · Serra Alta · NY2 17/18 SS FC · RD-2231')
+    expect(lotFactsLine('en', lot({ ...full, screen: '16 up', quality: 'NY 2/3 SS' })))
+      .toBe('Brazil, Sul de Minas · Fazenda Primavera · Coop. Expocaccer · 1,050 masl · Yellow Catuaí · Natural · 25/26 · 16 up · Serra Alta · NY 2/3 SS · RD-2231')
+  })
+
   it('saves lots before the migration, unless that would drop a detail', () => {
     expect(missingLotDetails({ message: 'column calibration_samples.farm does not exist' })).toBe(true)
     expect(missingLotDetails({ message: "Could not find the 'altitude' column of 'calibration_samples' in the schema cache" })).toBe(true)
