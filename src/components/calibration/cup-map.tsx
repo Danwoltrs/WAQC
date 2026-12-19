@@ -104,13 +104,14 @@ export function CupMap({ cups, layout, unit = '0.2em', mine, who, className }: C
       </svg>
       {g.callouts.length > 0 && (
         <p className="mt-[0.4em] flex flex-wrap items-center gap-x-[1.2em] gap-y-1 text-muted-foreground" style={{ fontSize: u(3.4) }} aria-hidden>
+          {/* in words: example numbers would read as the lot's own */}
           <span className="inline-flex items-center gap-[0.4em]">
-            <span className="inline-flex shrink-0 items-center justify-center rounded-full font-bold leading-none text-white" style={{ width: '1.5em', height: '1.5em', background: CUP_REJECTED, fontSize: '0.8em' }}>2</span>
-            {i.t('cuppers')}
+            <span className="inline-block shrink-0 rounded-full" style={{ width: '0.8em', height: '0.8em', background: CUP_REJECTED }} />
+            {i.t('cup_key_cuppers')}
           </span>
-          <span className="inline-flex items-center gap-[0.4em]">
-            <span className="font-bold tabular-nums" style={{ color: CUP_REJECTED }}>4</span>
-            {i.t('intensity')}
+          <span>
+            <span className="font-bold" style={{ color: CUP_REJECTED }}>{i.t('cup_key_red')}</span>
+            {i.t('cup_key_intensity')}
           </span>
         </p>
       )}

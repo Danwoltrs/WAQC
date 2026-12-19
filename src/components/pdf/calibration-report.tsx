@@ -268,16 +268,16 @@ function CupMapView({ lot, layout, locale, who }: { lot: ReportLot; layout: CupL
   )
 }
 
-/** What the numbers on the cup map are: cuppers on the cup, intensity by the word. */
+/** What the numbers on the cup map are, in words: example numbers would read as the lot's own. */
 function CupKey({ locale }: { locale: Locale }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 5 }}>
-      <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: CUP_REJECTED, alignItems: 'center', justifyContent: 'center', marginRight: 3 }}>
-        <Text style={{ fontSize: 6.5, fontWeight: 700, color: '#ffffff', lineHeight: 1 }}>2</Text>
-      </View>
-      <Text style={{ fontSize: 7.5, color: MUTED, marginRight: 12 }}>{t(locale, 'cuppers')}</Text>
-      <Text style={{ fontSize: 7.5, fontWeight: 700, color: CUP_REJECTED, marginRight: 3 }}>4</Text>
-      <Text style={{ fontSize: 7.5, color: MUTED }}>{t(locale, 'intensity')}</Text>
+      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: CUP_REJECTED, marginRight: 4 }} />
+      <Text style={{ fontSize: 7.5, color: MUTED, marginRight: 12 }}>{t(locale, 'cup_key_cuppers')}</Text>
+      <Text style={{ fontSize: 7.5, color: MUTED }}>
+        <Text style={{ fontWeight: 700, color: CUP_REJECTED }}>{t(locale, 'cup_key_red')}</Text>
+        {t(locale, 'cup_key_intensity')}
+      </Text>
     </View>
   )
 }
