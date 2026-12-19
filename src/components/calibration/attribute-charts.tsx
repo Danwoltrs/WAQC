@@ -256,11 +256,11 @@ export interface GridPerson {
 }
 
 const CELL: Record<-2 | -1 | 0 | 1 | 2, string> = {
-  [-2]: 'bg-[var(--cal-below)] text-white',
+  [-2]: 'bg-[var(--cal-below)]',
   [-1]: 'bg-[var(--cal-below-soft)]',
   0: 'bg-muted',
   1: 'bg-[var(--cal-above-soft)]',
-  2: 'bg-[var(--cal-above)] text-white',
+  2: 'bg-[var(--cal-above)]',
 }
 
 /** Guests by company then name, the Wolthers reference last: as the notes run. */

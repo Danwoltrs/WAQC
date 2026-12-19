@@ -673,11 +673,11 @@ function headerLines(label: string, maxChars: number): string[] {
 }
 
 const STEP_FILL: Record<-2 | -1 | 0 | 1 | 2, { bg: string; ink: string }> = {
-  [-2]: { bg: BELOW, ink: '#ffffff' },
-  [-1]: { bg: mixWhite(BELOW, 0.72), ink: INK },
+  [-2]: { bg: mixWhite(BELOW, 0.5), ink: INK },
+  [-1]: { bg: mixWhite(BELOW, 0.82), ink: INK },
   0: { bg: CHIP, ink: INK },
-  1: { bg: mixWhite(ABOVE, 0.72), ink: INK },
-  2: { bg: ABOVE, ink: '#ffffff' },
+  1: { bg: mixWhite(ABOVE, 0.82), ink: INK },
+  2: { bg: mixWhite(ABOVE, 0.5), ink: INK },
 }
 
 /** Shared results: a row per cupper, a cell per attribute, tinted by distance from the reference. */

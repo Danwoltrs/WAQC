@@ -32,12 +32,9 @@ function TallyRow({ term }: { term: NoteTerm }) {
  * finish and the rest. Terms written once are listed underneath, then any
  * note more than one cupper wrote word for word.
  */
-export function NoteTally({ notes, columns, rows, className }: { notes: ReportNote[]; columns: 1 | 2; rows: number; className?: string }) {
+export function NoteTally({ notes, columns, rows, quotes = true, className }: { notes: ReportNote[]; columns: 1 | 2; rows: number; quotes?: boolean; className?: string }) {
   const i = useI18n()
-  const { flavors, others, rest, same } = useMemo(
-    () => ({ ...tallyTerms(noteTerms(notes, i.locale), rows), same: sameNotes(notes).slice(0, 2) }),
-    [notes, i.locale, rows],
-  )
+  const { flavors, others, rest } = useMemo(() => tallyTerms(noteTerms(notes, i.locale), rows), [notes, i.locale, rows])
   if (!notes.length) return <p className="text-muted-foreground">{i.t('no_notes')}</p>
   // a running list reads in lowercase, as the terms were written
   const lower = (s: string) => s.toLocaleLowerCase(i.locale)
@@ -59,6 +56,18 @@ export function NoteTally({ notes, columns, rows, className }: { notes: ReportNo
           {i.t('also_named', { list: rest.map((t) => (t.cuppers > 1 ? `${lower(t.label)} (${t.cuppers})` : lower(t.label))).join(', ') })}
         </p>
       )}
+      {quotes && <SameNotes notes={notes} />}
+    </div>
+  )
+}
+
+/** The notes more than one cupper wrote word for word, quoted: two at most. */
+export function SameNotes({ notes, className }: { notes: ReportNote[]; className?: string }) {
+  const i = useI18n()
+  const same = useMemo(() => sameNotes(notes).slice(0, 2), [notes])
+  if (!same.length) return null
+  return (
+    <div className={className}>
       {same.map((s) => (
         <p key={s.text} className="mt-[0.6em] text-[0.8em]">
           <span className="italic">“{s.text}”</span>

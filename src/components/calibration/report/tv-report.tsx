@@ -12,7 +12,7 @@ import { isGraded } from '@/lib/calibration/grading'
 import { AgreementList, AgreementWheel } from '../agreement-chart'
 import { AttributeGrid, AttributeRadar, GradingChart } from '../attribute-charts'
 import { CupMap } from '../cup-map'
-import { NoteTally } from './note-tally'
+import { NoteTally, SameNotes } from './note-tally'
 import { downloadPdf } from '../download-report'
 import { CalibrationI18nProvider, useI18n } from '../i18n-context'
 import { staffApi } from '../staff/api'
@@ -427,6 +427,7 @@ function LotSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide
     : ''
   const eyebrow = i.t('sample_n', { n: s.position })
   const profile = slide.scores !== null
+  const graded = showLots && !!s.grading && isGraded(s.grading)
   // the tally takes what the rows of cuppers leave under them
   const tallyRows = slide.scores === 'grid' ? Math.max(3, 8 - Math.ceil(lot.scored_by / 2)) : slide.scores === 'radar' ? tallyUnderProfile(lot) : 7
   const notesBlock = (
@@ -435,7 +436,8 @@ function LotSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide
         <h3 className={heading}>{i.t('notes')}</h3>
         {lot.notes.length > 0 && <span className="text-right text-[0.62em] text-muted-foreground">{i.t('notes_tally_hint', { n: lot.notes.length })}</span>}
       </div>
-      <NoteTally notes={lot.notes} columns={slide.scores === 'radar' ? 2 : 1} rows={tallyRows} />
+      {/* Beside every cupper's scores, the quoted notes go under the radar. */}
+      <NoteTally notes={lot.notes} columns={slide.scores === 'radar' || (slide.scores === 'grid' && !graded) ? 2 : 1} rows={tallyRows} quotes={slide.scores !== 'grid'} />
     </section>
   )
   const flavors = (
@@ -457,7 +459,7 @@ function LotSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide
       <CupMap cups={lot.cups} layout={report.session.cup_layout} unit="0.2em" />
     </section>
   )
-  const grading = showLots && s.grading && isGraded(s.grading) ? (
+  const grading = graded && s.grading ? (
     <section>
       <h3 className={cn(heading, 'mb-[0.8em]')}>{`${i.t('green_grading')} · Wolthers`}</h3>
       <GradingChart grading={s.grading} className="text-[0.8em]" />
@@ -468,10 +470,17 @@ function LotSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide
     // Two columns from the top: the lot, what the table tasted, the cups and
     // the grading; beside them, how it scored, level with the title, then
     // the notes. Every cupper's row takes a wider column than the radar, in
-    // type small enough for all the attributes to fit across it, with the
-    // table's radar under it beside the notes.
+    // type small enough for all the attributes to fit across it; the table's
+    // radar, the quoted notes under it, goes beside the notes' tally, or
+    // where the grading would be when the lot has none.
     const grid = slide.scores === 'grid'
     const gridSize = Math.min(0.85, GRID_COLUMN / (7.5 + lot.attributes.length * 4.6))
+    const radar = (
+      <div>
+        <AttributeRadar rows={lot.attributes} compact numbers={false} className={graded ? undefined : 'max-w-[14em]'} />
+        <SameNotes notes={lot.notes} className="mt-[0.6em]" />
+      </div>
+    )
     return (
       <>
         <Logo className="absolute right-[3em] top-[1em] h-[1.4em]" />
@@ -482,6 +491,12 @@ function LotSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide
               {flavors}
               {defects}
               {grading}
+              {grid && !graded && (
+                <section>
+                  <h3 className={cn(heading, 'mb-[0.8em]')}>{i.t('attribute_profile')}</h3>
+                  {radar}
+                </section>
+              )}
             </div>
             <div className="space-y-[1.4em]">
               <section>
@@ -495,9 +510,9 @@ function LotSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide
                   <AttributeRadar rows={lot.attributes} compact className="mt-[1em]" />
                 )}
               </section>
-              {grid ? (
+              {grid && graded ? (
                 <div className="grid grid-cols-[minmax(0,0.6fr)_minmax(0,1fr)] items-start gap-x-[1.6em]">
-                  <AttributeRadar rows={lot.attributes} compact numbers={false} />
+                  {radar}
                   {notesBlock}
                 </div>
               ) : (
