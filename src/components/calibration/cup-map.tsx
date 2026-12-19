@@ -1,17 +1,19 @@
 'use client'
 
-import { useMemo } from 'react'
+import { Fragment, useMemo } from 'react'
 import { CUP_CLEAN, CUP_CLEAN_EDGE, CUP_REJECTED, cupMapGeometry, cupParts, cuppersPrefix } from '@/lib/calibration/cup-map'
 import type { CupLayout } from '@/lib/calibration/types'
 import { useI18n } from './i18n-context'
 
 export interface CupMapProps {
-  cups: { cup: number; flagged: number; defects: { defect: string; intensities: number[] }[] }[]
+  cups: { cup: number; flagged: number; defects: { defect: string; intensities: number[]; by?: string[] }[] }[]
   layout: CupLayout
   /** CSS length of one unit (a cup is 10): em on the TV, px on phones. */
   unit?: string
   /** Cups the reader rejected themselves: ringed. */
   mine?: Set<number>
+  /** With the names shown: each cupper's name by id, put under the words they used. */
+  who?: Map<string, string>
   className?: string
 }
 
@@ -20,13 +22,13 @@ export interface CupMapProps {
  * them, red with how many cuppers when someone did. Past the cups, side by
  * side, a label for each rejected cup joined to it by a thin line: every word
  * used on it, one per line, after how many cuppers named it ("2×"), then each
- * cupper's intensity.
+ * cupper's intensity; with the names shown, who gave each, under the word.
  */
-export function CupMap({ cups, layout, unit = '0.2em', mine, className }: CupMapProps) {
+export function CupMap({ cups, layout, unit = '0.2em', mine, who, className }: CupMapProps) {
   const i = useI18n()
   const g = useMemo(
-    () => cupMapGeometry(cups.map((c) => ({ cup: c.cup, flagged: c.flagged, parts: cupParts(c.defects, i.defect) })), layout),
-    [cups, layout, i],
+    () => cupMapGeometry(cups.map((c) => ({ cup: c.cup, flagged: c.flagged, parts: cupParts(c.defects, i.defect, who) })), layout),
+    [cups, layout, i, who],
   )
   const summary = g.callouts.length
     ? g.callouts
@@ -80,11 +82,23 @@ export function CupMap({ cups, layout, unit = '0.2em', mine, className }: CupMap
                   </text>
                   <text x={l.x} y={base} fontSize={g.font} fontWeight={500} fill="currentColor" style={{ whiteSpace: 'pre' }}>
                     {l.part.name}
-                    <tspan fontWeight={700} fill={CUP_REJECTED} className="tabular-nums">{` ${l.part.intensities.join(' ')}`}</tspan>
+                    {!l.part.who && <tspan fontWeight={700} fill={CUP_REJECTED} className="tabular-nums">{` ${l.part.intensities.join(' ')}`}</tspan>}
                   </text>
                 </g>
               )
             })}
+            {/* who named the word, each with their intensity */}
+            {c.who.map((l, k) => (
+              <text key={`w${k}`} x={l.x} y={l.y + g.whoFont * 0.35} fontSize={g.whoFont} fill="hsl(var(--muted-foreground))" style={{ whiteSpace: 'pre' }}>
+                {l.items.map((it, n) => (
+                  <Fragment key={n}>
+                    {n > 0 && ' · '}
+                    {`${it.name} `}
+                    <tspan fontWeight={700} fill={CUP_REJECTED} className="tabular-nums">{it.intensity}</tspan>
+                  </Fragment>
+                ))}
+              </text>
+            ))}
           </g>
         ))}
       </svg>

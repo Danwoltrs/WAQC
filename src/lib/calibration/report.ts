@@ -48,8 +48,8 @@ export interface ReportLot {
   attributes: AttributeRow[]
   /** Defect names with how many cuppers marked each. */
   defects: { defect: string; cuppers: number }[]
-  /** Every cup in table order: how many cuppers rejected it, for what, and each cupper's intensity. */
-  cups: { cup: number; flagged: number; defects: { defect: string; count: number; intensities: number[] }[] }[]
+  /** Every cup in table order: how many cuppers rejected it, for what, each cupper's intensity and who gave it (ids). */
+  cups: { cup: number; flagged: number; defects: { defect: string; count: number; intensities: number[]; by?: string[] }[] }[]
   notes: ReportNote[]
   /** What each cupper noticed as the cup cooled, apart from their notes. */
   cooled: ReportNote[]
@@ -159,7 +159,7 @@ export function buildReport(input: {
       attributes: attributeRows(session.form, st?.attributes ?? [], hostIds, null),
       defects: (st?.defects ?? []).map((d) => ({ defect: d.defect, cuppers: d.participants })),
       cups: st?.cups.length
-        ? st.cups.map((c) => ({ cup: c.cup, flagged: c.flagged, defects: c.defects.map((d) => ({ defect: d.defect, count: d.count, intensities: d.intensities })) }))
+        ? st.cups.map((c) => ({ cup: c.cup, flagged: c.flagged, defects: c.defects.map((d) => ({ defect: d.defect, count: d.count, intensities: d.intensities, by: d.by })) }))
         : Array.from({ length: session.cups_per_sample }, (_, k) => ({ cup: k + 1, flagged: 0, defects: [] })),
       notes,
       cooled,

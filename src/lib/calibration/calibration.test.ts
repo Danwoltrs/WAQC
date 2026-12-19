@@ -317,7 +317,7 @@ describe('stats', () => {
     expect(res.samples.map((s) => s.sample_id)).toEqual(['s1', 's2'])
     const s1 = res.samples[0]
     expect(s1).toMatchObject({ n: 3, mean: 20, median: 20, min: 18, max: 22, host_mean: 20, scored_by: 3 })
-    expect(s1.cups[1]).toEqual({ cup: 2, flagged: 2, defects: [{ defect: 'Earthy', count: 2, intensities: [2, 4], mean_intensity: 3, taint: 1, fault: 1 }] })
+    expect(s1.cups[1]).toEqual({ cup: 2, flagged: 2, defects: [{ defect: 'Earthy', count: 2, intensities: [2, 4], by: ['g1', 'g2'], mean_intensity: 3, taint: 1, fault: 1 }] })
     // two cuppers on the same cup: one cup, two cuppers
     // one taint, one fault: a tie reads as a fault
     expect(s1.defects).toEqual([{ defect: 'Earthy', cups: 1, participants: 2, mean_intensity: 3, kind: 'fault' }])
@@ -586,6 +586,35 @@ describe('cup map', () => {
     expect(up.above).toBe(true)
     expect(up.lines[0].y).toBeLessThan(up.lines[1].y)
     expect(up.lines[1].y).toBeLessThan(up.dot[1])
+  })
+
+  it('puts who named a word under it, with each intensity, when the names are shown', async () => {
+    const { cupParts, cupMapGeometry, cupperNames, partsText } = await import('./cup-map')
+    const who = cupperNames([
+      { id: 'a', name: 'Daniel Wolthers' },
+      { id: 'b', name: 'Daniel Silva' },
+      { id: 'c', name: 'Kevin' },
+      { id: 'd', name: '' },
+    ])!
+    // first names, a last initial where two share one, nobody without a name
+    expect([...who.entries()]).toEqual([['a', 'Daniel W.'], ['b', 'Daniel S.'], ['c', 'Kevin']])
+    expect(cupperNames([{ id: 'x', name: '' }])).toBeUndefined()
+
+    const defects = [{ defect: 'rio', intensities: [2, 4], by: ['c', 'a'] }, { defect: 'moldy', intensities: [3], by: ['d'] }]
+    const named = cupParts(defects, (d) => d, who)
+    expect(named[0].who).toEqual(['Kevin', 'Daniel W.'])
+    expect(named[1].who).toEqual(['–'])
+    // without the names nothing changes
+    expect(cupParts(defects, (d) => d)[0]).toEqual({ name: 'rio', intensities: [2, 4] })
+    expect(partsText(named)).toBe('2× rio (Kevin 2, Daniel W. 4) · 1× moldy (– 3)')
+
+    const [c] = cupMapGeometry([{ cup: 1, flagged: 3, parts: named }, { cup: 2, flagged: 0, parts: [] }], 'row').callouts
+    expect(c.who.map((l) => l.items)).toEqual([[{ name: 'Kevin', intensity: 2 }, { name: 'Daniel W.', intensity: 4 }], [{ name: '–', intensity: 3 }]])
+    // each under its word, before the next word
+    expect(c.who[0].x).toBe(c.lines[0].x)
+    expect(c.who[0].y).toBeGreaterThan(c.lines[0].y)
+    expect(c.lines[1].y).toBeGreaterThan(c.who[0].y)
+    expect(c.who[1].y).toBeGreaterThan(c.lines[1].y)
   })
 })
 

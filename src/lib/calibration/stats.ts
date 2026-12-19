@@ -20,8 +20,8 @@ export interface CupTally {
   cup: number
   /** Participants who marked a defect on this cup. */
   flagged: number
-  /** Per defect named on the cup: every cupper's intensity, lowest first. */
-  defects: { defect: string; count: number; intensities: number[]; mean_intensity: number; taint: number; fault: number }[]
+  /** Per defect named on the cup: every cupper's intensity, lowest first, and who gave each (ids, in the same order). */
+  defects: { defect: string; count: number; intensities: number[]; by: string[]; mean_intensity: number; taint: number; fault: number }[]
 }
 
 export interface SampleStats {
@@ -206,8 +206,8 @@ export function buildResults(input: ResultsInput): Results {
 
       const cupTallies: CupTally[] = Array.from({ length: cups }, (_, i) => {
         const cup = i + 1
-        const marks = rows.flatMap((r) => r.cup_defects.filter((d) => d.cup === cup))
-        const byDefect = new Map<string, CupDefect[]>()
+        const marks = rows.flatMap((r) => r.cup_defects.filter((d) => d.cup === cup).map((d) => ({ ...d, by: r.participant_id })))
+        const byDefect = new Map<string, (CupDefect & { by: string })[]>()
         for (const m of marks) byDefect.set(m.defect, [...(byDefect.get(m.defect) ?? []), m])
         return {
           cup,
@@ -216,10 +216,12 @@ export function buildResults(input: ResultsInput): Results {
             .map(([defect, ms]) => {
               const intensities = ms.map((m) => m.intensity)
               const taint = ms.filter((m) => markKind(defectDef.get(defect), m) === 'taint').length
+              const sorted = [...ms].sort((a, b) => a.intensity - b.intensity || a.by.localeCompare(b.by))
               return {
                 defect,
                 count: ms.length,
-                intensities: [...intensities].sort((a, b) => a - b),
+                intensities: sorted.map((m) => m.intensity),
+                by: sorted.map((m) => m.by),
                 mean_intensity: mean(intensities) ?? 0,
                 taint,
                 fault: ms.length - taint,

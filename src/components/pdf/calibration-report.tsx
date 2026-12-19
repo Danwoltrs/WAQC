@@ -11,7 +11,7 @@ import { defectBars, isGraded, screenBars, type Grading } from '@/lib/calibratio
 import { NODES, VIEW, arcPathD } from '@/lib/cva/flavor-wheel-data'
 import { overallRanking, type CalibrationReport, type ReportLot, type ReportNote, type ReportPerson } from '@/lib/calibration/report'
 import type { CalibrationSample, CupLayout } from '@/lib/calibration/types'
-import { CUP_CLEAN, CUP_CLEAN_EDGE, CUP_REJECTED, cupMapGeometry, cupParts, cuppersPrefix } from '@/lib/calibration/cup-map'
+import { CUP_CLEAN, CUP_CLEAN_EDGE, CUP_REJECTED, cupMapGeometry, cupParts, cupperNames, cuppersPrefix } from '@/lib/calibration/cup-map'
 import { lotFactsLine } from '@/lib/calibration/lot-facts'
 import { noteTerms, tallyTerms, type NoteTerm } from '@/lib/calibration/note-terms'
 import { cupperLetters, cupperRows, furthestOn, hasTotals, niceDomain, signed, ticks } from '@/lib/calibration/standings'
@@ -194,9 +194,10 @@ function Footer({ title }: { title: string }) {
 /** Points per unit of the cup map: a 19 pt cup, 8.4 pt labels. */
 const CUP_UNIT = 1.9
 
-function CupMapView({ lot, layout, locale }: { lot: ReportLot; layout: CupLayout; locale: Locale }) {
+/** With the names shown (`who`), each word's cuppers go under it with their intensity. */
+function CupMapView({ lot, layout, locale, who }: { lot: ReportLot; layout: CupLayout; locale: Locale; who?: Map<string, string> }) {
   const g = cupMapGeometry(
-    lot.cups.map((c) => ({ cup: c.cup, flagged: c.flagged, parts: cupParts(c.defects, (d) => defectTerm(locale, d)) })),
+    lot.cups.map((c) => ({ cup: c.cup, flagged: c.flagged, parts: cupParts(c.defects, (d) => defectTerm(locale, d), who) })),
     layout,
   )
   const k = Math.min(CUP_UNIT, CW / g.width)
@@ -243,9 +244,24 @@ function CupMapView({ lot, layout, locale }: { lot: ReportLot; layout: CupLayout
             </Text>,
             <Text key={`t${c.cup}:${n}`} style={{ position: 'absolute', left: l.x * k, top, width: (c.width + 24) * k, fontSize: label, lineHeight: 1.2, color: INK }}>
               {l.part.name}
-              <Text style={{ fontWeight: 700, color: CUP_REJECTED }}>{` ${l.part.intensities.join(' ')}`}</Text>
+              {l.part.who ? null : <Text style={{ fontWeight: 700, color: CUP_REJECTED }}>{` ${l.part.intensities.join(' ')}`}</Text>}
             </Text>,
           ]
+        }),
+      )}
+      {g.callouts.flatMap((c) =>
+        c.who.map((l, n) => {
+          const size = g.whoFont * k
+          return (
+            <Text key={`w${c.cup}:${n}`} style={{ position: 'absolute', left: l.x * k, top: l.y * k - size * 0.6, width: (c.width + 24) * k, fontSize: size, lineHeight: 1.2, color: MUTED }}>
+              {l.items.map((it, j) => (
+                <Text key={j}>
+                  {`${j > 0 ? ' · ' : ''}${it.name} `}
+                  <Text style={{ fontWeight: 700, color: CUP_REJECTED }}>{String(it.intensity)}</Text>
+                </Text>
+              ))}
+            </Text>
+          )
         }),
       )}
     </View>
@@ -496,8 +512,10 @@ function byFlight(report: CalibrationReport): { flight: number | null; lots: Rep
   return flights.map((f) => ({ flight: f, lots: report.lots.filter((l) => flightOf(l.sample) === f) }))
 }
 
-function LotPage({ lot, flight, layout, locale, showNames, showLots, logo, page, sessionTitle }: {
+function LotPage({ lot, flight, layout, locale, showNames, showLots, logo, page, sessionTitle, who }: {
   lot: ReportLot; flight: number | null; layout: CupLayout; locale: Locale; showNames: boolean; showLots: boolean; logo: string | null; page: Style; sessionTitle: string
+  /** The cuppers' names for the cup map, when the names are shown. */
+  who?: Map<string, string>
 }) {
   const sample = lot.sample
   const eyebrow = [flight !== null ? t(locale, 'flight_n', { n: flight }) : '', t(locale, 'sample_n', { n: sample.position })].filter(Boolean).join(' · ')
@@ -534,7 +552,7 @@ function LotPage({ lot, flight, layout, locale, showNames, showLots, logo, page,
       </Section>
 
       <Section title={t(locale, 'defects_found')} locale={locale}>
-        <CupMapView lot={lot} layout={layout} locale={locale} />
+        <CupMapView lot={lot} layout={layout} locale={locale} who={showNames ? who : undefined} />
         {lot.cups.some((c) => c.flagged > 0) && <CupKey locale={locale} />}
       </Section>
 
@@ -1126,6 +1144,7 @@ export function CalibrationReportDocument({ report, locale, fontFamily, showName
   const page = { ...s.page, fontFamily }
   const sections = byFlight(report)
   const flights = sections.length > 1
+  const who = showNames ? cupperNames(report.people) : undefined
   return (
     <Document
       title={`${report.session.title} · ${t(locale, 'report_title')}`}
@@ -1138,7 +1157,7 @@ export function CalibrationReportDocument({ report, locale, fontFamily, showName
         <React.Fragment key={flight ?? 0}>
           {lots.map((lot) => (
             <React.Fragment key={lot.sample.id}>
-              <LotPage lot={lot} flight={flight} layout={report.session.cup_layout} locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} sessionTitle={report.session.title} />
+              <LotPage lot={lot} flight={flight} layout={report.session.cup_layout} locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} sessionTitle={report.session.title} who={who} />
               {hasAttributesPage(lot, showLots) && (
                 <AttributesPage lot={lot} report={report} locale={locale} showNames={showNames} showLots={showLots} everyCupper={everyCupper} logo={logo} page={page} />
               )}

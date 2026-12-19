@@ -14,6 +14,7 @@ import { isGraded } from '@/lib/calibration/grading'
 import { AgreementList, AgreementWheel } from '../agreement-chart'
 import { AttributeGrid, AttributeRadar, GradingChart } from '../attribute-charts'
 import { CupMap } from '../cup-map'
+import { cupperNames } from '@/lib/calibration/cup-map'
 import { NoteTally, SameNotes } from './note-tally'
 import { downloadPdf } from '../download-report'
 import { CalibrationI18nProvider, useI18n } from '../i18n-context'
@@ -485,7 +486,7 @@ function LotSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide
   const defects = (
     <section>
       <h3 className={cn(heading, 'mb-[0.8em]')}>{i.t('defects_found')}</h3>
-      <CupMap cups={lot.cups} layout={report.session.cup_layout} unit="0.2em" />
+      <CupMap cups={lot.cups} layout={report.session.cup_layout} unit="0.2em" who={showNames ? cupperNames(report.people) : undefined} />
     </section>
   )
   const grading = graded && s.grading ? (

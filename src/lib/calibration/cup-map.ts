@@ -15,7 +15,8 @@ import type { CupLayout } from './types'
  * band and its line runs down between the labels of the first. Every rejected
  * cup carries how many cuppers rejected it; its label lists every word used
  * on the cup, one per line: how many cuppers named it ("2× Moldy"), then
- * each cupper's intensity.
+ * each cupper's intensity. With the names shown, each cupper goes on a small
+ * line under the word, with their intensity ("Kevin 2 · Celia 4").
  */
 
 /** A clean cup (with a darker outline to hold it on white) and a rejected one. */
@@ -27,6 +28,16 @@ export const CUP_REJECTED = '#c0392b'
 export interface CupMapPart {
   name: string
   intensities: number[]
+  /** With the names shown: who gave each intensity, in the same order. */
+  who?: string[]
+}
+
+/** A small line under a word: cuppers who named it, each with their intensity. */
+export interface CupMapWhoLine {
+  x: number
+  /** The middle line, as for the words. */
+  y: number
+  items: { name: string; intensity: number }[]
 }
 
 export interface CupMapCup {
@@ -55,6 +66,8 @@ export interface CupMapCallout {
   prefix: number
   /** One line per word, top to bottom: the word starts at x, y is its middle line. */
   lines: { part: CupMapPart; x: number; y: number }[]
+  /** With the names shown: under each word, who named it. */
+  who: CupMapWhoLine[]
 }
 
 export interface CupMapGeometry {
@@ -64,6 +77,8 @@ export interface CupMapGeometry {
   font: number
   /** The "2×" before each word, smaller than the word. */
   prefixFont: number
+  /** The names under the words. */
+  whoFont: number
   cups: { cup: number; x: number; y: number; flagged: number }[]
   callouts: CupMapCallout[]
 }
@@ -76,6 +91,10 @@ const FONT = 4.4
 /** The "2×" before a word, and the room between it and the word. */
 const PREFIX_FONT = 3.2
 const PREFIX_GAP = 1
+/** The names under a word: their size, line to line, and how wide a line may run. */
+const WHO_FONT = 3.2
+const WHO_STEP = 4.1
+const WHO_WIDTH = 48
 /** Between two labels side by side. */
 const SIDE = 5
 /** How close a line may pass another cup. */
@@ -96,9 +115,70 @@ export function labelWidth(label: string, font = FONT): number {
   return w * font
 }
 
-/** What a rejected cup was rejected for: every word named, with each cupper's intensity. */
-export function cupParts(defects: { defect: string; intensities: number[] }[], name: (defect: string) => string): CupMapPart[] {
-  return defects.map((d) => ({ name: name(d.defect), intensities: d.intensities }))
+/**
+ * What a rejected cup was rejected for: every word named, with each cupper's
+ * intensity; and who gave it when `who` names the cuppers (the names shown).
+ */
+export function cupParts(
+  defects: { defect: string; intensities: number[]; by?: string[] }[],
+  name: (defect: string) => string,
+  who?: Map<string, string>,
+): CupMapPart[] {
+  return defects.map((d) =>
+    who && d.by?.length === d.intensities.length
+      ? { name: name(d.defect), intensities: d.intensities, who: d.by.map((id) => who.get(id) || '–') }
+      : { name: name(d.defect), intensities: d.intensities },
+  )
+}
+
+/**
+ * Cuppers by first name for the cup map, with a last initial where two
+ * share one; nobody without a name (a guest's copy with the names hidden).
+ */
+export function cupperNames(people: { id: string; name: string }[]): Map<string, string> | undefined {
+  const named = people.filter((p) => p.name.trim())
+  if (!named.length) return undefined
+  const words = (p: { name: string }) => p.name.trim().split(/\s+/)
+  const firsts = new Map<string, number>()
+  for (const p of named) firsts.set(words(p)[0], (firsts.get(words(p)[0]) ?? 0) + 1)
+  return new Map(
+    named.map((p) => {
+      const [first, ...rest] = words(p)
+      const last = rest[rest.length - 1]
+      return [p.id, (firsts.get(first) ?? 0) > 1 && last ? `${first} ${[...last][0]}.` : first]
+    }),
+  )
+}
+
+/** "Kevin 2", as a line of names prints it. */
+function whoItem(name: string, intensity: number): string {
+  return `${name} ${intensity}`
+}
+
+/** The cuppers under a word, wrapped into lines no wider than `room`. */
+export function whoLines(part: CupMapPart, room: number): { name: string; intensity: number }[][] {
+  if (!part.who?.length) return []
+  const sep = labelWidth(' · ', WHO_FONT)
+  const lines: { name: string; intensity: number }[][] = []
+  let w = 0
+  part.who.forEach((name, k) => {
+    const item = { name, intensity: part.intensities[k] }
+    const iw = labelWidth(whoItem(name, item.intensity), WHO_FONT)
+    const line = lines[lines.length - 1]
+    if (line && w + sep + iw <= room) {
+      line.push(item)
+      w += sep + iw
+    } else {
+      lines.push([item])
+      w = iw
+    }
+  })
+  return lines
+}
+
+/** How wide a line of names prints. */
+function whoWidth(items: { name: string; intensity: number }[]): number {
+  return labelWidth(items.map((it) => whoItem(it.name, it.intensity)).join(' · '), WHO_FONT)
 }
 
 /** How many cuppers named the word: "2×". */
@@ -111,9 +191,11 @@ export function partWords(part: CupMapPart): string {
   return [part.name, ...part.intensities].join(' ')
 }
 
-/** "3× Phenol (rio) 4 5 6 · 1× Fermented 3": how many cuppers, the word, then their intensities. */
+/** "3× Phenol (rio) 4 5 6 · 1× Fermented 3": how many cuppers, the word, then their intensities (and who, when named). */
 export function partsText(parts: CupMapPart[]): string {
-  return parts.map((p) => `${cuppersPrefix(p)} ${partWords(p)}`).join(' · ')
+  return parts
+    .map((p) => (p.who ? `${cuppersPrefix(p)} ${p.name} (${p.who.map((n, k) => whoItem(n, p.intensities[k])).join(', ')})` : `${cuppersPrefix(p)} ${partWords(p)}`))
+    .join(' · ')
 }
 
 type Pt = [number, number]
@@ -244,11 +326,21 @@ export function cupMapGeometry(cups: CupMapCup[], layout: CupLayout): CupMapGeom
     })
     routed.sort((a, b) => a.exit - b.exit || a.c.x - b.c.x)
 
-    // the "2×" column, then the words, left-aligned under each other
+    // the "2×" column, then the words, left-aligned under each other; with
+    // the names, the word alone and who named it on small lines under it
     const sizes = routed.map(({ c }) => {
       const prefix = Math.max(0, ...c.parts.map((p) => labelWidth(cuppersPrefix(p), PREFIX_FONT)))
-      const words = Math.max(FONT, ...c.parts.map((p) => labelWidth(partWords(p))))
-      return { prefix, w: prefix + PREFIX_GAP + words, h: FONT + Math.max(0, c.parts.length - 1) * SUB }
+      const who = c.parts.map((p) => whoLines(p, Math.max(WHO_WIDTH, labelWidth(p.name))))
+      const words = Math.max(FONT, ...c.parts.map((p) => labelWidth(p.who ? p.name : partWords(p))), ...who.flat().map((l) => whoWidth(l)))
+      // each word's top, from the label's top
+      const tops: number[] = []
+      let h = 0
+      c.parts.forEach((_, j) => {
+        if (j) h += SUB - FONT
+        tops.push(h)
+        h += FONT + who[j].length * WHO_STEP
+      })
+      return { prefix, w: prefix + PREFIX_GAP + words, h, tops, who }
     })
     const span = (ks: number[]) => ks.reduce((s, k) => s + sizes[k].w, 0) + Math.max(0, ks.length - 1) * SIDE
     const all = routed.map((_, k) => k)
@@ -287,7 +379,7 @@ export function cupMapGeometry(cups: CupMapCup[], layout: CupLayout): CupMapGeom
 
     routed.forEach(({ c, route }, k) => {
       const tier = tierOf(k)
-      const { w, h, prefix } = sizes[k]
+      const { w, h, prefix, tops, who } = sizes[k]
       const cx = centres[k]
       const left = cx - w / 2
       const from = edge + out * (tier ? band1 : band0)
@@ -299,11 +391,13 @@ export function cupMapGeometry(cups: CupMapCup[], layout: CupLayout): CupMapGeom
       }
       points.push(dot)
       // reading order top to bottom; above the cups the last word is nearest them
-      const n = c.parts.length
-      const lines = c.parts.map((part, j) => ({ part, x: f(left + prefix + PREFIX_GAP), y: f(from + out * (FONT / 2 + (above ? n - 1 - j : j) * SUB)) }))
+      const top = above ? from - h : from
+      const x = f(left + prefix + PREFIX_GAP)
+      const lines = c.parts.map((part, j) => ({ part, x, y: f(top + tops[j] + FONT / 2) }))
+      const whoAt = c.parts.flatMap((_, j) => who[j].map((items, m) => ({ x, y: f(top + tops[j] + FONT + (m + 0.5) * WHO_STEP), items })))
       extentX.push(cx - w / 2, cx + w / 2)
       extentY.push(from, from + out * h)
-      callouts.push({ cup: c.cup, parts: c.parts, label: partsText(c.parts), above, tier, points, dot, width: f(w), prefix: left + prefix, lines })
+      callouts.push({ cup: c.cup, parts: c.parts, label: partsText(c.parts), above, tier, points, dot, width: f(w), prefix: left + prefix, lines, who: whoAt })
     })
   }
 
@@ -319,6 +413,7 @@ export function cupMapGeometry(cups: CupMapCup[], layout: CupLayout): CupMapGeom
     r,
     font: FONT,
     prefixFont: PREFIX_FONT,
+    whoFont: WHO_FONT,
     cups: placed.map((c) => ({ cup: c.cup, x: f(c.x + ox), y: f(c.y + oy), flagged: c.flagged })),
     callouts: callouts.map(({ points, ...c }) => ({
       ...c,
@@ -326,6 +421,7 @@ export function cupMapGeometry(cups: CupMapCup[], layout: CupLayout): CupMapGeom
       dot: [f(c.dot[0] + ox), f(c.dot[1] + oy)],
       prefix: f(c.prefix + ox),
       lines: c.lines.map((l) => ({ ...l, x: f(l.x + ox), y: f(l.y + oy) })),
+      who: c.who.map((l) => ({ ...l, x: f(l.x + ox), y: f(l.y + oy) })),
     })),
   }
 }
