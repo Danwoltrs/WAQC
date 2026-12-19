@@ -477,7 +477,7 @@ function LotSlide({ slide, report, showNames, showLots }: { slide: Extract<Slide
     const gridSize = Math.min(0.85, GRID_COLUMN / (7.5 + lot.attributes.length * 4.6))
     const radar = (
       <div>
-        <AttributeRadar rows={lot.attributes} compact numbers={false} className={graded ? undefined : 'max-w-[14em]'} />
+        <AttributeRadar rows={lot.attributes} compact numbers={false} className={graded ? undefined : 'max-w-[16.5em] pl-[2.5em]'} />
         <SameNotes notes={lot.notes} className="mt-[0.6em]" />
       </div>
     )
