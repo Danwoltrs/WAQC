@@ -1,7 +1,7 @@
 # Lab cupping on a phone, the calibration way
 
 Date: 2026-12-21
-Status: design, awaiting Daniel's approval
+Status: design, awaiting Daniel's approval (builder-checked 2026-12-21)
 
 ## Why
 
@@ -94,6 +94,9 @@ works well on a phone, and calibration already shares it.
 - Calibration's phone layout for the lab's `/cupping` on phones (approach A).
 - Tabs carry numbers 1…N. The lot's title (its own number and the rest)
   shows under the tabs, and that's all the identification there is.
+- A phone card reaches the server once it is finished (option A below).
+  It must not feel slow, and moving to the next lot saves.
+- Defect intensities follow each quality's own spec.
 
 ## The design
 
@@ -145,7 +148,8 @@ screens open on the phone view by default.
   the computer.
 - Each tab carries a small dot for the lab's existing status from
   `getCuppingComplianceStatus`: green #22c55e in spec, red #ef4444 out of
-  spec, nothing while unscored. (That function returns pass or fail as
+  spec, nothing while unscored. A started but unfinished card (still on
+  the phone, see Saving) shows a hollow ring instead. (That function returns pass or fail as
   soon as anything is scored, so there is no in-between dot.)
 - The title under the tabs is the lot's own number (`sampleShortName`, 22 px,
   as calibration's title). One line under it gives the container number
@@ -190,10 +194,20 @@ exactly that.
   "add your own defect" cell. The lab computer offers no free-typed
   defect, so the phone doesn't either. When a quality lists no defects
   and the card carries none, the drawer doesn't show.
-- **Intensities step by the defect's own increment** (default 0.5), as on
-  the computer (`cupping-defects-panel.tsx`). Calibration's
-  `intensityChoices` offers whole steps only. A new optional prop on
-  `CupGrid` supplies the choices, and calibration keeps whole steps.
+- **Intensities follow the quality's spec** (Daniel). Each defect in the
+  quality's Taints section has its own step (`TaintFaultDefect.increment`:
+  0.25, 0.5 or 1) and maximum. The choices run from one step up to the
+  maximum, in that step. A missing step is 0.5, the computer's default
+  (`cupping-defects-panel.tsx`). A step of 0 or less is read as whole
+  numbers (my call: "0" as "no decimals"). Calibration's `intensityChoices`
+  offers whole steps only. A new optional prop on `CupGrid` supplies the
+  choices, and calibration keeps whole steps. A fine step on a high
+  maximum (0.25 up to 10 is 40 choices) must still fit a phone. The
+  builder picks how: the strip wraps into rows, or turns into a stepper
+  past a count.
+- CVA lots are out of scope here, and they have no defect intensity to
+  follow anyway: SCA-104 has the cupper mark cups non-uniform or
+  defective and name the defect type (`cva/CupsStep.tsx`).
 - **One intensity per defect per lot.** When the cupper picks an intensity
   for a defect on any cup, every cup marked with that defect on that lot
   takes the same intensity. The lab view does this to the value `CupGrid`
@@ -241,11 +255,32 @@ exactly that.
 
 ### Saving
 
-- OPEN, Daniel to decide: when a phone card first counts as done.
+- **A card reaches the server once it is finished** (Daniel, option A).
   Validation counts a cupper as finished on a lot as soon as they have any
   saved score row for it (`api/cupping/validate/route.ts` around line
   144), and that row is what the minimum-cuppers gate and the panel
-  average use. Autosave would create the row on the first tap.
+  average use. So the phone must not create the row early.
+  - Finished means every attribute of the lot's quality has a score (a
+    yes/no attribute answered). Defects, aromas, profile and comments are
+    optional, as on the computer.
+  - Until then the card lives on the phone (localStorage, keyed by cupper
+    and lot), written on every change. A reload or a dropped signal loses
+    nothing. The header says "On this phone" for that lot.
+  - The moment the last attribute is scored, the card goes to the server.
+    From then on every change saves as below.
+  - A lot that already has this cupper's row on the server (scored on the
+    computer, or sent earlier) saves straight away from the first change.
+  - **Moving to another lot saves** (Daniel): switching tab or leaving the
+    page sends a finished card at once, without waiting for the 600 ms
+    pause. An unfinished card stays on the phone (sending it would make a
+    half card count as finished, the thing A avoids). Its tab shows a
+    hollow ring instead of the pass/fail dot, so the cupper sees which
+    lots still need finishing.
+  - It is not slow: writing to the phone is instant, and the server save
+    runs in the background while the cupper keeps scoring. Nothing on
+    screen waits for it.
+  - Accepted cost: a card never finished stays on that phone and never
+    reaches the computer.
 - Every change schedules a save of that lot 600 ms later, as calibration
   does. The payload is exactly what `handleSaveCurrent` sends today:
   attributes, `flavor_descriptor`, `defects { taints, faults }`,
@@ -298,7 +333,9 @@ exactly that.
 - Test layout: unit tests for the translation module (both directions,
   one entry per name, one intensity per defect, increment steps, fallback
   placement, pass-through of every kind above, taint classification),
-  the autosave hook (debounce, in-flight queue, retry, 423), and the phone
+  the autosave hook (phone-only until finished, send on finish, send on
+  lot switch, straight save when a server row exists, debounce, in-flight
+  queue, retry, 423), and the phone
   view (numbers, title, no SAN, staff tools absent). The calibration
   suite must still pass.
 
