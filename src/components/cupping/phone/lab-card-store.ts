@@ -84,6 +84,8 @@ export interface LabCardStoreDeps {
   markServerRow: (sampleId: string) => void
   /** The page's own set, cleared on each load: lots whose phone card has been weighed. */
   reconciledLots: Set<string>
+  /** The page's own set, cleared on each load: lots whose comments this cupper has written on. */
+  commentsTouched: Set<string>
 }
 
 export interface LabCardStore {
@@ -112,6 +114,8 @@ export interface LabCardStore {
   restore: (id: string, card: LocalCard) => void
   markSaved: (id: string) => void
   reconciledLots: Set<string>
+  /** Only these lots send `cupping_comments`; kept by the page, so it outlives a remount of the view. */
+  commentsTouched: Set<string>
 }
 
 export function buildLabCardStore(deps: LabCardStoreDeps): LabCardStore {
@@ -203,5 +207,6 @@ export function buildLabCardStore(deps: LabCardStoreDeps): LabCardStore {
     },
     markSaved: id => deps.markServerRow(id),
     reconciledLots: deps.reconciledLots,
+    commentsTouched: deps.commentsTouched,
   }
 }

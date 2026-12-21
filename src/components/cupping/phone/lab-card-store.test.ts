@@ -67,6 +67,7 @@ function deps(over: Partial<LabCardStoreDeps> = {}) {
     status: () => 'pending',
     markServerRow: vi.fn(),
     reconciledLots: new Set(),
+    commentsTouched: new Set(),
     ...over,
   }
   return { d, card, setCuppingDataMap, setFlavorDescriptorMap, setCuppingCommentsMap, setValue }

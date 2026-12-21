@@ -68,6 +68,7 @@ function Harness({ samples = threeLots(), defects = {}, offered = [], configs = 
   const [lots, setLots] = useState(samples)
   const [phone, setPhone] = useState(true)
   const reconciledLots = useRef(new Set<string>())
+  const commentsTouched = useRef(new Set<string>())
   const [activeId, setActiveId] = useState(ids[0] ?? '')
   const [cuppingDataMap, setCuppingDataMap] = useState(
     () =>
@@ -128,6 +129,7 @@ function Harness({ samples = threeLots(), defects = {}, offered = [], configs = 
     status,
     markServerRow: (id) => setLots((prev) => withServerRow(prev, id)),
     reconciledLots: reconciledLots.current,
+    commentsTouched: commentsTouched.current,
   })
   return phone ? <LabPhoneView store={store} onFullPage={onFullPage} /> : null
 }
@@ -373,6 +375,37 @@ describe('LabPhoneView', () => {
     await flush(10_000)
     expect(fetchMock).not.toHaveBeenCalled()
     expect(readLocalCard('cupper-1', 'lot-1')?.attributes).toEqual({ Fragrance: 7.5, Flavor: null })
+  })
+
+  it('back from the full page, a comment written on the phone still goes out with the finished card', async () => {
+    const page = pageControl()
+    render(<Harness page={page} />)
+    score('Fragrance', '7')
+    fireEvent.change(screen.getByRole('textbox', { name: 'Comments' }), { target: { value: 'Sweet' } })
+    act(() => page.setPhone(false))
+    act(() => page.setPhone(true))
+    await flush()
+    expect(screen.getByRole('textbox', { name: 'Comments' })).toHaveValue('Sweet')
+
+    score('Flavor', '8')
+    await flush()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(sentBody(0).cupping_comments).toBe('Sweet')
+  })
+
+  it('back from the full page, the next unfinished edit keeps the comment on the phone card', async () => {
+    const page = pageControl()
+    render(<Harness page={page} />)
+    score('Fragrance', '7')
+    fireEvent.change(screen.getByRole('textbox', { name: 'Comments' }), { target: { value: 'Sweet' } })
+    act(() => page.setPhone(false))
+    act(() => page.setPhone(true))
+    await flush()
+
+    score('Fragrance', '7.5')
+    await flush(10_000)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(readLocalCard('cupper-1', 'lot-1')?.comments).toBe('Sweet')
   })
 
   it('a lot the server has saved goes on saving to the server after the view comes back', async () => {

@@ -125,6 +125,8 @@ function CuppingPageContent() {
   const [samples, setSamples] = useState<Sample[]>([])
   // Lots whose phone card was weighed against this load: the phone view restores once per load, not per mount
   const reconciledLots = useRef<Set<string>>(new Set())
+  // Lots whose comments the cupper wrote on the phone this load: only those send cupping_comments
+  const commentsTouched = useRef<Set<string>>(new Set())
   const [activeSampleId, setActiveSampleId] = useState<string>('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -388,7 +390,6 @@ function CuppingPageContent() {
   }
 
   const loadSamples = async () => {
-    reconciledLots.current.clear()
     try {
       setLoading(true)
       // Load samples assigned to the current user through cupping sessions
@@ -464,6 +465,9 @@ function CuppingPageContent() {
             }
           }
 
+          // New maps, so the phone view weighs its cards and comments against them afresh
+          reconciledLots.current.clear()
+          commentsTouched.current.clear()
           setCuppingDataMap(newCuppingMap)
           setAttributesMap(newAttributesMap)
           setAvailableDefectsMap(newAvailableDefectsMap)
@@ -1122,6 +1126,7 @@ function CuppingPageContent() {
             status: id => getCuppingComplianceStatus(id).status,
             markServerRow,
             reconciledLots: reconciledLots.current,
+            commentsTouched: commentsTouched.current,
           })}
           onFullPage={() => view.setFullPage(true)}
         />

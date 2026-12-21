@@ -90,8 +90,8 @@ function SectionTitle({ children }: { children: ReactNode }) {
 export function LabPhoneView({ store, onFullPage }: { store: LabCardStore; onFullPage: () => void }) {
   const i = useI18n()
   const rootRef = useRef<HTMLDivElement>(null)
-  /** Lots whose comments this cupper has written on: only those send `cupping_comments`. */
-  const touched = useRef<Set<string>>(new Set())
+  /** Lots whose comments this cupper has written on: only those send `cupping_comments`. The page keeps it per load. */
+  const touched = store.commentsTouched
   const [sheet, setSheet] = useState<number | null>(null)
   const [wheelOpen, setWheelOpen] = useState(false)
   const descriptorId = useId()
@@ -107,16 +107,16 @@ export function LabPhoneView({ store, onFullPage }: { store: LabCardStore; onFul
             attributes: card.attributes,
             flavorDescriptor: store.flavorDescriptor(id),
             defects: phoneDefectBuckets(card.defects),
-            comments: touched.current.has(id) ? store.comments(id) : undefined,
+            comments: touched.has(id) ? store.comments(id) : undefined,
             sensory: store.sensoryPayload(id),
           })
         : null
     },
-    localCardFor: (id) => store.localCard(id, touched.current.has(id)),
+    localCardFor: (id) => store.localCard(id, touched.has(id)),
     finished: (id) => isCardFinished(store.attributes(id), store.card(id)?.attributes ?? []),
     restore: (id, c) => {
       store.restore(id, c)
-      if (c.comments !== null) touched.current.add(id)
+      if (c.comments !== null) touched.add(id)
     },
     onSaved: store.markSaved,
     reconciled: store.reconciledLots,
@@ -343,7 +343,7 @@ export function LabPhoneView({ store, onFullPage }: { store: LabCardStore; onFul
             disabled={readOnly}
             onChange={(e) => {
               store.setComments(id, e.target.value)
-              touched.current.add(id)
+              touched.add(id)
               autosave.changed(id)
             }}
             rows={3}
