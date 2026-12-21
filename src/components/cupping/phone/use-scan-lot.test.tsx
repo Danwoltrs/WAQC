@@ -1,0 +1,90 @@
+import { cleanup, renderHook } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { PhoneLotSource } from './lab-card-store'
+import { useScanLot } from './use-scan-lot'
+
+let search = ''
+const replace = vi.fn()
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(search),
+  useRouter: () => ({ replace }),
+}))
+
+const LOT = '3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b'
+const OTHER = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d'
+const lot = (id: string, card_table?: PhoneLotSource['card_table']): PhoneLotSource => ({ id, sample_type: 'pss', card_table })
+const table = (number: number, date = '2026-12-20') => ({ id: 't1', date, number })
+
+type Props = { samples: PhoneLotSource[]; loading: boolean; phone: boolean }
+
+function setup(initial: Props) {
+  const setActiveId = vi.fn()
+  const onMissing = vi.fn()
+  const hook = renderHook((p: Props) => useScanLot({ ...p, setActiveId, onMissing }), { initialProps: initial })
+  return { ...hook, setActiveId, onMissing }
+}
+
+beforeEach(() => {
+  search = ''
+  replace.mockClear()
+})
+afterEach(cleanup)
+
+describe('useScanLot', () => {
+  it('selects the scanned lot once the queue has loaded, and clears the link', () => {
+    search = `lot=${LOT}`
+    const samples = [lot(OTHER), lot(LOT)]
+    const { rerender, setActiveId, onMissing } = setup({ samples: [], loading: true, phone: false })
+    expect(setActiveId).not.toHaveBeenCalled()
+    expect(replace).not.toHaveBeenCalled()
+    rerender({ samples, loading: false, phone: false })
+    expect(setActiveId).toHaveBeenCalledWith(LOT)
+    expect(onMissing).not.toHaveBeenCalled()
+    expect(replace).toHaveBeenCalledWith('/cupping')
+  })
+
+  it('matches an uppercase link and selects the stored id', () => {
+    search = `lot=${LOT.toUpperCase()}`
+    const { setActiveId, onMissing } = setup({ samples: [lot(LOT)], loading: false, phone: false })
+    expect(setActiveId).toHaveBeenCalledWith(LOT)
+    expect(onMissing).not.toHaveBeenCalled()
+    expect(replace).toHaveBeenCalledWith('/cupping')
+  })
+
+  it('says so when the scanned lot is not in the queue', () => {
+    search = `lot=${LOT}`
+    const { setActiveId, onMissing } = setup({ samples: [lot(OTHER)], loading: false, phone: true })
+    expect(onMissing).toHaveBeenCalledTimes(1)
+    expect(setActiveId).not.toHaveBeenCalled()
+    expect(replace).toHaveBeenCalledWith('/cupping')
+  })
+
+  it('ignores a lot param that is not a uuid, and clears it', () => {
+    search = 'lot=nope'
+    const { setActiveId, onMissing } = setup({ samples: [lot(OTHER)], loading: false, phone: false })
+    expect(setActiveId).not.toHaveBeenCalled()
+    expect(onMissing).not.toHaveBeenCalled()
+    expect(replace).toHaveBeenCalledWith('/cupping')
+  })
+
+  it('opens the newest table on the phone when nothing was scanned', () => {
+    const samples = [lot(OTHER, { id: 'old', date: '2026-12-01', number: 1 }), lot(LOT, table(1))]
+    const { setActiveId } = setup({ samples, loading: false, phone: true })
+    expect(setActiveId).toHaveBeenCalledWith(LOT)
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('leaves the selection alone on the computer when nothing was scanned', () => {
+    const { setActiveId } = setup({ samples: [lot(LOT, table(1))], loading: false, phone: false })
+    expect(setActiveId).not.toHaveBeenCalled()
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('acts once: a later reload of the queue does not move the cupper', () => {
+    const { rerender, setActiveId } = setup({ samples: [lot(LOT, table(1))], loading: false, phone: true })
+    expect(setActiveId).toHaveBeenCalledTimes(1)
+    rerender({ samples: [lot(LOT, table(1))], loading: true, phone: true })
+    rerender({ samples: [lot(OTHER, table(2))], loading: false, phone: true })
+    expect(setActiveId).toHaveBeenCalledTimes(1)
+  })
+})

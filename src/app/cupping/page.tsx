@@ -33,6 +33,8 @@ import { useSensoryCard } from '@/components/cupping/commodity/use-sensory-card'
 import { usePhoneView } from '@/components/cupping/phone/use-phone-view'
 import { LabPhoneView } from '@/components/cupping/phone/lab-phone-view'
 import { buildLabCardStore, withServerRow } from '@/components/cupping/phone/lab-card-store'
+import { useScanLot } from '@/components/cupping/phone/use-scan-lot'
+import type { CardTable } from '@/lib/cupping/card-table'
 import { removeLocalCard } from '@/components/cupping/phone/local-card'
 import type { ScoreLock } from '@/lib/cupping/score-lock'
 import { CuppingReports } from '@/components/cupping/cupping-reports'
@@ -62,6 +64,7 @@ function isDarkMode(): boolean {
 
 interface Sample {
   id: string
+  card_table?: CardTable | null
   tracking_number: string
   client_id?: string
   supplier?: {
@@ -129,6 +132,10 @@ function CuppingPageContent() {
   const commentsTouched = useRef<Set<string>>(new Set())
   const [activeSampleId, setActiveSampleId] = useState<string>('')
   const [loading, setLoading] = useState(true)
+  useScanLot({
+    samples, loading, phone: view.phone, setActiveId: setActiveSampleId,
+    onMissing: () => toast({ title: "This lot isn't in your cupping list.", description: 'It may be finished, or not assigned to you.' }),
+  })
   const [saving, setSaving] = useState(false)
   const [activeView, setActiveView] = useState<'cupping' | 'reports'>('cupping')
   const [theme, setTheme] = useState<'light' | 'dark'>(() => isDarkMode() ? 'dark' : 'light')
