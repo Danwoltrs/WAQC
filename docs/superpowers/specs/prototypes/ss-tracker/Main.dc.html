@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SS tracker</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#fff}
+a{color:#15663f}a:hover{color:#0f4d2f}
+button,input{font-family:inherit}
+.t{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;overflow:clip;font-size:12px}
+.t th{font-size:12px;font-weight:500;color:#555;text-align:left;padding:0 8px;height:30px;background:#f4f4f5;border-bottom:1px solid #e0e0e0;border-right:1px solid #e9e9e9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:sticky;top:0}
+.t td{padding:0 8px;height:32px;border-bottom:1px solid #ececec;border-right:1px solid #f2f2f2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.t tbody tr:hover td{background:#f7f7f8}
+.lbl{font-size:11px;color:#666}
+mark{background:#fde9b8;color:#000;padding:0 2px}
+</style>
+</helmet>
+<div style="font-family:Inter, system-ui, sans-serif;color:#000;position:relative;display:flex;min-height:700px;overflow:hidden">
+
+<nav aria-label="Main" style="flex:0 0 56px;border-right:1px solid #e5e5e5;display:flex;flex-direction:column;align-items:center;gap:6px;padding-top:12px">
+<a href="#" aria-label="Dashboard" style="width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:6px;color:#444"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"></rect><rect x="14" y="3" width="7" height="5" rx="1"></rect><rect x="14" y="12" width="7" height="9" rx="1"></rect><rect x="3" y="16" width="7" height="5" rx="1"></rect></svg></a>
+<a href="#" aria-label="Samples" aria-current="page" style="width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:6px;color:#000;background:rgba(0,0,0,0.06)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"></ellipse><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"></path></svg></a>
+<a href="#" aria-label="Grading" style="width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:6px;color:#444"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1"></path></svg></a>
+<a href="#" aria-label="Cupping" style="width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:6px;color:#444"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 9h13v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6V9Z"></path><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H17"></path></svg></a>
+<a href="#" aria-label="Certificates" style="width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:6px;color:#444"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8l-5-5Z"></path><path d="M14 3v5h5M9 13h6M9 17h4"></path></svg></a>
+<a href="#" aria-label="Clients" style="width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:6px;color:#444"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"></path></svg></a>
+</nav>
+
+<main style="flex:1 1 auto;min-width:0;display:flex;flex-direction:column">
+<header style="display:flex;align-items:center;gap:10px;height:52px;padding:0 20px;border-bottom:1px solid #e5e5e5;box-sizing:border-box">
+<nav aria-label="Breadcrumb" style="display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0">
+<span style="font-size:13px;color:#666">Samples</span><span style="color:#999">/</span>
+<h1 style="margin:0;font-size:18px;font-weight:600;color:#15663f">SS tracker</h1>
+<span style="font-size:12px;color:#666;border:1px solid #e5e5e5;border-radius:4px;padding:1px 6px">{{total}}</span>
+</nav>
+<button type="button" style="height:32px;padding:0 12px;border:1px solid #e5e5e5;background:#fff;border-radius:6px;font-size:13px;cursor:pointer">Export</button>
+<a href="Ask.dc.html" style="display:inline-flex;align-items:center;height:32px;padding:0 12px;background:#15663f;color:#fff;border-radius:6px;font-size:13px;font-weight:500;text-decoration:none">Ask selected (3)</a>
+</header>
+
+<div style="display:flex;align-items:center;gap:8px;padding:8px 20px;border-bottom:1px solid #e5e5e5">
+<div role="group" aria-label="Show" style="display:flex;gap:2px;background:#f4f4f5;border-radius:6px;padding:2px">
+<sc-for list="{{segs}}" as="s" hint-placeholder-count="6">
+<sc-if value="{{s.active}}" hint-placeholder-val="{{false}}">
+<button type="button" onClick="{{s.pick}}" style="height:28px;padding:0 10px;border:1px solid #e5e5e5;background:#fff;border-radius:5px;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap">{{s.label}} <span style="color:#666;font-weight:400">{{s.n}}</span></button>
+</sc-if>
+<sc-if value="{{s.idle}}" hint-placeholder-val="{{true}}">
+<button type="button" onClick="{{s.pick}}" style="height:28px;padding:0 10px;border:1px solid transparent;background:transparent;border-radius:5px;font-size:12.5px;color:#444;cursor:pointer;white-space:nowrap">{{s.label}} <span style="color:#666">{{s.n}}</span></button>
+</sc-if>
+</sc-for>
+</div>
+<div style="flex:1"></div>
+<button type="button" style="height:32px;padding:0 10px;border:1px solid #e5e5e5;background:#fff;border-radius:6px;font-size:12.5px;cursor:pointer;white-space:nowrap">Client: All</button>
+<button type="button" style="height:32px;padding:0 10px;border:1px solid #e5e5e5;background:#fff;border-radius:6px;font-size:12.5px;cursor:pointer;white-space:nowrap">Lab: Santos</button>
+<label style="display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;border:1px solid #e5e5e5;border-radius:6px;color:#666;width:200px;box-sizing:border-box">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+<input aria-label="Search" placeholder="Contract, ref, shipper" style="border:0;outline:0;font-size:12.5px;width:100%;background:transparent">
+</label>
+</div>
+
+<div style="flex:1;overflow:auto">
+<table class="t" style="min-width:1240px">
+<thead><tr>
+<th scope="col" style="width:2.3%;padding-left:12px"><input type="checkbox" aria-label="Select all"></th>
+<th scope="col" style="width:3.5%">Ship</th>
+<th scope="col" style="width:6.9%">Contract</th>
+<th scope="col" style="width:4.3%">Client</th>
+<th scope="col" style="width:6.9%">Client ref</th>
+<th scope="col" style="width:14.2%">Quality</th>
+<th scope="col" style="width:9.5%">Shipper</th>
+<th scope="col" style="width:3.8%;text-align:right">Bags</th>
+<th scope="col" style="width:2.7%;text-align:right">Cont.</th>
+<th scope="col" style="width:7.9%">Vessel</th>
+<th scope="col" style="width:3.7%">ETD</th>
+<th scope="col" style="width:8.2%">PSS cert</th>
+<th scope="col" style="width:2.7%">SS</th>
+<th scope="col" style="width:12.5%">Stuffing</th>
+<th scope="col" style="width:10.9%">Asked</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="16">
+<tr onClick="{{r.pick}}" onMouseEnter="{{r.hoverIn}}" onMouseLeave="{{hoverOut}}">
+<td style="padding-left:12px;background:{{r.bg}}"><input type="checkbox" aria-label="Select {{r.contract}}" defaultChecked="{{r.checked}}"></td>
+<td style="color:#555;background:{{r.bg}}">{{r.ship}}</td>
+<td style="background:{{r.bg}}"><button type="button" onClick="{{r.pick}}" style="border:0;background:none;padding:0;font-size:12px;font-weight:600;color:#000;cursor:pointer">{{r.contract}}</button></td>
+<td style="background:{{r.bg}}">{{r.client}}</td>
+<td style="font-variant-numeric:tabular-nums;background:{{r.bg}}">{{r.ref}}</td>
+<td style="background:{{r.bg}}">{{r.quality}}</td>
+<td style="background:{{r.bg}}">{{r.shipper}}</td>
+<td style="text-align:right;font-variant-numeric:tabular-nums;background:{{r.bg}}">{{r.bags}}</td>
+<td style="text-align:right;font-variant-numeric:tabular-nums;background:{{r.bg}}">{{r.cont}}</td>
+<td style="background:{{r.bg}}"><sc-if value="{{r.hasSys}}" hint-placeholder-val="{{true}}">{{r.vessel}}</sc-if><sc-if value="{{r.noSys}}" hint-placeholder-val="{{false}}"><span style="color:#888">no sys</span></sc-if></td>
+<td style="font-variant-numeric:tabular-nums;background:{{r.bg}}">{{r.etd}}</td>
+<td style="font-variant-numeric:tabular-nums;background:{{r.bg}}">{{r.pss}}</td>
+<td style="font-variant-numeric:tabular-nums;background:{{r.bg}}">{{r.ss}}</td>
+<td style="background:{{r.bg}}">
+<sc-if value="{{r.isNone}}" hint-placeholder-val="{{true}}"><span style="color:#888">—</span></sc-if>
+<sc-if value="{{r.atShipper}}" hint-placeholder-val="{{false}}"><span style="color:#2b4a6f">At shipper {{r.msDate}}</span></sc-if>
+<sc-if value="{{r.isRead}}" hint-placeholder-val="{{false}}"><span style="font-size:11px;font-weight:600;padding:1px 5px;border-radius:4px;background:#fff1d6;color:#7a4300;margin-right:6px">Check</span>{{r.stuffing}}</sc-if>
+<sc-if value="{{r.isConfirmed}}" hint-placeholder-val="{{false}}">{{r.stuffing}} <span style="color:#666">· {{r.nextLabel}}</span></sc-if>
+</td>
+<td style="background:{{r.bg}}">
+<sc-if value="{{r.never}}" hint-placeholder-val="{{false}}"><span style="color:#888">Not asked</span></sc-if>
+<sc-if value="{{r.askedPlain}}" hint-placeholder-val="{{true}}">{{r.nth}} · {{r.askedWhen}} <span style="color:#888">({{r.ago}})</span></sc-if>
+<sc-if value="{{r.urgent}}" hint-placeholder-val="{{false}}"><span style="font-size:11px;font-weight:600;padding:1px 5px;border-radius:4px;background:#fdecea;color:#a51d12;margin-right:6px">{{r.nth}} URGENT</span>{{r.askedWhen}}</sc-if>
+</td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</main>
+
+<sc-if value="{{hovOn}}" hint-placeholder-val="{{false}}">
+<div role="tooltip" style="position:absolute;left:150px;top:{{hov.top}}px;width:380px;z-index:6;pointer-events:none;background:#fff;border:1px solid #e0e0e0;border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,0.14);padding:12px 14px;font-size:12.5px">
+<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><div style="font-size:14px;font-weight:600">{{hov.contract}}</div><div class="lbl">{{hov.client}} · {{hov.ref}}</div></div>
+<div style="margin-top:3px">{{hov.shipper}} → {{hov.client}} · ship {{hov.ship}}</div>
+<div class="lbl" style="margin-top:2px">{{hov.quality}} · {{hov.bags}} bags · {{hov.cont}} containers</div>
+<div style="border-top:1px solid #eee;margin:10px 0 6px"></div>
+<div style="display:flex;justify-content:space-between;align-items:baseline"><div style="font-size:11px;font-weight:600;color:#666;text-transform:uppercase;letter-spacing:.05em">PSS</div><div style="font-weight:600">{{hov.pssSummary}}</div></div>
+<sc-for list="{{hov.pssList}}" as="p" hint-placeholder-count="2">
+<div style="display:flex;gap:10px;padding:5px 0;border-bottom:1px solid #f3f3f3">
+<div style="flex:0 0 30px;color:#666">{{p.n}}</div>
+<div style="flex:1;min-width:0"><div style="font-variant-numeric:tabular-nums">{{p.cert}}</div><div class="lbl">Cupped {{p.cupped}} · {{p.verdictLower}} {{p.decided}}</div>
+<sc-if value="{{p.reason}}" hint-placeholder-val="{{false}}"><div class="lbl" style="color:#a51d12">{{p.reason}}</div></sc-if></div>
+<div><span style="font-size:11px;font-weight:600;padding:1px 6px;border-radius:4px;background:{{p.chipBg}};color:{{p.chipFg}}">{{p.verdict}}</span></div>
+</div>
+</sc-for>
+<div style="margin-top:8px">SS {{hov.ss}} received<span style="color:#666"> · {{hov.stuffLine}}</span></div>
+</div>
+</sc-if>
+
+<sc-if value="{{open}}" hint-placeholder-val="{{true}}">
+<aside aria-label="Contract {{sel.contract}}" style="position:absolute;top:0;right:0;bottom:0;width:400px;background:#fff;border-left:1px solid #e5e5e5;box-shadow:-12px 0 32px rgba(0,0,0,0.12);display:flex;flex-direction:column;z-index:5">
+<div style="padding:14px 16px 12px 20px;border-bottom:1px solid #e5e5e5;display:flex;gap:12px;align-items:flex-start">
+<div style="flex:1;min-width:0">
+<div class="lbl">{{sel.client}} · {{sel.ref}} · ship {{sel.ship}}</div>
+<div style="font-size:17px;font-weight:600;margin-top:2px">{{sel.contract}}</div>
+<div style="font-size:12px;color:#666;margin-top:2px">{{sel.shipper}} · {{sel.quality}} · {{sel.bags}} bags · {{sel.cont}} cont.</div>
+</div>
+<button type="button" onClick="{{close}}" aria-label="Close" style="width:32px;height:32px;border:0;background:transparent;border-radius:6px;cursor:pointer;color:#444;display:flex;align-items:center;justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+</div>
+
+<div style="flex:1;overflow-y:auto;padding:14px 20px;display:flex;flex-direction:column;gap:14px">
+<sc-if value="{{sel.hasSys}}" hint-placeholder-val="{{true}}">
+<section style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:8px 14px;font-size:12.5px">
+<div><div class="lbl">Vessel</div>{{sel.vessel}}</div>
+<div><div class="lbl">ETD</div>{{sel.etd}}</div>
+<div><div class="lbl">Booking</div>{{sel.booking}}</div>
+<div><div class="lbl">Container</div>{{sel.msLong}}</div>
+<div><div class="lbl">SS received</div>{{sel.ss}}</div>
+</section>
+</sc-if>
+<sc-if value="{{sel.noSys}}" hint-placeholder-val="{{false}}">
+<section style="font-size:12.5px;background:#f9f9f9;border-radius:10px;padding:10px 12px">No sys contract. Ship month and containers come from the PSS ({{sel.pss}}). Only the shipper can tell us the stuffing date.</section>
+</sc-if>
+
+<section style="display:flex;flex-direction:column;gap:2px">
+<div style="display:flex;justify-content:space-between;align-items:baseline"><div style="font-size:11px;font-weight:600;color:#666;text-transform:uppercase;letter-spacing:.05em">PSS</div><div style="font-size:12.5px;font-weight:600">{{sel.pssSummary}}</div></div>
+<sc-for list="{{sel.pssList}}" as="p" hint-placeholder-count="2">
+<div style="display:flex;gap:10px;padding:5px 0;border-bottom:1px solid #f3f3f3;font-size:12.5px">
+<div style="flex:0 0 30px;color:#666">{{p.n}}</div>
+<div style="flex:1;min-width:0"><div style="font-variant-numeric:tabular-nums">{{p.cert}}</div><div class="lbl">Cupped {{p.cupped}} · {{p.verdictLower}} {{p.decided}}</div>
+<sc-if value="{{p.reason}}" hint-placeholder-val="{{false}}"><div class="lbl" style="color:#a51d12">{{p.reason}}</div></sc-if></div>
+<div><span style="font-size:11px;font-weight:600;padding:1px 6px;border-radius:4px;background:{{p.chipBg}};color:{{p.chipFg}}">{{p.verdict}}</span></div>
+</div>
+</sc-for>
+</section>
+
+<sc-if value="{{sel.isRead}}" hint-placeholder-val="{{false}}">
+<section style="border:1px solid #f0d49a;background:#fffaf0;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><div style="font-size:13px;font-weight:600">Read from a reply</div><div class="lbl">{{sel.replyWhen}}</div></div>
+<div class="lbl">From {{sel.replyFrom}}</div>
+<blockquote style="margin:0;padding:8px 10px;background:#fff;border-radius:6px;border:1px solid #efe6d2;font-size:12.5px;line-height:1.5">“{{sel.quoteA}}<mark>{{sel.quoteMark}}</mark>{{sel.quoteB}}”</blockquote>
+<div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:8px">
+<label class="lbl">Date<input defaultValue="{{sel.rDate}}" style="display:block;width:100%;box-sizing:border-box;margin-top:3px;height:30px;border:1px solid #e5e5e5;border-radius:6px;padding:0 8px;font-size:12.5px;color:#000"></label>
+<label class="lbl">Time<input defaultValue="{{sel.rTime}}" style="display:block;width:100%;box-sizing:border-box;margin-top:3px;height:30px;border:1px solid #e5e5e5;border-radius:6px;padding:0 8px;font-size:12.5px;color:#000"></label>
+</div>
+<label class="lbl">Place<input defaultValue="{{sel.place}}" style="display:block;width:100%;box-sizing:border-box;margin-top:3px;height:30px;border:1px solid #e5e5e5;border-radius:6px;padding:0 8px;font-size:12.5px;color:#000"></label>
+<div style="display:flex;gap:8px;align-items:center">
+<button type="button" onClick="{{confirm}}" style="height:32px;padding:0 12px;border:0;background:#15663f;color:#fff;border-radius:6px;font-size:12.5px;font-weight:500;cursor:pointer">Confirm</button>
+<button type="button" style="height:32px;padding:0 10px;border:1px solid #e5e5e5;background:#fff;border-radius:6px;font-size:12.5px;cursor:pointer">Not a stuffing date</button>
+</div>
+<div class="lbl">Nothing counts until you confirm. Fix a field first if the reading is wrong.</div>
+</section>
+</sc-if>
+
+<sc-if value="{{sel.isConfirmed}}" hint-placeholder-val="{{false}}">
+<section style="border:1px solid #e5e5e5;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px">
+<div style="font-size:13px;font-weight:600">Stuffing {{sel.stuffing}}</div>
+<div class="lbl" style="margin-top:-4px">{{sel.place}} · confirmed by {{sel.confirmedBy}}</div>
+<div role="group" aria-label="Who draws the SS" style="display:flex;gap:2px;background:#f4f4f5;border-radius:6px;padding:2px;align-self:flex-start">
+<sc-if value="{{sel.collect}}" hint-placeholder-val="{{false}}"><button type="button" onClick="{{setCollect}}" style="height:28px;padding:0 12px;border:1px solid #e5e5e5;background:#fff;border-radius:5px;font-size:12.5px;font-weight:500;cursor:pointer">We collect</button></sc-if>
+<sc-if value="{{sel.notCollect}}" hint-placeholder-val="{{true}}"><button type="button" onClick="{{setCollect}}" style="height:28px;padding:0 12px;border:1px solid transparent;background:transparent;border-radius:5px;font-size:12.5px;color:#444;cursor:pointer">We collect</button></sc-if>
+<sc-if value="{{sel.send}}" hint-placeholder-val="{{false}}"><button type="button" onClick="{{setSend}}" style="height:28px;padding:0 12px;border:1px solid #e5e5e5;background:#fff;border-radius:5px;font-size:12.5px;font-weight:500;cursor:pointer">They send</button></sc-if>
+<sc-if value="{{sel.notSend}}" hint-placeholder-val="{{true}}"><button type="button" onClick="{{setSend}}" style="height:28px;padding:0 12px;border:1px solid transparent;background:transparent;border-radius:5px;font-size:12.5px;color:#444;cursor:pointer">They send</button></sc-if>
+</div>
+<sc-if value="{{sel.collect}}" hint-placeholder-val="{{false}}"><div class="lbl">On the Pickups tab for {{sel.stuffingDay}}. Clears when the SS is registered.</div></sc-if>
+<sc-if value="{{sel.send}}" hint-placeholder-val="{{false}}"><div class="lbl">Sends a second email asking them to send the SS to the lab, counted 1st, 2nd, 3rd like the stuffing request.</div></sc-if>
+<sc-if value="{{sel.undecided}}" hint-placeholder-val="{{false}}"><div class="lbl">Pick one. The row stays under Check reply until you do.</div></sc-if>
+</section>
+</sc-if>
+
+<section style="display:flex;flex-direction:column;gap:8px">
+<div style="font-size:11px;font-weight:600;color:#666;text-transform:uppercase;letter-spacing:.05em">Requests</div>
+<sc-for list="{{sel.history}}" as="h" hint-placeholder-count="2">
+<div style="display:flex;gap:10px;font-size:12.5px">
+<div style="flex:0 0 8px;margin-top:5px;height:8px;border-radius:4px;background:{{h.dot}}"></div>
+<div><span style="font-weight:500">{{h.what}}</span> <span style="color:#666">· {{h.when}}</span><div class="lbl">{{h.detail}}</div></div>
+</div>
+</sc-for>
+<sc-if value="{{sel.never}}" hint-placeholder-val="{{false}}"><div class="lbl">No request yet.</div></sc-if>
+</section>
+</div>
+
+<div style="padding:12px 20px;border-top:1px solid #e5e5e5;display:flex;gap:8px">
+<a href="Ask.dc.html" style="display:inline-flex;align-items:center;height:32px;padding:0 12px;background:#15663f;color:#fff;border-radius:6px;font-size:12.5px;font-weight:500;text-decoration:none">{{sel.askLabel}}</a>
+<button type="button" style="height:32px;padding:0 10px;border:1px solid #e5e5e5;background:#fff;border-radius:6px;font-size:12.5px;cursor:pointer">Paste a reply</button>
+</div>
+</aside>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1366,"height":700}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { seg: 'all', sel: '43255/26', open: true, confirmed: {}, next: {}, hov: '43163/26' };
+  }
+  renderVals() {
+    const st = this.state;
+    const ord = ['', '1st', '2nd', '3rd', '4th', '5th'];
+    const R = (ship, contract, client, ref, quality, shipper, bags, cont, vessel, etd, booking, pss, ss, x) =>
+      Object.assign({ ship, contract, client, ref, quality, shipper, bags, cont, vessel, etd, booking, pss, ss, asked: 0, stuffing: '', place: '' }, x || {});
+    const base = [
+      R('Dec 26', '42896/26', 'Ahold', 'IR0008597-1', 'SW · Semi-washed 16/18', 'Olam', '720', '2', 'Maersk Lanco', '02/01', 'MAEU 2550871', 'SW-011911/26', '0/2', { cup: '02/12', app: '03/12', asked: 1, askedWhen: '17/12', ago: '4 d' }),
+      R('Dec 26', '42977/26', 'Ahold', 'IR0008750-1', 'SAK · NY 2/3 SC 15/16', 'Mitsui', '1,080', '3', 'Maersk Lins', '06/01', 'MAEU 2551093', 'SAK-012016/26', '0/3', { cup: '08/12', app: '09/12', rej: [['R-SAK-011958/26', '24/11', '25/11', 'Cup: 2 cups riado'], ['R-SAK-011990/26', '01/12', '02/12', 'Screen 15/16 at 76% (min. 80%)']], asked: 3, askedWhen: '18/12', ago: '3 d',
+        history: [ { what: '3rd request · URGENT', when: '18/12 10:02', detail: 'No reply yet', dot: '#c0392b' }, { what: '2nd request', when: '15/12 09:40', detail: 'No reply', dot: '#999' }, { what: '1st request', when: '10/12 16:21', detail: 'Line in the PSS approval email', dot: '#999' } ] }),
+      R('Jan 27', '42978/26', 'Ahold', 'IR0008751-1', 'SAK · NY 2/3 SC 15/16', 'Mitsui', '1,080', '3', 'MSC Ines', '20/01', 'MSCU 2618820', 'SAK-012057/26', '0/3', { cup: '17/12', app: '18/12', asked: 1, askedWhen: '18/12', ago: '3 d' }),
+      R('Dec 26', '43163/26', 'Ahold', 'IR0008993-1', 'SAG · NY 2/3 SC 17/18', 'Eisa', '1,020', '3', 'Cap San Marco', '03/01', 'HLCU 8820154', 'SAG-012015/26', '1/3', { cup: '12/12', app: '13/12', rej: [['R-SAG-011986/26', '01/12', '02/12', 'Defects 18 (max. 12)'], ['R-SAG-012010/26', '08/12', '09/12', 'Moisture 12.7% (max. 12.5%)']], asked: 1, askedWhen: '15/12', ago: '6 d',
+        confirmedBase: true, nextBase: 'collect', stuffing: '22/12 14:00', stuffingDay: 'Mon 22/12', place: 'Armazém Eisa, Guarujá', confirmedBy: 'Anderson 19/12', ms: 'empty', msDate: '19/12',
+        history: [ { what: 'Stuffing confirmed', when: '19/12 11:05', detail: '22/12 14:00 · We collect', dot: '#15663f' }, { what: '1st request', when: '15/12 08:55', detail: 'Reply read 18/12', dot: '#999' } ] }),
+      R('Dec 26', '43164/26', 'Ahold', 'IR0008994-1', 'SAG · NY 2/3 SC 17/18', 'Eisa', '1,020', '3', 'Cap San Marco', '03/01', 'HLCU 8820154', 'SAG-012017/26', '0/3', { cup: '12/12', app: '13/12', rej: [['R-SAG-011987/26', '01/12', '02/12', 'Defects 16 (max. 12)'], ['R-SAG-012011/26', '08/12', '09/12', 'Cup: 1 cup fermented']], asked: 1, askedWhen: '15/12', ago: '6 d',
+        confirmedBase: true, nextBase: 'collect', stuffing: '22/12 14:00', stuffingDay: 'Mon 22/12', place: 'Armazém Eisa, Guarujá', confirmedBy: 'Anderson 19/12', ms: 'empty', msDate: '19/12' }),
+      R('Jan 27', '43235/26', 'Ahold', 'IR0009104-1', 'SAG · NY 2/3 SC 17/18', 'Comexim', '1,035', '3', 'MSC Ines', '20/01', 'MSCU 2618820', 'SAG-012040/26', '0/3', { cup: '11/12', app: '12/12', checked: true }),
+      R('Jan 27', '43236/26', 'Ahold', 'IR0009105-1', 'SAG · NY 2/3 SC 17/18', 'Comexim', '1,035', '3', 'MSC Ines', '20/01', 'MSCU 2618820', 'SAG-012041/26', '0/3', { cup: '11/12', app: '12/12', checked: true }),
+      R('Jan 27', '43237/26', 'Ahold', 'IR0009106-1', 'SAG · NY 2/3 SC 17/18', 'Comexim', '1,050', '3', 'not set', '27/01', 'booking pending', 'SAG-012056/26', '0/3', { cup: '17/12', app: '18/12', checked: true }),
+      R('Dec 26', '43238/26', 'Ahold', 'IR0009121-1', 'SAP · NY 3/4 SC 14/16', 'Volcafe (Veloso)', '1,080', '3', 'MSC Sofia', '29/12', 'MSCU 2609981', 'SAP-012045/26', '0/3', { cup: '10/12', app: '11/12', asked: 2, askedWhen: '17/12', ago: '4 d' }),
+      R('Jan 27', '43254/26', 'Ahold', 'IR0009267-1', 'SAK · NY 2/3 SC 15/16', 'Eisa', '1,080', '3', 'MSC Paola', '14/01', 'MSCU 2614477', 'SAK-012054/26', '0/3', { cup: '17/12', app: '18/12', rej: [['R-SAK-012046/26', '11/12', '12/12', 'Screen 15/16 at 77% (min. 80%)']], ms: 'empty', msDate: '20/12' }),
+      R('Jan 27', '43255/26', 'Ahold', 'IR0009268-1', 'SAK · NY 2/3 SC 15/16', 'Eisa', '1,080', '3', 'MSC Paola', '14/01', 'MSCU 2614477', 'SAK-012055/26', '0/3', { cup: '17/12', app: '18/12', rej: [['R-SAK-012047/26', '11/12', '12/12', 'Cup: 1 cup riado']], asked: 1, askedWhen: '19/12', ago: '2 d', ms: 'empty', msDate: '20/12',
+        read: true, stuffing: '23/12 08:00', stuffingDay: 'Tue 23/12', rDate: '23/12/2026', rTime: '08:00', place: 'Armazém Eisa, Guarujá', replyFrom: 'Eisa logistics desk', replyWhen: 'Sat 20/12 15:42',
+        quoteA: 'Bom dia Anderson, referente ao contrato 43255/26 ', quoteMark: 'a estufagem será dia 23/12 às 08h no nosso armazém em Guarujá', quoteB: ', 3 containers. Abs.',
+        history: [ { what: 'Reply read', when: '20/12 15:42', detail: 'Stuffing 23/12 08:00, Guarujá. Waiting for your check.', dot: '#d08a00' }, { what: '1st request', when: '19/12 09:14', detail: 'Anderson to 2 Eisa QC contacts, cc head office', dot: '#999' } ] }),
+      R('Jan 27', '43256/26', 'Ahold', 'IR0009269-1', 'SAK · NY 2/3 SC 15/16', 'Eisa', '1,440', '4', 'MSC Paola', '14/01', 'MSCU 2614477', 'SAK-012058/26', '0/4', { cup: '17/12', app: '18/12', asked: 1, askedWhen: '19/12', ago: '2 d', ms: 'empty', msDate: '20/12' }),
+      R('Jan 27', '43301/26', 'Blaser', 'BT-26-0412', 'Dulce · NY 2/3 SC 16/18', 'Ipanema', '640', '2', 'Santos Express', '10/01', 'HLCU 8831207', 'DUL-000214/26', '0/2', { cup: '15/12', app: '16/12', }),
+      R('Jan 27', '43302/26', 'Blaser', 'BT-26-0413', 'Dulce · NY 2/3 SC 16/18', 'Ipanema', '640', '2', 'Santos Express', '10/01', 'HLCU 8831207', 'DUL-000215/26', '0/2', { cup: '15/12', app: '16/12', asked: 1, askedWhen: '19/12', ago: '2 d' }),
+      R('Jan 27', '4500012345', "Dunkin'", '—', 'Fine Cup SC 17/18', 'Cooxupé', '640', '2', '', '—', '', 'DNK-000731/26', '0/2', { cup: '09/12', app: '10/12', noSysBase: true, asked: 2, askedWhen: '16/12', ago: '5 d' }),
+      R('Jan 27', '4500012399', "Dunkin'", '—', 'Fine Cup SC 16/18', 'Minasul', '320', '1', '', '—', '', 'DNK-000744/26', '0/1', { cup: '08/12', app: '09/12', noSysBase: true, asked: 1, askedWhen: '15/12', ago: '6 d',
+        confirmedBase: true, nextBase: 'send', stuffing: '19/12 10:00', stuffingDay: 'Fri 19/12', place: 'Minasul, Varginha', confirmedBy: 'Anderson 17/12',
+        history: [ { what: 'Asked to send the SS', when: '19/12 16:40', detail: '1st request · no reply yet', dot: '#999' }, { what: 'Stuffing confirmed', when: '17/12 09:20', detail: '19/12 10:00 Varginha · They send', dot: '#15663f' }, { what: '1st request', when: '15/12 11:02', detail: 'Reply read 16/12', dot: '#999' } ] }),
+    ];
+    const rows = base.map((b) => {
+      const confirmed = !!(b.confirmedBase || st.confirmed[b.contract]);
+      const next = st.next[b.contract] || b.nextBase || null;
+      const isRead = !!b.read && !confirmed;
+      let group = b.asked === 0 ? 'ask' : 'waiting';
+      if (isRead) group = 'check';
+      if (confirmed) group = next === 'collect' ? 'pickup' : next === 'send' ? 'send' : 'check';
+      const hasSys = !b.noSysBase;
+      const atShipper = !confirmed && !isRead && b.ms === 'empty';
+      const history = b.history || (b.asked === 0 ? [] : [{ what: ord[b.asked] + ' request', when: b.askedWhen, detail: 'No reply yet', dot: b.asked >= 3 ? '#c0392b' : '#999' }].concat(
+        b.asked > 1 ? [{ what: 'Earlier requests', when: (b.asked - 1) + ' sent', detail: 'No reply', dot: '#ccc' }] : []));
+      const nextN = b.asked + 1;
+      const rej = b.rej || [];
+      const pssList = rej.map((x, k) => ({ n: ord[k + 1], cert: x[0], cupped: x[1], decided: x[2], reason: x[3], verdict: 'Rejected', verdictLower: 'rejected', chipBg: '#fdecea', chipFg: '#a51d12' }))
+        .concat([{ n: ord[rej.length + 1], cert: b.pss, cupped: b.cup, decided: b.app, reason: '', verdict: 'Approved', verdictLower: 'approved', chipBg: '#e6f2ec', chipFg: '#15663f' }]);
+      const pssSummary = rej.length ? 'Approved on ' + ord[rej.length + 1] + ' sample' : 'Approved on 1st sample';
+      const stuffLine = confirmed ? 'stuffing ' + b.stuffing + (next === 'collect' ? ', we collect' : next === 'send' ? ', they send' : '') : isRead ? 'stuffing date read, to check' : b.asked ? ord[b.asked] + ' request ' + b.askedWhen : 'stuffing date not asked yet';
+      const r = Object.assign({}, b, {
+        hasSys, noSys: !hasSys, isRead, isConfirmed: confirmed, atShipper, isNone: !confirmed && !isRead && !atShipper,
+        collect: confirmed && next === 'collect', send: confirmed && next === 'send', undecided: confirmed && !next,
+        notCollect: !(confirmed && next === 'collect'), notSend: !(confirmed && next === 'send'),
+        nextLabel: next === 'collect' ? 'collect' : next === 'send' ? 'send' : 'collect or send?',
+        never: b.asked === 0, urgent: b.asked >= 3, askedPlain: b.asked > 0 && b.asked < 3, nth: ord[b.asked] || (b.asked + 'th'),
+        msLong: b.ms === 'empty' ? 'Empty at shipper since ' + b.msDate : 'Not at shipper yet', confirmedBy: b.confirmedBy || 'Anderson, just now',
+        askLabel: b.asked === 0 ? 'Ask for stuffing date' : 'Ask again (' + (ord[nextN] || nextN + 'th') + (nextN >= 3 ? ', URGENT)' : ')'),
+        history, group, checked: !!b.checked, pssList, pssSummary, stuffLine,
+      });
+      r.bg = st.open && st.sel === b.contract ? '#e9f4ee' : 'transparent';
+      r.pick = () => this.setState({ sel: b.contract, open: true });
+      r.hoverIn = () => this.setState({ hov: b.contract });
+      return r;
+    });
+    const segDefs = [['ask', 'To ask'], ['waiting', 'Waiting reply'], ['check', 'Check reply'], ['pickup', 'Pickups'], ['send', 'They send'], ['all', 'All']];
+    const segs = segDefs.map(([key, label]) => ({
+      label, n: key === 'all' ? rows.length : rows.filter((r) => r.group === key).length,
+      active: st.seg === key, idle: st.seg !== key, pick: () => this.setState({ seg: key }),
+    }));
+    const shown = st.seg === 'all' ? rows : rows.filter((r) => r.group === st.seg);
+    const sel = rows.find((r) => r.contract === st.sel) || rows[0];
+    const hi = shown.findIndex((r) => r.contract === st.hov);
+    let hov = null;
+    if (hi >= 0) {
+      const h = shown[hi];
+      const est = 150 + h.pssList.reduce((a, p) => a + (p.reason ? 52 : 38), 0);
+      const rowTop = 132 + hi * 33;
+      const below = rowTop + 35;
+      hov = Object.assign({}, h, { top: below + est > 692 ? Math.max(8, rowTop - est - 2) : below });
+    }
+    return {
+      rows: shown, segs, sel, total: rows.length, open: st.open, hov: hov || sel, hovOn: !!hov,
+      hoverOut: () => this.setState({ hov: null }),
+      close: () => this.setState({ open: false }),
+      confirm: () => this.setState({ confirmed: Object.assign({}, st.confirmed, { [sel.contract]: true }) }),
+      setCollect: () => this.setState({ next: Object.assign({}, st.next, { [sel.contract]: 'collect' }) }),
+      setSend: () => this.setState({ next: Object.assign({}, st.next, { [sel.contract]: 'send' }) }),
+    };
+  }
+}
+</script>
+</body>
+</html>
