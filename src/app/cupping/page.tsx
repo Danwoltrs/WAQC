@@ -36,6 +36,18 @@ import { OCRValidationDialog } from '@/components/cupping/ocr-validation-dialog'
 import { CertificateEditDialog } from '@/components/cupping/certificate-edit-dialog'
 import { supabase } from '@/lib/supabase'
 import { sampleShortName } from '@/lib/sample-reference'
+import {
+  type CuppingAttribute,
+  type CuppingDefect,
+  type CuppingData,
+  classifyDefectAsTaint,
+  parseSavedDefects,
+  computerDefectBuckets,
+  buildScoreBody,
+  specHint,
+  isFlavorAttribute,
+  FLAVOR_DESCRIPTORS,
+} from '@/lib/cupping/lab-card'
 
 // Helper function to check if dark mode is active
 function isDarkMode(): boolean {
@@ -79,45 +91,6 @@ interface ClientQuality {
   custom_name?: string
   template_id: string
   cups_per_sample?: number
-}
-
-interface CuppingAttribute {
-  attribute: string
-  value: number | null
-}
-
-interface CuppingDefect {
-  id: string
-  name: string
-  cups_affected: number
-  intensity: number
-  is_taint: boolean
-}
-
-interface CuppingData {
-  sample_id: string
-  attributes: CuppingAttribute[]
-  defects: CuppingDefect[]
-}
-
-/**
- * Classify a defect as taint (true) or fault (false) at the given intensity.
- *
- * Honors the per-defect spec:
- *   - taint_range === null  → ALWAYS a fault (e.g. Phenol/rio, Hard/riado)
- *   - intensity in taint_range → taint
- *   - otherwise → fault
- *
- * Falls back to the legacy `intensity <= 3` heuristic only when no config
- * is available (e.g. defect not in the active template).
- */
-function classifyDefectAsTaint(
-  config: TaintFaultDefect | undefined,
-  intensity: number
-): boolean {
-  if (!config) return intensity <= 3
-  if (config.taint_range === null) return false
-  return intensity >= config.taint_range.min && intensity <= config.taint_range.max
 }
 
 // Helper component to handle URL search params with Suspense
@@ -604,33 +577,7 @@ function CuppingPageContent() {
 
         // Populate defects from saved taints/faults
         if (userScore.defects) {
-          const savedDefects: CuppingDefect[] = []
-
-          if (userScore.defects.taints && Array.isArray(userScore.defects.taints)) {
-            userScore.defects.taints.forEach((taint: any) => {
-              savedDefects.push({
-                id: `${Date.now()}-${Math.random()}`,
-                name: taint.name,
-                cups_affected: taint.cups_affected || 0,
-                intensity: taint.intensity || 1,
-                is_taint: true
-              })
-            })
-          }
-
-          if (userScore.defects.faults && Array.isArray(userScore.defects.faults)) {
-            userScore.defects.faults.forEach((fault: any) => {
-              savedDefects.push({
-                id: `${Date.now()}-${Math.random()}`,
-                name: fault.name,
-                cups_affected: fault.cups_affected || 0,
-                intensity: fault.intensity || 1,
-                is_taint: false
-              })
-            })
-          }
-
-          defaultCuppingData.defects = savedDefects
+          defaultCuppingData.defects = parseSavedDefects(userScore.defects)
         }
       }
 
@@ -758,7 +705,7 @@ function CuppingPageContent() {
 
     cuppingData.defects = cuppingData.defects.map(d => {
       if (d.id === defectId) {
-        const updatedDefect = { ...d, ...updates }
+        const updatedDefect = { ...d, ...updates, saved: undefined }
         // Re-classify when intensity changes, using the per-defect spec.
         // Defects with taint_range=null are always faults regardless of intensity.
         if (updates.intensity !== undefined) {
@@ -803,16 +750,13 @@ function CuppingPageContent() {
       const response = await fetch(`/api/samples/${activeSampleId}/cupping-score`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        body: JSON.stringify(buildScoreBody({
           attributes: cuppingData.attributes,
-          flavor_descriptor: flavorDesc || null,
-          defects: {
-            taints: cuppingData.defects.filter(d => d.is_taint),
-            faults: cuppingData.defects.filter(d => !d.is_taint)
-          },
-          cupping_comments: cuppingCommentsMap.get(activeSampleId) || null,
-          ...(sensoryPayload ? { sensory: sensoryPayload } : {})
-        })
+          flavorDescriptor: flavorDesc,
+          defects: computerDefectBuckets(cuppingData.defects),
+          comments: cuppingCommentsMap.get(activeSampleId) ?? null,
+          sensory: sensoryPayload ?? undefined,
+        }))
       })
 
       const data = await response.json()
@@ -1226,9 +1170,7 @@ function CuppingPageContent() {
             items={activeAttributes.map(({ attribute, scale, validation_rule }) => ({
               key: attribute,
               label: attribute,
-              hint: validation_rule
-                ? validation_rule.type === 'minimum' ? `Spec ≥${validation_rule.min_value}` : `Spec ${validation_rule.min_value}-${validation_rule.max_value}`
-                : null,
+              hint: specHint(validation_rule),
               scale,
               value: activeCuppingData?.attributes.find(a => a.attribute === attribute)?.value ?? null,
             }))}
@@ -1422,7 +1364,7 @@ function CuppingPageContent() {
                                   : `${validation_rule.min_value}-${validation_rule.max_value}`
                                 : null
 
-                              const isFlavorAttr = attribute.toLowerCase() === 'flavor' || attribute.toLowerCase() === 'flavor/bebida'
+                              const isFlavorAttr = isFlavorAttribute(attribute)
                               const increment = scoreStep(scale) ?? 1
 
                               const roundToIncrement = (v: number, inc: number): number => {
@@ -1507,7 +1449,7 @@ function CuppingPageContent() {
                                               <SelectValue placeholder="Descriptor..." />
                                             </SelectTrigger>
                                             <SelectContent>
-                                              {['Strong Rio', 'Rio', 'Rioy/Rio', 'Rioy', 'Hardish', 'Hard', 'Softish', 'Soft', 'S. Soft', 'Special'].map(desc => (
+                                              {FLAVOR_DESCRIPTORS.map(desc => (
                                                 <SelectItem key={desc} value={desc}>{desc}</SelectItem>
                                               ))}
                                             </SelectContent>
@@ -1618,7 +1560,7 @@ function CuppingPageContent() {
                                               <SelectValue placeholder="Descriptor..." />
                                             </SelectTrigger>
                                             <SelectContent>
-                                              {['Strong Rio', 'Rio', 'Rioy/Rio', 'Rioy', 'Hardish', 'Hard', 'Softish', 'Soft', 'S. Soft', 'Special'].map(desc => (
+                                              {FLAVOR_DESCRIPTORS.map(desc => (
                                                 <SelectItem key={desc} value={desc}>{desc}</SelectItem>
                                               ))}
                                             </SelectContent>
