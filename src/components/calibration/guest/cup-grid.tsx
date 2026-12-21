@@ -19,6 +19,10 @@ export interface CupGridProps {
   disabled?: boolean
   /** Defects this cupper added on other lots, offered again here. */
   added?: AddedDefect[]
+  /** The intensities offered for a form defect, in order. Default: whole steps from 1 to its maximum. */
+  intensityOptions?: (defect: CalibrationDefect) => number[]
+  /** Offer the "add a defect" cell (and the typed-defect form). Default true. */
+  allowAdd?: boolean
 }
 
 /** A defect a cupper added (not on the form), with the kind they chose. */
@@ -56,6 +60,9 @@ export function CupDots({ cups, defects, value }: { cups: number; defects: Calib
   )
 }
 
+/** 1…max: the added-defect strip's intensities. */
+const upTo = (max: number) => Array.from({ length: max }, (_, k) => k + 1)
+
 /** Width assumed before the phone is measured: a 390 px phone less the page padding. */
 const ASSUMED_WIDTH = 358
 
@@ -69,7 +76,7 @@ const ASSUMED_WIDTH = 358
  * so the state never rests on colour alone. Tapping a cup opens the defect
  * panel.
  */
-export function CupGrid({ cups, layout, defects, value, onChange, disabled, added = [] }: CupGridProps) {
+export function CupGrid({ cups, layout, defects, value, onChange, disabled, added = [], intensityOptions = intensityChoices, allowAdd = true }: CupGridProps) {
   const i = useI18n()
   const [open, setOpen] = useState<number | null>(null)
   // The defect showing its intensities; the "add a defect" cell and what is typed in it
@@ -127,7 +134,7 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled, adde
   ]
 
   // Three to a line; "add a defect" fills what is left of the last one
-  const cells: Cell[] = [...defectRows.map((row) => ({ type: 'defect' as const, row })), { type: 'add', span: 3 - (defectRows.length % 3) }]
+  const cells: Cell[] = [...defectRows.map((row) => ({ type: 'defect' as const, row })), ...(allowAdd ? [{ type: 'add' as const, span: 3 - (defectRows.length % 3) }] : [])]
   const gridRows: Cell[][] = []
   let used = 3
   for (const c of cells) {
@@ -286,7 +293,8 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled, adde
                           <p className="mb-1.5 text-[12px] text-muted-foreground">{openRow.label}</p>
                           <IntensityStrip
                             label={`${openRow.label}: ${i.t('intensity')}`}
-                            max={openRow.def ? intensityChoices(openRow.def).length : addedMax}
+                            values={openRow.def ? intensityOptions(openRow.def) : upTo(addedMax)}
+                            wrap={openRow.def ? intensityOptions !== intensityChoices : false}
                             kindOf={(n) => (openRow.def ? defectKind(openRow.def, n) : openRow.kind ?? 'fault')}
                             value={current?.defect === openRow.name ? current.intensity : null}
                             onPick={(n) => choose(shown, openRow, n)}
@@ -327,7 +335,7 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled, adde
                           </div>
                           <IntensityStrip
                             label={`${draftName ?? i.t('add_defect')}: ${i.t('intensity')}`}
-                            max={addedMax}
+                            values={upTo(addedMax)}
                             kindOf={() => draft.kind}
                             value={null}
                             disabled={!draftName}
@@ -359,9 +367,11 @@ export function CupGrid({ cups, layout, defects, value, onChange, disabled, adde
  * A defect's intensities on one line, each cell tinted amber (taint) or red
  * (fault); the chosen one filled. Choosing saves the cup.
  */
-function IntensityStrip({ label, max, kindOf, value, onPick, disabled }: {
+function IntensityStrip({ label, values, wrap, kindOf, value, onPick, disabled }: {
   label: string
-  max: number
+  values: number[]
+  /** Wrap after eight to a line (a long list of steps). */
+  wrap?: boolean
   kindOf: (n: number) => DefectKind
   value: number | null
   onPick: (n: number) => void
@@ -369,8 +379,8 @@ function IntensityStrip({ label, max, kindOf, value, onPick, disabled }: {
 }) {
   const i = useI18n()
   return (
-    <div role="group" aria-label={label} className="grid gap-1" style={{ gridTemplateColumns: `repeat(${max}, minmax(0, 1fr))` }}>
-      {Array.from({ length: max }, (_, k) => k + 1).map((n) => {
+    <div role="group" aria-label={label} className="grid gap-1" style={{ gridTemplateColumns: `repeat(${wrap ? Math.min(8, values.length) : values.length}, minmax(0, 1fr))` }}>
+      {values.map((n) => {
         const kind = kindOf(n)
         const c = tint(kind)
         const on = value === n

@@ -19,6 +19,8 @@ export interface AttributeInputProps {
   disabled?: boolean
   /** Tapping the name opens the attribute in the score sheet. */
   onOpen?: () => void
+  /** The score fails the quality's rule: the box and a chosen yes/no read red. */
+  outOfSpec?: boolean
 }
 
 /**
@@ -104,7 +106,7 @@ function SwipeRange({ label, disabled, steps, index, empty, onStep }: {
  * offers a comma. Lands on the nearest quarter point of the scale as it is
  * typed and settles there when the box is left.
  */
-function ScoreBox({ scale, value, onChange, label, disabled, compact }: { scale: AttributeScaleType; value: number | null; onChange: (v: number | null) => void; label: string; disabled?: boolean; compact?: boolean }) {
+function ScoreBox({ scale, value, onChange, label, disabled, compact, outOfSpec }: { scale: AttributeScaleType; value: number | null; onChange: (v: number | null) => void; label: string; disabled?: boolean; compact?: boolean; outOfSpec?: boolean }) {
   const i = useI18n()
   const [text, setText] = useState<string | null>(null)
   const values = scaleValues(scale)
@@ -117,6 +119,7 @@ function ScoreBox({ scale, value, onChange, label, disabled, compact }: { scale:
       enterKeyHint="done"
       autoComplete="off"
       aria-label={label}
+      aria-invalid={outOfSpec || undefined}
       disabled={disabled}
       placeholder="–"
       value={text ?? (value === null ? '' : i.num(value))}
@@ -154,6 +157,7 @@ function ScoreBox({ scale, value, onChange, label, disabled, compact }: { scale:
       className={cn(
         'h-10 w-[4.5rem] shrink-0 rounded-xl border-[0.5px] border-border bg-background px-2 text-center text-[18px] font-semibold tabular-nums',
         compact && 'h-9 w-16 rounded-lg text-[16px]',
+        outOfSpec && 'text-[#ef4444]',
         'placeholder:text-muted-foreground focus:border-[#556b2f] focus:outline-none focus:ring-2 focus:ring-[#556b2f]/25 disabled:opacity-60',
       )}
     />
@@ -180,7 +184,7 @@ const STEP_BTN = 'grid h-10 w-10 shrink-0 place-items-center rounded-full border
  * is a pair. Tapping the name opens the score sheet (`onOpen`), the second
  * way in. Nothing is pre-filled: an untouched attribute stays unscored.
  */
-export function AttributeInput({ attribute, value, onChange, disabled, onOpen }: AttributeInputProps) {
+export function AttributeInput({ attribute, value, onChange, disabled, onOpen, outOfSpec }: AttributeInputProps) {
   const i = useI18n()
   const { scale } = attribute
   const label = i.form(attribute.attribute)
@@ -225,7 +229,7 @@ export function AttributeInput({ attribute, value, onChange, disabled, onOpen }:
             <button type="button" disabled={disabled || idx === 0} onClick={() => step(-1)} aria-label={`${label} −`} className={STEP_BTN}>
               <Minus className="h-4 w-4" />
             </button>
-            <ScoreBox scale={scale} value={value} onChange={onChange} label={label} disabled={disabled} />
+            <ScoreBox scale={scale} value={value} onChange={onChange} label={label} disabled={disabled} outOfSpec={outOfSpec} />
             <button type="button" disabled={disabled || idx === values.length - 1} onClick={() => step(1)} aria-label={`${label} +`} className={STEP_BTN}>
               <Plus className="h-4 w-4" />
             </button>
@@ -265,7 +269,7 @@ export function AttributeInput({ attribute, value, onChange, disabled, onOpen }:
               disabled={disabled}
               aria-pressed={value === v}
               onClick={() => onChange(value === v ? null : v)}
-              className={cn('min-h-[36px] min-w-[64px] rounded-full px-4 text-[13px] font-medium', value === v ? 'bg-background shadow-sm' : 'text-muted-foreground')}
+              className={cn('min-h-[36px] min-w-[64px] rounded-full px-4 text-[13px] font-medium', value === v ? 'bg-background shadow-sm' : 'text-muted-foreground', value === v && outOfSpec && 'text-[#ef4444]')}
             >
               {text}
             </button>
@@ -291,7 +295,7 @@ export function AttributeInput({ attribute, value, onChange, disabled, onOpen }:
           <button type="button" disabled={disabled || idx === 0} onClick={() => step(-1)} aria-label={`${label} −`} className={STEP_BTN}>
             <Minus className="h-4 w-4" />
           </button>
-          <ScoreBox scale={scale} value={value} onChange={onChange} label={label} disabled={disabled} />
+          <ScoreBox scale={scale} value={value} onChange={onChange} label={label} disabled={disabled} outOfSpec={outOfSpec} />
           <button type="button" disabled={disabled || idx === values.length - 1} onClick={() => step(1)} aria-label={`${label} +`} className={STEP_BTN}>
             <Plus className="h-4 w-4" />
           </button>
