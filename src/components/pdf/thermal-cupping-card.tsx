@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Image,
 } from '@react-pdf/renderer'
+import { QrWithNumber } from './qr-with-number'
 import { CvaAffectiveCardFace } from './cva-affective-card'
 
 /**
@@ -101,6 +102,7 @@ export interface ThermalCuppingCardData {
   num_cuppers: number // Number of cupper rows to show
   cuppers?: string[] // Optional pre-assigned cupper names
   qr_code: string // Data URL for QR code
+  lot_number?: number // The lot's number on its cupping table, printed in the middle of the QR
   logo_url?: string // Optional Wolthers logo
   is_cva?: boolean // Specialty CVA sample — prints on the SCA Affective card face
   template_id?: string // Quality template id, carried into the specialty QR payload
@@ -351,7 +353,11 @@ export const ThermalCuppingCardDocument: React.FC<
                 {card.logo_url && (
                   <Image src={card.logo_url} style={styles.logo} />
                 )}
-                <Image src={card.qr_code} style={styles.qrCode} />
+                {card.lot_number ? (
+                  <QrWithNumber src={card.qr_code} position={card.lot_number} size={60} />
+                ) : (
+                  <Image src={card.qr_code} style={styles.qrCode} />
+                )}
               </View>
               <View style={styles.headerInfo}>
                 <View style={styles.headerTopRow}>

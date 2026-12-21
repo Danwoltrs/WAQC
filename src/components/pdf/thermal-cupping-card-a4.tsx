@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Image,
 } from '@react-pdf/renderer'
+import { QrWithNumber } from './qr-with-number'
 import { ThermalCuppingCardData, AttributeForCard } from './thermal-cupping-card'
 import { CvaAffectiveCardFace } from './cva-affective-card'
 
@@ -356,7 +357,11 @@ export const ThermalCuppingCardA4Document: React.FC<
                     {card.logo_url && (
                       <Image src={card.logo_url} style={styles.logo} />
                     )}
-                    <Image src={card.qr_code} style={styles.qrCode} />
+                    {card.lot_number ? (
+                      <QrWithNumber src={card.qr_code} position={card.lot_number} size={50} />
+                    ) : (
+                      <Image src={card.qr_code} style={styles.qrCode} />
+                    )}
                   </View>
                   <View style={styles.headerInfo}>
                     {/* Contract numbers positioned absolutely so they don't push left column down */}

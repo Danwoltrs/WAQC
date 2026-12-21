@@ -1,5 +1,6 @@
 import React from 'react'
-import { Document, Image, Page, Path, StyleSheet, Svg, Text, View } from '@react-pdf/renderer'
+import { QrWithNumber } from './qr-with-number'
+import { Document, Page, Path, StyleSheet, Svg, Text, View } from '@react-pdf/renderer'
 
 /**
  * Calibration sample cards: A4, eight to a page (2 x 4), cut on the dashed
@@ -158,36 +159,6 @@ function Bands({ title, date }: { title: string; date: string }) {
 }
 
 /**
- * The QR with the sample number in a white box at its centre. The box covers
- * about 7% of the code, well inside what H error correction (30%) restores,
- * and clear of the three finder squares in the corners.
- */
-function QrWithNumber({ src, position, size }: { src: string; position: number; size: number }) {
-  const box = Math.round(size * 0.26)
-  return (
-    <View style={{ width: size, height: size, backgroundColor: '#ffffff' }}>
-      {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf images take no alt */}
-      <Image src={src} style={{ width: size, height: size }} />
-      <View
-        style={{
-          position: 'absolute',
-          left: (size - box) / 2,
-          top: (size - box) / 2,
-          width: box,
-          height: box,
-          backgroundColor: '#ffffff',
-          borderRadius: box * 0.18,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Text style={{ fontSize: box * (position > 9 ? 0.56 : 0.7), fontFamily: 'Times-Bold', color: INK, lineHeight: 1 }}>{position}</Text>
-      </View>
-    </View>
-  )
-}
-
-/**
  * The name's type size: as large as one line across the card allows (Times
  * Bold capitals run about 0.7 em a letter, plus the tracking), never below
  * NAME_MIN, where a very long name takes a second line.
@@ -206,7 +177,7 @@ function InfoCard({ card, title, date }: { card: CalibrationCardData; title: str
         {card.name && <Text style={[s.name, { fontSize: nameSize(card.name) }]}>{card.name}</Text>}
         <View style={{ flex: 1, flexDirection: 'row' }}>
           <View style={s.qrCol}>
-            <QrWithNumber src={card.qr} position={card.position} size={QR} />
+            <QrWithNumber src={card.qr} position={card.position} size={QR} ink={INK} />
           </View>
           <View style={s.info}>
             {card.grower && <Text style={s.grower}>{card.grower}</Text>}
@@ -232,7 +203,7 @@ function BlindCard({ card, title, date }: { card: CalibrationCardData; title: st
       <Cask />
       <Bands title={title} date={date} />
       <View style={[s.body, s.blindBody]}>
-        <QrWithNumber src={card.qr} position={card.position} size={116} />
+        <QrWithNumber src={card.qr} position={card.position} size={116} ink={INK} />
         <View style={s.blindSide}>
           <Text style={s.blindNo}>SAMPLE N°</Text>
           <Text style={s.blindNumber}>{card.position}</Text>
