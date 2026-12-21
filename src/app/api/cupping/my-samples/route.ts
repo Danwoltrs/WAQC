@@ -4,6 +4,8 @@ import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { CVA_SESSION_TYPE, excludeCvaScores, excludeCvaSessions } from '@/lib/cupping-protocol-scope'
 import { selectInChunks } from '@/lib/supabase-in-chunks'
 import { isGradingFinalized } from '@/lib/cupping/awaiting-grading'
+import { preCertificateLockedIds } from '@/lib/pre-certificate-lock'
+import { scoreLockFor } from '@/lib/cupping/score-lock'
 import { resolveSampleSpecs } from '@/lib/quality-spec/resolve'
 import type { ResolvedSpec } from '@/lib/quality-spec/types'
 
@@ -222,6 +224,9 @@ export async function GET(request: NextRequest) {
         status,
         quality_spec_id,
         created_at,
+        locked,
+        scanned_at,
+        certificate_generated_at,
         client:companies!samples_client_id_fkey(id, name, company:name, fantasy_name),
         exporter:companies!samples_exporter_id_fkey(
           id,
@@ -297,12 +302,16 @@ export async function GET(request: NextRequest) {
     // the grading and cupping saves pin.
     const specs = await resolveSampleSpecs(queue.map((s: any) => s.id))
 
+    // Whether the save route would refuse each lot's scores, for the whole queue.
+    const preLocked = await preCertificateLockedIds(supabaseAdmin as any, queue.map((s: any) => s.id))
+
     // Add scoring status to each sample
     const samplesWithStatus = queue.map((sample: any) => ({
       ...sample,
       quality_spec: qualitySpecPayload(specs.get(sample.id)),
       session_ids: sampleSessionMap.get(sample.id) || [],
       has_user_score: scoredSampleIds.has(sample.id),
+      score_lock: scoreLockFor(sample, preLocked.has(sample.id)),
       cupper_id: user.id // Include current user's ID for reference
     }))
 

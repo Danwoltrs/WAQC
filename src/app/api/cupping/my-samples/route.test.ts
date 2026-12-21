@@ -19,6 +19,9 @@ vi.mock('@supabase/supabase-js', () => ({
 const spec = vi.hoisted(() => ({ resolveSampleSpec: vi.fn(), resolveSampleSpecs: vi.fn() }))
 vi.mock('@/lib/quality-spec/resolve', () => spec)
 
+const preCert = vi.hoisted(() => ({ preCertificateLockedIds: vi.fn(async (_db: unknown, _ids: string[]) => new Set<string>()) }))
+vi.mock('@/lib/pre-certificate-lock', () => preCert)
+
 import { GET } from './route'
 
 type Row = Record<string, any>
@@ -88,6 +91,7 @@ const trackingNumbers = async (res: Response) =>
 describe('GET /api/cupping/my-samples', () => {
   beforeEach(() => {
     spec.resolveSampleSpecs.mockReset().mockResolvedValue(new Map())
+    preCert.preCertificateLockedIds.mockReset().mockResolvedValue(new Set())
   })
 
   it('the grading surface lists a specialty lot that sits only on the caller\'s CVA roster', async () => {

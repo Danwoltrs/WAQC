@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase-server'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { computeContentLock } from '@/lib/sample-edit-permissions'
+import { SCORE_LOCK_PREFIX } from '@/lib/cupping/score-lock'
 import { excludeCvaScores, excludeCvaSessions } from '@/lib/cupping-protocol-scope'
 import { loadSampleSensoryConfig } from '@/lib/sensory/load-config'
 import { sanitizePicks, CUPPER_PICK_CAP, isMissingColumnError } from '@/lib/sensory'
@@ -60,7 +61,7 @@ export async function POST(
       const scoreLock = await withPreCertificateLock(supabaseAdmin as any, [sampleId], computeContentLock(lockSample))
       if (scoreLock.contentLocked) {
         return NextResponse.json(
-          { error: `Cupping scores are locked and cannot be edited. ${scoreLock.message}` },
+          { error: `${SCORE_LOCK_PREFIX} ${scoreLock.message}` },
           { status: 423 }
         )
       }

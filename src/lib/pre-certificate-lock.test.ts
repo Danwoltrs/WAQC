@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { hasPreCertificate, withPreCertificateLock } from './pre-certificate-lock'
+import { hasPreCertificate, preCertificateLockedIds, withPreCertificateLock } from './pre-certificate-lock'
 import { computeContentLock } from './sample-edit-permissions'
 
 type Row = { id: string; lab_source_sample_id: string | null }
@@ -27,6 +27,9 @@ const db = (opts: {
         is: (...a: unknown[]) => (calls.push([table, 'is', ...a]), q),
         limit: async () => ({ data: opts.certificates ?? [], error: opts.certificatesError ?? null }),
         then: (res: (v: unknown) => unknown) => {
+          if (table === 'certificates') {
+            return Promise.resolve({ data: opts.certificates ?? [], error: opts.certificatesError ?? null }).then(res)
+          }
           if (opts.samplesError) return Promise.resolve({ data: null, error: opts.samplesError }).then(res)
           const ids = (filters.id as string[] | undefined) ?? null
           const labs = (filters.lab_source_sample_id as string[] | undefined) ?? null
@@ -96,5 +99,31 @@ describe('the pre-certificate lock', () => {
     expect(await hasPreCertificate(db({ samplesError: { code: '08006' } }) as never, ['lab'])).toBe(true)
     expect(await hasPreCertificate({ from: () => { throw new Error('boom') } } as never, ['lab'])).toBe(true)
     quiet.mockRestore()
+  })
+})
+
+describe('preCertificateLockedIds', () => {
+  const two = [...lot, { id: 'lab2', lab_source_sample_id: null }]
+  it('locks every lot whose contract group holds a pre-certificate', async () => {
+    const d = db({ samples: two, certificates: [{ sample_id: 'sib1' }] })
+    expect(await preCertificateLockedIds(d as never, ['lab', 'lab2'])).toEqual(new Set(['lab']))
+  })
+  it('asks the certificates once, for every group member', async () => {
+    const d = db({ samples: two, certificates: [] })
+    await preCertificateLockedIds(d as never, ['lab', 'lab2'])
+    expect(d.calls.filter((c) => c[0] === 'certificates' && c[2] === 'sample_id')).toHaveLength(1)
+    expect(certIds(d)).toEqual(['lab', 'lab2', 'sib1', 'sib2'])
+  })
+  it('fails closed on a failed read', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await preCertificateLockedIds(db({ samplesError: { code: 'X' } }) as never, ['lab', 'lab2'])).toEqual(new Set(['lab', 'lab2']))
+    quiet.mockRestore()
+  })
+  it('treats a database without the setting as unlocked', async () =>
+    expect(await preCertificateLockedIds(db({ samples: two, certificatesError: { code: '42703' } }) as never, ['lab'])).toEqual(new Set()))
+  it('reads nothing for no lots', async () => {
+    const d = db({})
+    expect(await preCertificateLockedIds(d as never, [])).toEqual(new Set())
+    expect(d.calls).toHaveLength(0)
   })
 })

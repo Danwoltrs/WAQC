@@ -78,3 +78,52 @@ export async function withPreCertificateLock(
     message: PRE_CERTIFICATE_LOCK_MESSAGE,
   }
 }
+
+/**
+ * `hasPreCertificate` for a whole queue, in three reads: the lots' own rows,
+ * their contract-group members, and one certificates read over every member.
+ * Returns the ids whose group holds a standby certificate that is not voided.
+ * A missing column answers none; any other failed read locks every id.
+ */
+export async function preCertificateLockedIds(db: SupabaseClient<any>, sampleIds: string[]): Promise<Set<string>> {
+  const ids = [...new Set(sampleIds.filter((id) => typeof id === 'string' && id.length > 0))]
+  if (ids.length === 0) return new Set()
+  try {
+    const own = await (db as any).from('samples').select('id, lab_source_sample_id').in('id', ids)
+    if (own.error) throw own.error
+    const labOf = new Map<string, string>(ids.map((id) => [id, id]))
+    for (const r of (own.data ?? []) as Array<{ id: string; lab_source_sample_id: string | null }>) {
+      labOf.set(r.id, r.lab_source_sample_id ?? r.id)
+    }
+    const labIds = [...new Set(labOf.values())]
+    const members = await (db as any).from('samples').select('id, lab_source_sample_id').in('lab_source_sample_id', labIds)
+    if (members.error) throw members.error
+    // lab unit -> every member of its group (the unit itself and its siblings)
+    const groups = new Map<string, Set<string>>(labIds.map((l) => [l, new Set([l])]))
+    for (const m of (members.data ?? []) as Array<{ id: string; lab_source_sample_id: string | null }>) {
+      if (m.lab_source_sample_id) groups.get(m.lab_source_sample_id)?.add(m.id)
+    }
+    const allIds = [...new Set([...ids, ...[...groups.values()].flatMap((g) => [...g])])]
+    const certs = await (db as any)
+      .from('certificates')
+      .select('sample_id')
+      .in('sample_id', allIds)
+      .not('standby_at', 'is', null)
+      .is('voided_at', null)
+    if (certs.error) {
+      if (isMissingColumn(certs.error)) return new Set()
+      console.error('[pre-certificate-lock] could not read the certificates; treating the lots as locked:', certs.error)
+      return new Set(ids)
+    }
+    const certified = new Set(((certs.data ?? []) as Array<{ sample_id: string }>).map((c) => c.sample_id))
+    const locked = new Set<string>()
+    for (const id of ids) {
+      const group = groups.get(labOf.get(id)!)
+      if (certified.has(id) || (group && [...group].some((g) => certified.has(g)))) locked.add(id)
+    }
+    return locked
+  } catch (error) {
+    console.error('[pre-certificate-lock] could not read the lots; treating them as locked:', error)
+    return new Set(ids)
+  }
+}
