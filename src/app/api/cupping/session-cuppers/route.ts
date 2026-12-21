@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase-server'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
+import { selectInChunks } from '@/lib/supabase-in-chunks'
 import { loadCardTables, type CardTable } from '@/lib/cupping/card-table'
 import { pickRosterSession, type GuestCupper, type RosterSessionRow } from '@/lib/cupping/roster'
 
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const sampleIds = request.nextUrl.searchParams.getAll('sample_ids')
+    const sampleIds = [...new Set(request.nextUrl.searchParams.getAll('sample_ids'))]
     if (sampleIds.length === 0) {
       return NextResponse.json({ cuppers: [], guests: [], tables: {} })
     }
@@ -38,7 +39,14 @@ export async function GET(request: NextRequest) {
     let tables: Record<string, CardTable> = {}
     let tablesError = false
     try {
-      tables = Object.fromEntries(await loadCardTables(supabaseAdmin, sampleIds))
+      // The service-role read sees every session, so it only gets lots the caller's own (RLS) client can read.
+      const { data: readable, error: readableError } = await selectInChunks<{ id: string }>(
+        sampleIds,
+        (chunk) => (supabase as any).from('samples').select('id').in('id', chunk)
+      )
+      if (readableError) throw new Error(readableError.message ?? 'Could not read samples')
+      const readableIds = (readable ?? []).map((r) => r.id)
+      tables = Object.fromEntries(await loadCardTables(supabaseAdmin, readableIds))
     } catch (error) {
       console.error('Error fetching cupping tables:', error)
       tablesError = true
