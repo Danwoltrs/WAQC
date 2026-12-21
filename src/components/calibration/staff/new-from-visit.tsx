@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { staffApi } from './api'
@@ -13,6 +13,8 @@ export function NewFromVisit() {
   const visit = useSearchParams().get('visit')
   const [draft, setDraft] = useState<TripDraft | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // The form closes itself after a create; that must not undo the push to the new session.
+  const created = useRef(false)
 
   useEffect(() => {
     if (!visit) {
@@ -50,7 +52,7 @@ export function NewFromVisit() {
     <SessionFormDialog
       open
       onOpenChange={(o) => {
-        if (!o) router.push('/calibration')
+        if (!o && !created.current) router.push('/calibration')
       }}
       mode="create"
       initial={initial}
@@ -59,6 +61,7 @@ export function NewFromVisit() {
           method: 'POST',
           body: JSON.stringify({ ...v, trip_id: draft.trip_id, trip_plan_item_id: draft.trip_plan_item_id }),
         })
+        created.current = true
         router.push(`/calibration/${r.id}`)
       }}
     />

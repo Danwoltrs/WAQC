@@ -27,6 +27,11 @@ describe('SampleDialog kept photos', () => {
     expect(onRemoveKept).toHaveBeenCalledWith('p1')
   })
 
+  it('gives the kept-photo remove button a bigger tap target on touch screens', () => {
+    setup()
+    expect(screen.getByRole('button', { name: /remove kept photo/i }).className).toContain('coarse:h-7 coarse:w-7')
+  })
+
   it('submits the values and no new photos', async () => {
     const { onSubmit, initial } = setup()
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }))

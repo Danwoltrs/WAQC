@@ -68,12 +68,20 @@ export function SessionDetailView({ id: ref }: { id: string }) {
     idRef.current = ref
     slugRef.current = null
     knownCuppers.current = null
+    photosFor.current = null
     setSid(null)
     setD(null)
   }, [ref])
 
   // Who was at the table at the last look, to say who has joined since
   const knownCuppers = useRef<Set<string> | null>(null)
+  const photosFor = useRef<string | null>(null)
+  const loadPhotos = useCallback((sessionId: string = idRef.current) => {
+    photosFor.current = sessionId
+    return staffApi<{ photos: Record<string, LabelPhotoView[]> }>(`/api/calibration/sessions/${sessionId}/photos`)
+      .then((r) => setPhotos(r.photos ?? {}))
+      .catch(() => {})
+  }, [])
   const load = useCallback(async () => {
     try {
       const next = await staffApi<SessionDetail>(`/api/calibration/sessions/${encodeURIComponent(idRef.current)}`)
@@ -90,14 +98,14 @@ export function SessionDetailView({ id: ref }: { id: string }) {
       knownCuppers.current = new Set(next.participants.map((p) => p.id))
       setD(next)
       setError(null)
-      // label photos are an extra: the page works without them
-      staffApi<{ photos: Record<string, LabelPhotoView[]> }>(`/api/calibration/sessions/${next.session.id}/photos`)
-        .then((r) => setPhotos(r.photos ?? {}))
-        .catch(() => {})
+      // Label photos are an extra: the page works without them. Fetched on the
+      // first look and after this page changes a lot or a photo, not on the poll
+      // (each call signs fresh URLs, so every photo would download again).
+      if (photosFor.current !== next.session.id) void loadPhotos(next.session.id)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load the session')
     }
-  }, [toast])
+  }, [toast, loadPhotos])
 
   useEffect(() => {
     load()
@@ -382,7 +390,10 @@ export function SessionDetailView({ id: ref }: { id: string }) {
                 body: `${s.name} and every score on it are removed. The lots after it move up a number, so reprint the cards.`,
                 action: 'Delete',
                 destructive: true,
-                run: () => act(() => staffApi(`/api/calibration/sessions/${id}/samples/${s.id}`, { method: 'DELETE' }), 'Lot deleted'),
+                run: () => act(async () => {
+                  await staffApi(`/api/calibration/sessions/${id}/samples/${s.id}`, { method: 'DELETE' })
+                  void loadPhotos(id)
+                }, 'Lot deleted'),
               })}
             />
           )}
@@ -501,7 +512,7 @@ export function SessionDetailView({ id: ref }: { id: string }) {
           const sample = sampleEdit?.sample
           if (!sample) return
           await staffApi(`/api/calibration/sessions/${id}/samples/${sample.id}/photos/${photoId}`, { method: 'DELETE' })
-          await load()
+          await Promise.all([load(), loadPhotos(id)])
         }}
         onSubmit={async (v, newPhotos) => {
           let lotId: string | undefined
@@ -521,7 +532,7 @@ export function SessionDetailView({ id: ref }: { id: string }) {
               toast({ title: 'Lot saved, but its label photos could not be kept', variant: 'destructive' })
             }
           }
-          await load()
+          await Promise.all([load(), loadPhotos(id)])
         }}
       />
 

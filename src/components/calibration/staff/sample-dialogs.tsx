@@ -164,7 +164,7 @@ export function SampleDialog({
                   <button
                     type="button"
                     aria-label="Remove kept photo"
-                    className="absolute right-0 top-0 grid h-5 w-5 place-items-center rounded-bl bg-background/85 text-muted-foreground hover:text-foreground"
+                    className="absolute right-0 top-0 grid h-5 w-5 place-items-center coarse:h-7 coarse:w-7 rounded-bl bg-background/85 text-muted-foreground hover:text-foreground"
                     onClick={() => { setError(null); void onRemoveKept?.(k.id)?.catch((e) => setError(e instanceof Error ? e.message : 'Could not remove the photo')) }}
                   >
                     <X className="h-3 w-3" />
