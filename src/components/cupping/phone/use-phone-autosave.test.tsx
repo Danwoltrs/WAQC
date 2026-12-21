@@ -1,0 +1,355 @@
+import { useState } from 'react'
+import { act, cleanup, renderHook } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { CuppingScoreBody } from '@/lib/cupping/lab-card'
+import { readLocalCard, writeLocalCard, type LocalCard } from './local-card'
+import {
+  usePhoneAutosave,
+  type AutosaveLot,
+  type PhoneAutosaveConfig,
+} from './use-phone-autosave'
+
+interface LotState {
+  score: number | null
+  finished: boolean
+}
+
+/** The page's maps, mutated in place as the page does. */
+let state: Record<string, LotState>
+
+const bodyFor = (id: string): CuppingScoreBody | null =>
+  state[id]
+    ? {
+        attributes: [{ attribute: 'Body', value: state[id].score }],
+        flavor_descriptor: null,
+        defects: { taints: [], faults: [] },
+      }
+    : null
+
+const cardFor = (id: string): LocalCard | null =>
+  state[id]
+    ? {
+        v: 1,
+        attributes: { Body: state[id].score },
+        flavor_descriptor: null,
+        defects: [],
+        comments: null,
+        sensory: null,
+        updated_at: '2026-12-21T10:00:00.000Z',
+      }
+    : null
+
+const fetchMock = vi.fn()
+const ok = () => ({ ok: true, status: 200, json: async () => ({}) }) as Response
+const answer = (status: number, body: unknown) =>
+  ({ ok: false, status, json: async () => body }) as Response
+
+function deferred() {
+  let resolve!: (res: Response) => void
+  const promise = new Promise<Response>((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
+}
+
+const lot = (id: string, over: Partial<AutosaveLot> = {}): AutosaveLot => ({
+  id,
+  hasServerRow: false,
+  lock: null,
+  ...over,
+})
+
+function setup(lots: AutosaveLot[]) {
+  const restore = vi.fn()
+  const config: PhoneAutosaveConfig = {
+    cupperId: 'me',
+    lots,
+    bodyFor,
+    localCardFor: cardFor,
+    finished: (id) => state[id]?.finished ?? false,
+    restore,
+  }
+  const hook = renderHook(() => usePhoneAutosave(config))
+  return { ...hook, restore }
+}
+
+/** Advance the clock and settle every pending fetch, inside act. */
+const flush = (ms = 0) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+
+const init = (call: number) => fetchMock.mock.calls[call][1] as RequestInit
+const sentBody = (call: number) => JSON.parse(String(init(call).body)) as CuppingScoreBody
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  localStorage.clear()
+  fetchMock.mockReset()
+  fetchMock.mockResolvedValue(ok())
+  vi.stubGlobal('fetch', fetchMock)
+  state = { a: { score: 7, finished: false }, b: { score: 6, finished: false } }
+})
+
+afterEach(() => {
+  cleanup()
+  Reflect.deleteProperty(document, 'visibilityState')
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+describe('usePhoneAutosave', () => {
+  it('keeps an unfinished card on the phone', async () => {
+    const { result } = setup([lot('a')])
+    act(() => result.current.changed('a'))
+    await flush(10_000)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(readLocalCard('me', 'a')).toEqual(cardFor('a'))
+    expect(result.current.stateOf('a')).toBe('local')
+  })
+
+  it('sends the card the moment it is finished, without waiting', async () => {
+    const { result } = setup([lot('a')])
+    act(() => result.current.changed('a'))
+    expect(readLocalCard('me', 'a')).not.toBeNull()
+
+    state.a = { score: 8, finished: true }
+    act(() => result.current.changed('a'))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, req] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/samples/a/cupping-score')
+    expect(req.method).toBe('POST')
+    expect(req.keepalive).toBe(false)
+    expect(JSON.parse(String(req.body))).toEqual(bodyFor('a'))
+
+    await flush()
+    expect(readLocalCard('me', 'a')).toBeNull()
+    expect(result.current.stateOf('a')).toBe('saved')
+  })
+
+  it('saves a lot with a server row 600 ms after the last change', async () => {
+    const { result } = setup([lot('a', { hasServerRow: true })])
+    act(() => result.current.changed('a'))
+    expect(result.current.stateOf('a')).toBe('saving')
+    await flush(300)
+    act(() => result.current.changed('a'))
+    await flush(599)
+    expect(fetchMock).not.toHaveBeenCalled()
+    await flush(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(result.current.stateOf('a')).toBe('saved')
+    expect(readLocalCard('me', 'a')).toBeNull()
+  })
+
+  it('reads the lot when the save goes out, not when it changed', async () => {
+    const { result } = setup([lot('a', { hasServerRow: true })])
+    act(() => result.current.changed('a'))
+    state.a.score = 9
+    await flush(600)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(sentBody(0).attributes[0].value).toBe(9)
+  })
+
+  it('reads the edit the page committed, not the config the handler saw', async () => {
+    const { result } = renderHook(() => {
+      const [score, setScore] = useState(7)
+      const autosave = usePhoneAutosave({
+        cupperId: 'me',
+        lots: [lot('a')],
+        bodyFor: () => ({
+          attributes: [{ attribute: 'Body', value: score }],
+          flavor_descriptor: null,
+          defects: { taints: [], faults: [] },
+        }),
+        localCardFor: cardFor,
+        finished: () => score === 9,
+        restore: () => {},
+      })
+      const edit = (next: number) => {
+        setScore(next)
+        autosave.changed('a')
+      }
+      return { edit }
+    })
+    act(() => result.current.edit(9))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(sentBody(0).attributes[0].value).toBe(9)
+    await flush()
+  })
+
+  it('sends a finished card at once on leave', async () => {
+    const { result } = setup([lot('a', { hasServerRow: true })])
+    act(() => result.current.changed('a'))
+    expect(fetchMock).not.toHaveBeenCalled()
+    act(() => result.current.leave('a'))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await flush(10_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(result.current.stateOf('a')).toBe('saved')
+  })
+
+  it('leaves an unfinished card on the phone on leave', async () => {
+    const { result } = setup([lot('a')])
+    act(() => result.current.changed('a'))
+    act(() => result.current.leave('a'))
+    await flush(10_000)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(readLocalCard('me', 'a')).toEqual(cardFor('a'))
+    expect(result.current.stateOf('a')).toBe('local')
+  })
+
+  it('one save in flight per lot; a change meanwhile goes after it with the newest state', async () => {
+    const first = deferred()
+    fetchMock.mockReturnValueOnce(first.promise)
+    const { result } = setup([lot('a', { hasServerRow: true })])
+    act(() => result.current.changed('a'))
+    await flush(600)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    state.a.score = 9
+    act(() => result.current.changed('a'))
+    await flush(600)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(result.current.stateOf('a')).toBe('saving')
+
+    await act(async () => {
+      first.resolve(ok())
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(sentBody(1).attributes[0].value).toBe(9)
+    expect(result.current.stateOf('a')).toBe('saved')
+  })
+
+  it('retries a failed save after 4 s', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const { result } = setup([lot('a', { hasServerRow: true })])
+    act(() => result.current.changed('a'))
+    await flush(600)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(result.current.stateOf('a')).toBe('error')
+
+    state.a.score = 9
+    await flush(3999)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await flush(1)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(sentBody(1).attributes[0].value).toBe(9)
+    expect(result.current.stateOf('a')).toBe('saved')
+  })
+
+  it('does not retry a refused save; the next change tries again', async () => {
+    fetchMock.mockResolvedValueOnce(answer(400, { error: 'Bad body' }))
+    const { result } = setup([lot('a', { hasServerRow: true })])
+    act(() => result.current.changed('a'))
+    await flush(600)
+    expect(result.current.stateOf('a')).toBe('error')
+    await flush(10_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    act(() => result.current.changed('a'))
+    await flush(600)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(result.current.stateOf('a')).toBe('saved')
+  })
+
+  it('a locked answer stops that lot', async () => {
+    const message = 'Cupping scores are locked and cannot be edited. X'
+    fetchMock.mockResolvedValueOnce(answer(423, { error: message }))
+    const { result } = setup([lot('a', { hasServerRow: true })])
+    act(() => result.current.changed('a'))
+    await flush(600)
+    expect(result.current.stateOf('a')).toBe('locked')
+    expect(result.current.lockMessage('a')).toBe(message)
+
+    await flush(10_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    act(() => result.current.changed('a'))
+    await flush(10_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(result.current.stateOf('a')).toBe('locked')
+  })
+
+  it('a lot locked on load never saves', async () => {
+    state.a.finished = true
+    const { result } = setup([lot('a', { lock: { locked: true, message: 'm' } })])
+    expect(result.current.stateOf('a')).toBe('locked')
+    expect(result.current.lockMessage('a')).toBe('m')
+
+    act(() => result.current.changed('a'))
+    await flush(10_000)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(readLocalCard('me', 'a')).toBeNull()
+  })
+
+  it('restores a card kept on the phone', () => {
+    const kept = cardFor('a')!
+    writeLocalCard('me', 'a', kept)
+    const { result, restore } = setup([lot('a'), lot('b')])
+    expect(restore).toHaveBeenCalledTimes(1)
+    expect(restore).toHaveBeenCalledWith('a', kept)
+    expect(result.current.stateOf('a')).toBe('local')
+    expect(result.current.stateOf('b')).toBe('idle')
+  })
+
+  it('drops a phone card once the lot has a server row', () => {
+    writeLocalCard('me', 'a', cardFor('a')!)
+    const { restore } = setup([lot('a', { hasServerRow: true })])
+    expect(restore).not.toHaveBeenCalled()
+    expect(readLocalCard('me', 'a')).toBeNull()
+  })
+
+  it('keeps saving to the server after a sent card is cleared', async () => {
+    state.a.finished = true
+    const { result } = setup([lot('a')])
+    act(() => result.current.changed('a'))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await flush()
+    expect(result.current.stateOf('a')).toBe('saved')
+
+    state.a = { score: null, finished: false }
+    act(() => result.current.changed('a'))
+    expect(readLocalCard('me', 'a')).toBeNull()
+    await flush(599)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await flush(1)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(sentBody(1).attributes[0].value).toBeNull()
+    expect(readLocalCard('me', 'a')).toBeNull()
+    expect(result.current.stateOf('a')).toBe('saved')
+  })
+
+  it('flushes with keepalive when the page hides', async () => {
+    const { result } = setup([lot('a', { hasServerRow: true })])
+    act(() => result.current.changed('a'))
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(init(0).keepalive).toBe(true)
+    await flush(10_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('flushes with keepalive on pagehide', async () => {
+    const { result } = setup([lot('a', { hasServerRow: true })])
+    act(() => result.current.changed('a'))
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'))
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(init(0).keepalive).toBe(true)
+    await flush(10_000)
+  })
+
+  it('flushes on unmount', async () => {
+    const { result, unmount } = setup([lot('a', { hasServerRow: true })])
+    act(() => result.current.changed('a'))
+    unmount()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(init(0).keepalive).toBe(true)
+    await flush(10_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
