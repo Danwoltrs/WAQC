@@ -1,6 +1,6 @@
 # SS tracker: stuffing-date requests — design
 
-Date: 2026-12-21 · Status: draft for Daniel's approval
+Date: 2026-12-21 · Status: for Daniel's approval (builder check done, his answers in)
 Mockup (approved): https://claude.ai/artifact/MRfauLNpswHzercpUPBBrz — canvas source copied to `docs/superpowers/specs/prototypes/ss-tracker/` (Main = the page, Ask = the request email).
 
 ## Why
@@ -18,6 +18,9 @@ Anderson (lab, Santos) has to draw a shipment sample (SS) from every container o
 - **D7** Resting the mouse on a row shows a summary card: the contract, every PSS sample with its certificate, when it was cupped and when it was approved or rejected (and why), "Approved on 3rd sample", SS received so far and where the request stands.
 - **D8** The Quality column is the widest column; full quality specs fit.
 - **D9** Approach A: everything in the QC app, in two parts (below).
+- **D10** Requests go to the shipper's contacts ticked **QC certificates** and those ticked **Shipping documents** (the people logistics asks about shipments today).
+- **D11** The list starts with contracts whose PSS was certified on or after 1 Nov 2026. A shipment that sails without its SS leaves the list by itself as "Sailed without SS"; a row with no ship data leaves 60 days after its ship month as "No SS received".
+- **D12** Which clients: those set as **PSS and SS** on their QC settings. Ahold, Blaser and Dunkin' at launch; any client set that way later appears by itself.
 
 ## Goals
 
@@ -40,7 +43,7 @@ Anderson (lab, Santos) has to draw a shipment sample (SS) from every container o
 
 - The internal sample number (SAN-xxxxx/yy) appears anywhere: page, card, drawer, email, export, file name. Contracts are named by Wolthers nr / client ref; samples by certificate number.
 - A date read from a mail counts before Anderson confirms it.
-- The composer prefills anyone who is not a tagged contact of the shipper (no fallback to a primary or random contact), or an email leaves without head office (wolthers@wolthers.com) in CC.
+- The composer prefills anyone who is not a contact of the shipper ticked QC certificates or Shipping documents (no fallback to a primary or random contact), or an email leaves without head office (wolthers@wolthers.com) in CC.
 - The QC app can read mailboxes other than qualitycontrol@ when Part 2 ships.
 - A request is sent without Anderson pressing Send.
 - Logistics already asked the shipper this week and Anderson cannot see it.
@@ -50,7 +53,7 @@ Anderson (lab, Santos) has to draw a shipment sample (SS) from every container o
 - The QC app and sys share one Supabase database (`ojyonxplpmhvcgaycznc`). Sys tables (`contracts`, `shipments`, `shipment_containers`/`containers`, `shipment_status_requests`) are read server-side with the service role inside a staff-gated route, the way `src/lib/portal/portal-containers.ts` already reads vessel/ETD. Select logistics fields only: no price, commission or freight column.
 - Company names through `companyDisplayName()` (fantasy name first).
 - Email: from qualitycontrol@ via `src/lib/graph/send.ts`, on behalf of the signed-in user (existing sender stamp), house CC locked, recipients from `resolvePanel` (`src/lib/approval-notification/resolve-panels.ts`, `qc_certificates` only, no fallback), logged to `email_messages` like every QC send.
-- Part 2 needs, before it ships: the Exchange lock on the QC app (Test-ApplicationAccessPolicy: qualitycontrol@ Granted, wolthers@ **Denied** — on 2026-12-21 both were Granted; the group `qc-app-scope` exists, the policy was not yet accepted); Graph application permission **Mail.ReadWrite** with admin consent on QC-email-sys; an `ANTHROPIC_API_KEY` for the QC app on Vercel; Vercel cron every 10 minutes (sys runs 10-minute crons; confirm the QC project's plan allows it).
+- Part 2 needs, before it ships: the Exchange lock on the QC app (in place and tested 2026-12-21: qualitycontrol@ Granted, wolthers@ Denied); Graph application permission **Mail.ReadWrite** with admin consent on QC-email-sys; an `ANTHROPIC_API_KEY` for the QC app on Vercel; Vercel cron every 10 minutes (sys runs 10-minute crons; confirm the QC project's plan allows it).
 - Migrations: `database/migrations/`, idempotent, `lock_timeout`, pasted by Daniel. Code that selects new columns ships after its SQL is applied.
 - Files stay under ~2000 lines; the page is split into components from the start.
 - UI tokens as the app uses today: Inter, green primary, 10/6/4 px corners, square tables, shared `PageHeader`, `Segmented`.
@@ -72,8 +75,8 @@ Anderson (lab, Santos) has to draw a shipment sample (SS) from every container o
 A row is on the list when all of these hold:
 
 1. The contract has an approved PSS: a live PSS row of the contract with an approved, non-revoked certificate. Earlier rejected PSS samples of the same contract are its history (§4). If a later PSS of the same contract is approved, requests and stuffing facts stay with the contract (they are stored against the contract and the leg, not against one PSS row).
-2. An SS is owed: the client's **Track SS** switch is on (`qc_client_settings.track_ss`, new, default off), for sys-linked and QC-only contracts alike, **or** the sys leg has `ss_required = true`. The switch is the main signal: sys does not set `ss_required` for Ahold's legs (they carry false while real SS samples sit on the contract — sys `src/lib/shipment-update/data.ts`, the comment above `resolvedSs`), so the column alone would leave Ahold off the list. Which clients get the switch at launch: **open, Daniel** (proposed: Ahold, Blaser, Dunkin').
-3. It is inside the launch window and not finished (below; both **open, Daniel**).
+2. An SS is owed: the client is set as **PSS and SS** (D12; new `qc_client_settings.track_ss boolean not null default false`, shown on the client's QC settings as "Samples: PSS only / PSS and SS"), for sys-linked and QC-only contracts alike, **or** the sys leg has `ss_required = true`. The client setting is the main signal: sys does not set `ss_required` for Ahold's legs (they carry false while real SS samples sit on the contract — sys `src/lib/shipment-update/data.ts`, the comment above `resolvedSs`), so the column alone would leave Ahold off the list. The migration turns it on for Ahold, Blaser and Dunkin' (every lab row of each). `qc_client_settings` rows are per client and lab, so the setting is too.
+3. Its approved PSS was certified on or after **1 Nov 2026** (D11), and it is not finished (below).
 
 **Containers expected** per row: the leg's containers (`shipment_containers`, else `shipments.container_numbers` length); with no sys leg, the PSS row's `container_count`; else 1.
 
@@ -83,9 +86,7 @@ A row is on the list when all of these hold:
 - SS received ≥ containers expected; or
 - Anderson closes it with a reason ("No SS needed", "Shipped without SS", "Contract cancelled", free text); it can be reopened from Done; or
 - the sys leg is cancelled; or
-- the ship sailed without the SS — **open, Daniel** (proposed: a sys leg loaded on the vessel or past its actual ETD, with SS missing, goes to Done as "Sailed without SS", in red; a row with no sys leg goes to Done as "No SS received" 60 days after the end of its ship month).
-
-**Launch window — open, Daniel** (proposed: rows whose approved PSS was certified on or after 1 Nov 2026; nothing older appears, so the list does not open with years of Dunkin' lots).
+- the ship sailed without the SS (D11): a sys leg loaded on the vessel (`transport_milestone` `loaded_on_vessel` or later) or with `etd_actual` in the past, with SS missing, goes to Done as "Sailed without SS", in red; a row with no sys leg goes to Done as "No SS received" 60 days after the end of its ship month. Anderson can reopen either.
 
 ### 2. The page
 
@@ -136,7 +137,7 @@ Two kinds of request, each counted on its own per contract row: **stuffing** (as
 
 - **Composer:** opened from Ask selected or the drawer. One email per shipper: ticking rows of two shippers opens two emails in turn (the dialog says "1 of 2"). The mockup's Ask screen is the layout: To (chips), Cc (wolthers@wolthers.com, always), Subject, EN/PT, the email itself, Copy me, Cancel / **Send Nth request**. The email scrolls; the footer stays pinned (small screens).
 - **Shipper:** the contract's shipper; when that is empty or a "T.B.I." placeholder, the seller (sys `pressure_board` rule, mig 0353).
-- **Recipients — open, Daniel** (which tags fill To; see the question list). Today's mechanism: `resolvePanel` (`src/lib/approval-notification/resolve-panels.ts`) on the shipper company: To = its external contacts tagged `qc_certificates` (group inboxes only when no person is tagged), Cc = qualitycontrol@ and wolthers@wolthers.com, greeting by nickname / first name or "Dear all". Anderson can add or remove an address by hand, as the certificate composer allows; nobody tagged → the amber note the certificate composer shows; never a fallback.
+- **Recipients** (D10): the shipper's external contacts ticked `qc_certificates` **or** `shipping_documents` (sys contact "Receives" ticks), with the rest of `resolvePanel`'s rules unchanged (`src/lib/approval-notification/resolve-panels.ts`: group inboxes go to To only when no person is ticked; Cc = qualitycontrol@ and wolthers@wolthers.com; greeting by nickname / first name or "Dear all"). `resolvePanel` gains an optional list of purposes, default `['qc_certificates']`, so every existing caller is unchanged. Anderson can add or remove an address by hand, as the certificate composer allows; nobody tagged → the amber note the certificate composer shows; never a fallback.
 - **Language:** `sellerLanguage()` (`src/lib/seller-requests/language.ts`) on the shipper company; EN/PT switch in the composer.
 - **Subject:** `Stuffing date / <Shipper> for <Client> / Contract no(s). <Wolthers nrs>`; send_ss: `Shipment sample / <Shipper> for <Client> / Contract no(s). …`. From the 3rd request: prefixed `URGENT – 3rd request – `.
 - **Body (stuffing):** from the 3rd request a first line "URGENT – this is our 3rd request."; greeting; "Please let us know the stuffing date, time and place for the contract(s) below, so we can draw the shipment sample (SS) at the warehouse, or arrange for you to send it to our lab."; table Contract · Seller ref · Buyer ref · Quality · Bags · Vessel · ETD (vessel/ETD only when known); a line with the nearest ETD when one is within 21 days; "Please reply to this email with the date, time and warehouse address."; the sender's signature (existing signatures). PT text alongside, same structure.
@@ -165,7 +166,7 @@ Two kinds of request, each counted on its own per contract row: **stuffing** (as
 
 ### 8. Data (new; names are proposals)
 
-- `qc_client_settings.track_ss boolean not null default false` — the Track SS switch on the client's QC settings panel.
+- `qc_client_settings.track_ss boolean not null default false` — "PSS and SS" on the client's QC settings panel (D12); the migration sets it for Ahold, Blaser and Dunkin'.
 - `ss_requests` — one row per tracker row per email: the contract key (`contract_id`, else client + contract number), `shipment_id` (sys leg, null when none), `sample_id` (the approved PSS row when sent), `kind` (stuffing | send_ss), `nth`, `batch_id`, `email_message_id`, `to`, `cc`, `subject`, `lang`, `graph_conversation_id`, `sent_by`, `sent_at`.
 - `ss_stuffing` — the current state per tracker row (contract key + `shipment_id`): date, time, place, source, `reading_id`, confirmed by/at, `next` (collect | send | null) with by/at, `closed_reason`, closed by/at. Every change also appends to `ss_events` (the drawer history).
 - `ss_inbound_mails` (Part 2) — Graph message id (unique), conversation id, received at, from, subject, status (skipped | candidate | read | unmatched | dismissed); body excerpt only for candidates.
@@ -184,8 +185,8 @@ RLS on every table: internal QC staff read; writes only through the API routes. 
 
 ### 10. Rollout
 
-- **Part 1:** SQL (track_ss, ss_requests, ss_stuffing, ss_events) → code. Daniel turns Track SS on for Dunkin'. Check with Anderson on a real week.
-- **Part 2:** only after the lock test shows wolthers@ Denied, Mail.ReadWrite is consented and `ANTHROPIC_API_KEY` is set. SQL (inbound mails, readings, watermark) → code → cron in `vercel.json`. First runs: watch the Unmatched list and the readings Anderson corrects.
+- **Part 1:** SQL (track_ss with Ahold/Blaser/Dunkin' on, ss_requests, ss_stuffing, ss_events) → code. Check with Anderson on a real week.
+- **Part 2:** only after Mail.ReadWrite is consented and `ANTHROPIC_API_KEY` is set (the lock already tests Denied for wolthers@). SQL (inbound mails, readings, watermark) → code → cron in `vercel.json`. First runs: watch the Unmatched list and the readings Anderson corrects.
 
 ## Left to the builder
 
