@@ -1,7 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { fetchAccessKind } from '@/lib/auth/access-kind'
-import { decideRouteAccess, isApiPath, isPublicDocument, isPublicRoute, type RouteDecision } from '@/lib/auth/route-access'
+import { decideRouteAccess, isApiPath, isPublicDocument, isPublicRoute, type RouteDecision, withSignInReturn } from '@/lib/auth/route-access'
 
 // /embed/* pages carry no session of their own — they authenticate via a
 // sys.wolthers.com access token handed over by postMessage, and their API
@@ -77,7 +77,7 @@ export async function middleware(request: NextRequest) {
 
     // IMPORTANT: awaiting getUser() refreshes the session cookie.
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return applyDecision(decideRouteAccess(pathname, null), request, response)
+    if (!user) return applyDecision(withSignInReturn(decideRouteAccess(pathname, null), pathname, request.nextUrl.search), request, response)
 
     let kind
     try {

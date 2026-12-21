@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { decideRouteAccess, isApiPath, isPublicDocument, isPublicRoute, safeNextPath } from './route-access'
+import { decideRouteAccess, isApiPath, isPublicDocument, isPublicRoute, safeNextPath, signInReturn, withSignInReturn, type RouteDecision } from './route-access'
 
-const allow = { action: 'allow' }
-const deny = { action: 'deny', status: 403 }
-const to = (path: string) => ({ action: 'redirect', to: path })
+const allow: RouteDecision = { action: 'allow' }
+const deny: RouteDecision = { action: 'deny', status: 403 }
+const to = (path: string): RouteDecision => ({ action: 'redirect', to: path })
 
 describe('isPublicRoute', () => {
   it('keeps today\'s public routes and adds the two new auth pages', () => {
@@ -91,5 +91,32 @@ describe('calibration guest pages', () => {
     expect(decideRouteAccess('/calibration', 'external')).toEqual({ action: 'redirect', to: '/portal' })
     expect(decideRouteAccess('/api/calibration/sessions', 'none')).toEqual({ action: 'deny', status: 403 })
     expect(decideRouteAccess('/calibration', null)).toEqual({ action: 'redirect', to: '/' })
+  })
+})
+
+const LOT = '0f8a2c1e-3b4d-4e5f-8a9b-0c1d2e3f4a5b'
+describe('signInReturn', () => {
+  it('accepts the calibration page and the cupping lot link, exactly', () => {
+    expect(signInReturn('/calibrate/abc123')).toBe('/calibrate/abc123')
+    expect(signInReturn(`/cupping?lot=${LOT}`)).toBe(`/cupping?lot=${LOT}`)
+  })
+  it('refuses everything else', () => {
+    for (const v of [null, undefined, '', '/dashboard', '//evil.com', '/cupping?lot=nope', `/cupping?lot=${LOT}&x=1`, `/cupping/?lot=${LOT}`, 'https://evil.com/cupping?lot=' + LOT, `/cupping?lot=${LOT}#x`, `/cupping?lot=${LOT}%0a`, `/\\evil.com`]) {
+      expect(signInReturn(v)).toBeNull()
+    }
+  })
+})
+describe('withSignInReturn', () => {
+  it('sends a signed-out scan to sign-in with the lot as next', () => {
+    expect(withSignInReturn(to('/'), '/cupping', `?lot=${LOT}`)).toEqual(to(`/?next=${encodeURIComponent(`/cupping?lot=${LOT}`)}`))
+  })
+  it('keeps only the lot when other params ride along', () => {
+    expect(withSignInReturn(to('/'), '/cupping', `?x=1&lot=${LOT}`)).toEqual(to(`/?next=${encodeURIComponent(`/cupping?lot=${LOT}`)}`))
+  })
+  it('leaves every other case alone', () => {
+    expect(withSignInReturn(to('/'), '/cupping', '?lot=nope')).toEqual(to('/'))
+    expect(withSignInReturn(to('/'), '/dashboard', `?lot=${LOT}`)).toEqual(to('/'))
+    expect(withSignInReturn(allow, '/cupping', `?lot=${LOT}`)).toEqual(allow)
+    expect(withSignInReturn(to('/portal'), '/cupping', `?lot=${LOT}`)).toEqual(to('/portal'))
   })
 })

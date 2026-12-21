@@ -1,5 +1,6 @@
 // src/lib/auth/route-access.ts
 import type { AccessKind } from './access-kind'
+import { isLotId } from '../cupping/card-qr'
 
 /**
  * Which pages and APIs each kind of caller may reach (spec §7.2). Every API
@@ -71,4 +72,22 @@ export function decideRouteAccess(pathname: string, kind: AccessKind | null): Ro
     pathname === '/api/auth/invitation'
   if (allowed) return ALLOW
   return isApi ? DENY : { action: 'redirect', to: '/auth/no-access' }
+}
+
+/** The page to return to after sign-in: '/calibrate/<code>' or '/cupping?lot=<uuid>', exactly; anything else null. */
+export function signInReturn(next: string | null | undefined): string | null {
+  if (!next) return null
+  if (/^\/calibrate\/[a-z0-9]{6,32}$/.test(next)) return next
+  const prefix = '/cupping?lot='
+  if (!next.startsWith(prefix)) return null
+  const lot = next.slice(prefix.length)
+  return isLotId(lot) ? next : null
+}
+
+/** A signed-out visit to /cupping?lot=<uuid> keeps the lot through sign-in; every other decision passes through. */
+export function withSignInReturn(decision: RouteDecision, pathname: string, search: string): RouteDecision {
+  if (decision.action !== 'redirect' || decision.to !== '/' || pathname !== '/cupping') return decision
+  const lot = new URLSearchParams(search).get('lot')
+  if (!isLotId(lot)) return decision
+  return { action: 'redirect', to: `/?next=${encodeURIComponent(`/cupping?lot=${lot}`)}` }
 }
