@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Save, Eye, EyeOff, Coffee, ChevronDown, BarChart3, Camera, FileDown, Pencil, Check } from 'lucide-react'
+import { Save, Eye, EyeOff, Coffee, ChevronDown, BarChart3, Camera, FileDown, Pencil, Check, Smartphone } from 'lucide-react'
 import { SampleTabsNavigation, SampleTabItem } from '@/components/samples/sample-tabs-navigation'
 import { useToast } from '@/hooks/use-toast'
 import { AttributeWithScale, STANDARD_CUPPING_TEMPLATE } from '@/types/cupping-templates'
@@ -30,6 +30,10 @@ import { AttributeSpiderChart } from '@/components/cupping/commodity/attribute-s
 import { CuppingDefectsPanel } from '@/components/cupping/commodity/cupping-defects-panel'
 import { SensoryCardRow } from '@/components/cupping/commodity/sensory-card-row'
 import { useSensoryCard } from '@/components/cupping/commodity/use-sensory-card'
+import { usePhoneView } from '@/components/cupping/phone/use-phone-view'
+import { LabPhoneView } from '@/components/cupping/phone/lab-phone-view'
+import { buildLabCardStore } from '@/components/cupping/phone/lab-card-store'
+import type { ScoreLock } from '@/lib/cupping/score-lock'
 import { CuppingReports } from '@/components/cupping/cupping-reports'
 import { CuppingValidationModal } from '@/components/cupping/cupping-validation-modal'
 import { OCRValidationDialog } from '@/components/cupping/ocr-validation-dialog'
@@ -68,6 +72,9 @@ interface Sample {
   ico_number?: string
   container_nr?: string
   exporter_sample_number?: string
+  offer_number?: string
+  has_user_score?: boolean
+  score_lock?: ScoreLock | null
   client?: {
     id: string
     company: string
@@ -112,6 +119,7 @@ function ScanDialogTrigger({ onTrigger, loading }: { onTrigger: () => void; load
 function CuppingPageContent() {
   const router = useRouter()
   const { toast } = useToast()
+  const view = usePhoneView()
 
   const [samples, setSamples] = useState<Sample[]>([])
   const [activeSampleId, setActiveSampleId] = useState<string>('')
@@ -360,6 +368,7 @@ function CuppingPageContent() {
   // Ctrl+S / Cmd+S keyboard shortcut to save
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (view.phone) return
       if ((e.metaKey || e.ctrlKey) && e.key === 's') {
         e.preventDefault()
         handleSaveCurrent()
@@ -367,7 +376,7 @@ function CuppingPageContent() {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [activeSampleId, cuppingDataMap, saving])
+  }, [activeSampleId, cuppingDataMap, saving, view.phone])
 
   const toggleVisibility = (key: keyof SampleVisibilitySettings) => {
     const newValue = !visibility[key]
@@ -1072,6 +1081,43 @@ function CuppingPageContent() {
     )
   }
 
+  if (view.phone) {
+    return (
+      <MainLayout>
+        <LabPhoneView
+          store={buildLabCardStore({
+            cupperId: userProfile?.id ?? '',
+            samples,
+            activeId: activeSampleId,
+            setActiveId: setActiveSampleId,
+            emptyText: {
+              title: 'No samples assigned to you',
+              body: `You don't have any samples assigned for cupping. ${
+                userProfile?.is_cupper || userProfile?.is_q_grader
+                  ? 'Samples must be assigned to you through a cupping session.'
+                  : 'You need to be designated as a cupper to see cupping samples.'
+              }`,
+            },
+            cuppingDataMap,
+            setCuppingDataMap,
+            attributesMap,
+            availableDefectsMap,
+            defectConfigsMap,
+            cupsPerSampleMap,
+            clientQualityMap,
+            flavorDescriptorMap,
+            setFlavorDescriptorMap,
+            cuppingCommentsMap,
+            setCuppingCommentsMap,
+            sensory: sensoryCard,
+            status: id => getCuppingComplianceStatus(id).status,
+          })}
+          onFullPage={() => view.setFullPage(true)}
+        />
+      </MainLayout>
+    )
+  }
+
   if (samples.length === 0) {
     return (
       <MainLayout>
@@ -1125,6 +1171,12 @@ function CuppingPageContent() {
                 </TabsTrigger>
               </div>
               <div className="flex gap-2 mr-2">
+                {view.fullPage && !view.wide && (
+                  <Button variant="outline" size="sm" onClick={() => view.setFullPage(false)}>
+                    <Smartphone className="h-4 w-4 mr-2" />
+                    Phone view
+                  </Button>
+                )}
                 <Button
                   onClick={() => setScanDialogOpen(true)}
                   variant="default"
