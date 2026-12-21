@@ -5,6 +5,7 @@ import { cleanCompanies, resolveForm } from '@/lib/calibration/session-input'
 import {
   cleanText, db, fail, handle, json, loadCompanies, loadCompanyRequests, loadParticipants, loadSamples, loadScores, loadSessionById, loadSessionByRef, requireStaff, sanitizeLocale,
 } from '@/lib/calibration/server'
+import { loadTripLink } from '@/lib/calibration/trip-link'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,8 +23,8 @@ export const GET = handle('read session', async (_request: NextRequest, { params
   if (!found) return fail('Not found', 404)
   const { session, slug } = found
   const id = session.id
-  const [companies, samples, participants, scores, companyRequests] = await Promise.all([
-    loadCompanies(d, id), loadSamples(d, id), loadParticipants(d, id), loadScores(d, id), loadCompanyRequests(d, id),
+  const [companies, samples, participants, scores, companyRequests, trip] = await Promise.all([
+    loadCompanies(d, id), loadSamples(d, id), loadParticipants(d, id), loadScores(d, id), loadCompanyRequests(d, id), loadTripLink(d, session),
   ])
   const progress = participants.map((p) => {
     const mine = scores.filter((s) => s.participant_id === p.id)
@@ -39,7 +40,7 @@ export const GET = handle('read session', async (_request: NextRequest, { params
     const rows = scores.filter((r) => r.sample_id === s.id)
     return { sample_id: s.id, complete: rows.filter((r) => isComplete(session.form, r.attributes)).length, started: rows.length }
   })
-  return json({ session, slug, companies, samples, participants, progress, per_sample: perSample, score_count: scores.length, company_requests: companyRequests })
+  return json({ session, slug, companies, samples, participants, progress, per_sample: perSample, score_count: scores.length, company_requests: companyRequests, trip })
 })
 
 const STAMP: Partial<Record<SessionStatus, 'opened_at' | 'revealed_at' | 'closed_at'>> = {
