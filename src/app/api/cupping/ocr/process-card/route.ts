@@ -4,6 +4,7 @@ import { excludeCvaSessions } from '@/lib/cupping-protocol-scope'
 import { generateWithFallback } from '@/lib/gemini'
 import jsQR from 'jsqr'
 import sharp from 'sharp'
+import { parseCardQr } from '@/lib/cupping/card-qr'
 
 // Allow up to 60 seconds for Gemini processing
 export const maxDuration = 60
@@ -569,63 +570,12 @@ async function detectQRCode(imageUrl: string | null, imageBuffer: Buffer | null)
   return null
 }
 
-// Parse QR code content - supports multiple formats:
-// 1. New with template: "WAQC:sample_id:tracking_number:template_id"
-// 2. Old simplified: "WAQC:sample_id:tracking_number"
-// 3. Legacy JSON: {"sample_id":"...","tracking_number":"..."}
+// Parse QR code content: the card link, "WAQC:..." and legacy JSON (see parseCardQr).
 function parseQRContent(rawValue: string): QRData | null {
-  // Try WAQC format first
-  if (rawValue.startsWith('WAQC:')) {
-    const parts = rawValue.split(':')
-    if (parts.length >= 3) {
-      // Check if we have a UUID at position 3 (template_id)
-      // UUIDs are 36 chars with format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
-      const isUUID = (str: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str)
-
-      // Format: WAQC:sample_id:tracking_number:template_id
-      // sample_id is a UUID at parts[1]
-      // tracking_number is at parts[2]
-      // template_id (optional) is a UUID at parts[3] if present
-
-      const sample_id = parts[1]
-      let tracking_number = parts[2]
-      let template_id: string | undefined
-
-      // Check if last part is a UUID (template_id)
-      if (parts.length >= 4 && isUUID(parts[parts.length - 1])) {
-        template_id = parts[parts.length - 1]
-        // Tracking number is everything between sample_id and template_id
-        tracking_number = parts.slice(2, parts.length - 1).join(':')
-      } else {
-        // No template_id, tracking number is everything after sample_id
-        tracking_number = parts.slice(2).join(':')
-      }
-
-      console.log(`[QR] Parsed: sample=${sample_id}, tracking=${tracking_number}, template=${template_id || 'none'}`)
-
-      return {
-        sample_id,
-        tracking_number,
-        template_id,
-        type: 'cupping_card'
-      }
-    }
-  }
-
-  // Try legacy JSON format
-  try {
-    const parsed = JSON.parse(rawValue)
-    if (parsed.sample_id && parsed.tracking_number) {
-      return {
-        sample_id: parsed.sample_id,
-        tracking_number: parsed.tracking_number,
-        template_id: parsed.template_id,
-        type: parsed.type || 'cupping_card'
-      }
-    }
-  } catch { /* not JSON */ }
-
-  return null
+  const qr = parseCardQr(rawValue)
+  return qr
+    ? { sample_id: qr.sample_id, tracking_number: '', template_id: qr.template_id, type: 'cupping_card' }
+    : null
 }
 
 async function detectQRWithVision(imageUrl: string): Promise<QRData | null> {
