@@ -198,6 +198,8 @@ export function toSession(row: any): CalibrationSession | null {
     opened_at: row.opened_at ?? null,
     revealed_at: row.revealed_at ?? null,
     closed_at: row.closed_at ?? null,
+    trip_id: row.trip_id ?? null,
+    trip_plan_item_id: row.trip_plan_item_id ?? null,
   }
 }
 

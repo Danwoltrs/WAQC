@@ -33,7 +33,8 @@ export const POST = handle('add samples', async (request: NextRequest, { params 
   const flight = session.locked_flights.includes(last) && last < MAX_FLIGHTS ? last + 1 : hasFlights(existing) ? last : null
   const pending = await insertLots(d, fields.map((f, i) => ({ ...f, session_id: id, position: start + i + 1, ...(flight ? { flight } : {}) })))
   if (pending) return fail(pending, 409)
-  return json({ samples: await loadSamples(d, id) }, 201)
+  const samples = await loadSamples(d, id)
+  return json({ samples, created: samples.filter((s) => s.position > start).map((s) => s.id) }, 201)
 })
 
 /** PUT { order: [sample ids] }: new table order. Must list every lot. */

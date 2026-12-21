@@ -51,8 +51,25 @@ export function isPublicDocument(p: string): boolean {
   )
 }
 
-export function decideRouteAccess(pathname: string, kind: AccessKind | null): RouteDecision {
-  if (kind === null) return isPublicRoute(pathname) ? ALLOW : { action: 'redirect', to: '/' }
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * Where sign-in may send a visitor back to: a cupping card, or a calibration
+ * started from a trip visit. Nothing else.
+ */
+export function calibrationReturnPath(next: string | null): string | null {
+  if (!next) return null
+  if (/^\/calibrate\/[a-z0-9]{6,32}$/.test(next)) return next
+  const m = /^\/calibration\/new\?visit=([^&#]+)$/.exec(next)
+  return m && UUID.test(m[1]) ? next : null
+}
+
+export function decideRouteAccess(pathname: string, kind: AccessKind | null, search = ''): RouteDecision {
+  if (kind === null) {
+    if (isPublicRoute(pathname)) return ALLOW
+    if (pathname === '/calibration/new') return { action: 'redirect', to: `/?next=${encodeURIComponent(pathname + search)}` }
+    return { action: 'redirect', to: '/' }
+  }
   if (kind === 'staff') return ALLOW
 
   const isApi = isApiPath(pathname)

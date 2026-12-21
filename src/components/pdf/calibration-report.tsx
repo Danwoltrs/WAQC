@@ -46,6 +46,8 @@ export interface CalibrationReportPdfProps {
   everyCupper?: boolean
   /** The Wolthers logo as a PNG data URI; the name in text when missing. */
   logo: string | null
+  /** Each lot's label photos as JPEG data URIs, by sample id; shown only with showLots. */
+  labelPhotos?: Record<string, string[]>
 }
 
 type Style = Styles[string]
@@ -512,7 +514,20 @@ function byFlight(report: CalibrationReport): { flight: number | null; lots: Rep
   return flights.map((f) => ({ flight: f, lots: report.lots.filter((l) => flightOf(l.sample) === f) }))
 }
 
-function LotPage({ lot, flight, layout, locale, showNames, showLots, logo, page, sessionTitle, who }: {
+/** Up to two of the lot's label photos side by side. */
+function LabelPhotos({ photos }: { photos: string[] | undefined }) {
+  if (!photos || photos.length === 0) return null
+  return (
+    <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+      {photos.slice(0, 2).map((src, i) => (
+        <Image key={i} src={src} style={{ height: 120, objectFit: 'contain' }} />
+      ))}
+    </View>
+  )
+}
+
+function LotPage({ lot, flight, layout, locale, showNames, showLots, logo, page, sessionTitle, who, labelPhotos }: {
+  labelPhotos?: string[]
   lot: ReportLot; flight: number | null; layout: CupLayout; locale: Locale; showNames: boolean; showLots: boolean; logo: string | null; page: Style; sessionTitle: string
   /** The cuppers' names for the cup map, when the names are shown. */
   who?: Map<string, string>
@@ -536,6 +551,7 @@ function LotPage({ lot, flight, layout, locale, showNames, showLots, logo, page,
           <Text style={[s.eyebrow, cjk(locale) ? s.untracked : {}]}>{eyebrow}</Text>
           <Text style={s.title}>{title}</Text>
           {facts ? <Text style={s.facts}>{facts}</Text> : null}
+          {showLots && <LabelPhotos photos={labelPhotos} />}
         </View>
         <Logo logo={logo} style={s.headLogo} />
       </View>
@@ -1140,7 +1156,7 @@ function CuppersPage({ report, locale, showNames, logo, page }: { report: Calibr
   )
 }
 
-export function CalibrationReportDocument({ report, locale, fontFamily, showNames, showLots, everyCupper = false, logo }: CalibrationReportPdfProps) {
+export function CalibrationReportDocument({ report, locale, fontFamily, showNames, showLots, everyCupper = false, logo, labelPhotos }: CalibrationReportPdfProps) {
   const page = { ...s.page, fontFamily }
   const sections = byFlight(report)
   const flights = sections.length > 1
@@ -1157,7 +1173,7 @@ export function CalibrationReportDocument({ report, locale, fontFamily, showName
         <React.Fragment key={flight ?? 0}>
           {lots.map((lot) => (
             <React.Fragment key={lot.sample.id}>
-              <LotPage lot={lot} flight={flight} layout={report.session.cup_layout} locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} sessionTitle={report.session.title} who={who} />
+              <LotPage lot={lot} flight={flight} layout={report.session.cup_layout} locale={locale} showNames={showNames} showLots={showLots} logo={logo} page={page} sessionTitle={report.session.title} who={who} labelPhotos={labelPhotos?.[lot.sample.id]} />
               {hasAttributesPage(lot, showLots) && (
                 <AttributesPage lot={lot} report={report} locale={locale} showNames={showNames} showLots={showLots} everyCupper={everyCupper} logo={logo} page={page} />
               )}

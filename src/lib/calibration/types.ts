@@ -170,6 +170,22 @@ export interface CalibrationSession {
   opened_at: string | null
   revealed_at: string | null
   closed_at: string | null
+  /** The trip this calibration was started from, if any. */
+  trip_id: string | null
+  /** The visit on that trip; null once the visit is deleted. */
+  trip_plan_item_id: string | null
+}
+
+/** A label photo as the browser sees it: a short-lived signed URL. */
+export interface LabelPhotoView {
+  id: string
+  url: string
+}
+
+/** A label photo on its way in: base64 without the `data:` prefix. */
+export interface NewLabelPhoto {
+  data: string
+  type: string
 }
 
 export interface Participant {

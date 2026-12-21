@@ -5,6 +5,7 @@ import { MAX_CUPS, isCupLayout } from '@/lib/calibration/types'
 import { sampleFields } from '@/lib/calibration/sample-fields'
 import { canonicalSlug } from '@/lib/calibration/slug'
 import { cleanCompanies, resolveForm } from '@/lib/calibration/session-input'
+import { isTripVisit } from '@/lib/calibration/trip-link'
 
 export const dynamic = 'force-dynamic'
 
@@ -53,6 +54,11 @@ export const POST = handle('create session', async (request: NextRequest) => {
   const form = await resolveForm(d, body.form)
   if (!form) return fail('That cupping form or attribute scale could not be used', 400)
 
+  const hasTrip = body.trip_id != null || body.trip_plan_item_id != null
+  if (hasTrip && (typeof body.trip_id !== 'string' || typeof body.trip_plan_item_id !== 'string' || !(await isTripVisit(d, body.trip_id, body.trip_plan_item_id)))) {
+    return fail('That trip visit could not be found', 400)
+  }
+
   let session: any = null
   for (let attempt = 0; attempt < 4 && !session; attempt++) {
     const { data, error } = await d
@@ -73,6 +79,8 @@ export const POST = handle('create session', async (request: NextRequest) => {
         default_locale: sanitizeLocale(body.default_locale),
         notes: cleanText(body.notes, 2000),
         created_by: staff.userId,
+        trip_id: hasTrip ? body.trip_id : null,
+        trip_plan_item_id: hasTrip ? body.trip_plan_item_id : null,
       })
       .select('id')
       .single()

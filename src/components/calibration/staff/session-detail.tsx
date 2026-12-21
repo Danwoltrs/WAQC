@@ -19,7 +19,7 @@ import { useToast } from '@/hooks/use-toast'
 import { scalesNote } from '@/lib/calibration/forms'
 import { LOCALE_NAMES, LOCALES, type Locale } from '@/lib/calibration/i18n'
 import { currentFlight, flightsOf, inFlight } from '@/lib/calibration/flights'
-import type { CalibrationSample, SessionStatus } from '@/lib/calibration/types'
+import type { CalibrationSample, LabelPhotoView, SessionStatus } from '@/lib/calibration/types'
 import { CalibrationI18nProvider } from '../i18n-context'
 import { ResultsView } from '../results/results-view'
 import { guestUrl, staffApi, type SessionDetail, type StaffResults } from './api'
@@ -54,6 +54,7 @@ export function SessionDetailView({ id: ref }: { id: string }) {
   const [gradeFor, setGradeFor] = useState<CalibrationSample | null>(null)
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [qr, setQr] = useState<string | null>(null)
+  const [photos, setPhotos] = useState<Record<string, LabelPhotoView[]>>({})
 
   // Reached by its title-and-date address or by its id; once loaded, the calls
   // go by the id (a rename can't break them) and the address bar shows the title.
@@ -67,12 +68,20 @@ export function SessionDetailView({ id: ref }: { id: string }) {
     idRef.current = ref
     slugRef.current = null
     knownCuppers.current = null
+    photosFor.current = null
     setSid(null)
     setD(null)
   }, [ref])
 
   // Who was at the table at the last look, to say who has joined since
   const knownCuppers = useRef<Set<string> | null>(null)
+  const photosFor = useRef<string | null>(null)
+  const loadPhotos = useCallback((sessionId: string = idRef.current) => {
+    photosFor.current = sessionId
+    return staffApi<{ photos: Record<string, LabelPhotoView[]> }>(`/api/calibration/sessions/${sessionId}/photos`)
+      .then((r) => setPhotos(r.photos ?? {}))
+      .catch(() => {})
+  }, [])
   const load = useCallback(async () => {
     try {
       const next = await staffApi<SessionDetail>(`/api/calibration/sessions/${encodeURIComponent(idRef.current)}`)
@@ -89,10 +98,14 @@ export function SessionDetailView({ id: ref }: { id: string }) {
       knownCuppers.current = new Set(next.participants.map((p) => p.id))
       setD(next)
       setError(null)
+      // Label photos are an extra: the page works without them. Fetched on the
+      // first look and after this page changes a lot or a photo, not on the poll
+      // (each call signs fresh URLs, so every photo would download again).
+      if (photosFor.current !== next.session.id) void loadPhotos(next.session.id)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load the session')
     }
-  }, [toast])
+  }, [toast, loadPhotos])
 
   useEffect(() => {
     load()
@@ -237,6 +250,11 @@ export function SessionDetailView({ id: ref }: { id: string }) {
               {session.blind && <Badge variant="outline">Blind</Badge>}
               <Badge variant="outline">{session.share_results ? 'Results shared' : 'Personal results'}</Badge>
             </div>
+            {d.trip && (
+              <a href={d.trip.url} className="block text-xs text-muted-foreground underline-offset-2 hover:underline">
+                {`Trip: ${d.trip.trip_title} · ${d.trip.visit_title}`}
+              </a>
+            )}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
               <span>
                 {new Date(`${session.session_date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}
@@ -355,6 +373,7 @@ export function SessionDetailView({ id: ref }: { id: string }) {
           ) : (
             <LotList
               samples={samples}
+              photos={photos}
               activeFlight={activeFlight}
               lockedFlights={session.locked_flights ?? []}
               frozen={session.status === 'revealed' || session.status === 'closed'}
@@ -371,7 +390,10 @@ export function SessionDetailView({ id: ref }: { id: string }) {
                 body: `${s.name} and every score on it are removed. The lots after it move up a number, so reprint the cards.`,
                 action: 'Delete',
                 destructive: true,
-                run: () => act(() => staffApi(`/api/calibration/sessions/${id}/samples/${s.id}`, { method: 'DELETE' }), 'Lot deleted'),
+                run: () => act(async () => {
+                  await staffApi(`/api/calibration/sessions/${id}/samples/${s.id}`, { method: 'DELETE' })
+                  void loadPhotos(id)
+                }, 'Lot deleted'),
               })}
             />
           )}
@@ -485,10 +507,32 @@ export function SessionDetailView({ id: ref }: { id: string }) {
         title={sampleEdit?.sample ? `Lot ${sampleEdit.sample.position}` : 'Add a lot'}
         initial={sampleEdit?.sample ? pickText(sampleEdit.sample) : emptySampleText()}
         addAnother={!sampleEdit?.sample}
-        onSubmit={async (v) => {
-          if (sampleEdit?.sample) await staffApi(`/api/calibration/sessions/${id}/samples/${sampleEdit.sample.id}`, { method: 'PATCH', body: JSON.stringify(v) })
-          else await staffApi(`/api/calibration/sessions/${id}/samples`, { method: 'POST', body: JSON.stringify(v) })
-          await load()
+        kept={sampleEdit?.sample ? photos[sampleEdit.sample.id] : undefined}
+        onRemoveKept={async (photoId) => {
+          const sample = sampleEdit?.sample
+          if (!sample) return
+          await staffApi(`/api/calibration/sessions/${id}/samples/${sample.id}/photos/${photoId}`, { method: 'DELETE' })
+          await Promise.all([load(), loadPhotos(id)])
+        }}
+        onSubmit={async (v, newPhotos) => {
+          let lotId: string | undefined
+          if (sampleEdit?.sample) {
+            lotId = sampleEdit.sample.id
+            await staffApi(`/api/calibration/sessions/${id}/samples/${lotId}`, { method: 'PATCH', body: JSON.stringify(v) })
+          } else {
+            const r = await staffApi<{ created?: string[] }>(`/api/calibration/sessions/${id}/samples`, { method: 'POST', body: JSON.stringify(v) })
+            lotId = r.created?.[0]
+          }
+          // the lot is saved either way; a photo that fails to upload only gets a toast
+          if (newPhotos.length > 0) {
+            try {
+              if (!lotId) throw new Error('no lot')
+              await staffApi(`/api/calibration/sessions/${id}/samples/${lotId}/photos`, { method: 'POST', body: JSON.stringify({ images: newPhotos }) })
+            } catch {
+              toast({ title: 'Lot saved, but its label photos could not be kept', variant: 'destructive' })
+            }
+          }
+          await Promise.all([load(), loadPhotos(id)])
         }}
       />
 

@@ -4,6 +4,7 @@ import type { CompanyRequest } from '@/lib/calibration/company-requests'
 import type { Grading } from '@/lib/calibration/grading'
 import type { AttributeWithScale } from '@/types/cupping-templates'
 import type { Results } from '@/lib/calibration/stats'
+import type { TripLink } from '@/lib/calibration/trip-link'
 import type { CalibrationSample, CalibrationSession, CompanyRole, Participant, SessionCompany } from '@/lib/calibration/types'
 
 /** fetch + JSON for the staff calibration API; errors carry the server's message. */
@@ -43,6 +44,8 @@ export interface SessionDetail {
   per_sample: { sample_id: string; complete: number; started: number }[]
   score_count: number
   company_requests?: CompanyRequest[]
+  /** The trip visit this session was started from, when there is one. */
+  trip?: TripLink | null
 }
 
 export interface StaffResults {

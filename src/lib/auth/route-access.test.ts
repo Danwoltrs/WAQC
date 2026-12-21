@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decideRouteAccess, isApiPath, isPublicDocument, isPublicRoute, safeNextPath } from './route-access'
+import { calibrationReturnPath, decideRouteAccess, isApiPath, isPublicDocument, isPublicRoute, safeNextPath } from './route-access'
 
 const allow = { action: 'allow' }
 const deny = { action: 'deny', status: 403 }
@@ -91,5 +91,22 @@ describe('calibration guest pages', () => {
     expect(decideRouteAccess('/calibration', 'external')).toEqual({ action: 'redirect', to: '/portal' })
     expect(decideRouteAccess('/api/calibration/sessions', 'none')).toEqual({ action: 'deny', status: 403 })
     expect(decideRouteAccess('/calibration', null)).toEqual({ action: 'redirect', to: '/' })
+  })
+})
+
+const V = '11111111-1111-4111-8111-111111111111'
+
+describe('sign-in that comes back to a calibration', () => {
+  it('sends a signed-out visitor of /calibration/new to sign-in with a way back', () => {
+    expect(decideRouteAccess('/calibration/new', null, '?visit=' + V)).toEqual(to('/?next=%2Fcalibration%2Fnew%3Fvisit%3D' + V))
+    expect(decideRouteAccess('/calibration', null, '')).toEqual(to('/'))
+  })
+
+  it('calibrationReturnPath accepts only a cupping card or a new-from-visit address', () => {
+    expect(calibrationReturnPath('/calibration/new?visit=' + V)).toBe('/calibration/new?visit=' + V)
+    expect(calibrationReturnPath('/calibration/new?visit=x')).toBeNull()
+    expect(calibrationReturnPath('/calibrate/abcdef1234')).toBe('/calibrate/abcdef1234')
+    expect(calibrationReturnPath('//evil.com')).toBeNull()
+    expect(calibrationReturnPath(null)).toBeNull()
   })
 })
