@@ -34,6 +34,8 @@ import {
   SampleVisibilitySettings
 } from '@/lib/sample-visibility'
 import { expandCvaCards, uniqueSampleIds } from '@/lib/cupping/cva-cards'
+import { cardQrLink } from '@/lib/cupping/card-qr'
+import { sortCardsByTable, tableCount, type CardTable } from '@/lib/cupping/card-table'
 import type { GuestCupper } from '@/lib/cupping/roster'
 import { sampleIdentifier } from '@/lib/sample-reference'
 
@@ -157,6 +159,10 @@ export function PrintCuppingCardsDialog({
   // True while the session-cupper fetch is in flight — Print is blocked until it
   // resolves so cupper name cells never print blank due to a race.
   const [cuppersLoading, setCuppersLoading] = useState(false)
+  // Lot numbers per table, from the same session fetch. A failed fetch prints
+  // the cards without numbers (the QR still opens the lot).
+  const [tables, setTables] = useState<Map<string, CardTable>>(new Map())
+  const [tablesError, setTablesError] = useState(false)
   const effectiveCuppers = assignedCuppers.length > 0 ? assignedCuppers : resolvedCuppers
   const effectiveGuests = assignedGuests.length > 0 ? assignedGuests : resolvedGuests
   const rosterSize = effectiveCuppers.length + effectiveGuests.length
@@ -165,18 +171,19 @@ export function PrintCuppingCardsDialog({
   useEffect(() => {
     if (open && samples.length > 0 && fullSamples.length === 0) {
       loadFullSampleData()
-      // If no cuppers were passed, try to fetch them from the cupping session.
-      // Flag loading so Print can't fire before names resolve (blank name cells).
-      if (assignedCuppers.length === 0) {
-        setCuppersLoading(true)
-        fetchCuppersFromSession()
-      }
+      // Always ask the session: it gives the lot numbers, and the cuppers when
+      // none were passed. Flag loading so Print can't fire before names and
+      // numbers resolve (blank name cells).
+      setCuppersLoading(true)
+      fetchCuppersFromSession()
     } else if (!open) {
       // Reset states when dialog closes
       setCardData(null)
       setFullSamples([])
       setResolvedCuppers([])
       setResolvedGuests([])
+      setTables(new Map())
+      setTablesError(false)
       setLoadError(null)
       setCuppersLoading(false)
       setIsReadyForDownload(false)
@@ -231,9 +238,14 @@ export function PrintCuppingCardsDialog({
           setResolvedCuppers(data.cuppers)
         }
         setResolvedGuests(Array.isArray(data.guests) ? data.guests : [])
+        setTables(new Map(Object.entries((data.tables ?? {}) as Record<string, CardTable>)))
+        setTablesError(!!data.tables_error)
+      } else {
+        setTablesError(true)
       }
     } catch (error) {
       console.error('Error fetching cuppers from session:', error)
+      setTablesError(true)
     } finally {
       setCuppersLoading(false)
     }
@@ -363,12 +375,9 @@ export function PrintCuppingCardsDialog({
           console.log(`Extracted attributes for ${sample.tracking_number}:`, attributes)
           console.log(`Generating QR code for sample ${sample.tracking_number}`)
 
-          // Generate QR code with template ID for reliable attribute matching
-          // Format: WAQC:sample_id::template_id (template_id helps OCR use correct attributes).
-          // The third slot once held the SAN lab number; it stays, empty, so the
-          // scanner's 4-part parse is unchanged. Scans resolve on the sample id.
+          // The QR opens the lot on a phone; the scanner reads the same link.
           const templateId = template?.id || ''
-          const qrContent = `WAQC:${sample.id}::${templateId}`
+          const qrContent = cardQrLink(sample.id, process.env.NEXT_PUBLIC_SITE_URL || window.location.origin)
           const qrCodeDataUrl = await QRCode.toDataURL(qrContent, QR_OPTIONS)
 
           // The other contracts this physical sample covers
@@ -412,6 +421,7 @@ export function PrintCuppingCardsDialog({
               : undefined,
             qr_code: qrCodeDataUrl,
             template_id: templateId || undefined,
+            lot_number: tables.get(sample.id)?.number,
             is_cva: template?.methodology === 'cva',
             // logo_url: '/logo.png', // Add if you have a logo
           }
@@ -435,7 +445,7 @@ export function PrintCuppingCardsDialog({
       // Specialty lots: one Affective card per cupper (staff, then guests),
       // each with its own QR when the toggle is on. Commodity cards pass through.
       const expanded = expandCvaCards(
-        cards,
+        sortCardsByTable(cards, tables),
         { cuppers: effectiveCuppers.map(c => ({ id: c.id, full_name: c.full_name })), guests: effectiveGuests },
         { qr: visibility.showCvaQr, blankCopies: parseInt(numCuppers) },
       )
@@ -850,6 +860,19 @@ export function PrintCuppingCardsDialog({
             </div>
           </div>
         </div>
+
+        {(tablesError || tableCount(tables, samples.map(s => s.id)) > 1) && (
+          <div className="space-y-1 text-xs text-muted-foreground">
+            {tableCount(tables, samples.map(s => s.id)) > 1 && (
+              <p>
+                These cards come from {tableCount(tables, samples.map(s => s.id))} cupping tables; each table is numbered from its own 1.
+              </p>
+            )}
+            {tablesError && (
+              <p>Lot numbers could not be loaded. These cards print without them; each QR still opens its lot.</p>
+            )}
+          </div>
+        )}
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)}>
