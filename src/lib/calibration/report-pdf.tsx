@@ -6,7 +6,9 @@ import { renderToBuffer } from '@react-pdf/renderer'
 import { CalibrationReportDocument } from '@/components/pdf/calibration-report'
 import { registerReportFonts, reportFontFamily } from '@/components/pdf/calibration-report-fonts'
 import { t, type Locale } from './i18n'
+import { labelPhotoDataUris } from './label-photos'
 import type { CalibrationReport } from './report'
+import { db } from './server'
 import { slugify } from './slug'
 
 /** Server only: renders the report PDF, as a download or an email attachment. */
@@ -40,6 +42,7 @@ type PdfOptions = { locale: Locale; showNames: boolean; showLots: boolean; every
 export async function renderReportPdf(report: CalibrationReport, opts: PdfOptions): Promise<{ buffer: Buffer; name: { ascii: string; utf8: string } }> {
   registerReportFonts()
   const fontFamily = reportFontFamily(opts.locale, JSON.stringify(report))
+  const labelPhotos = opts.showLots ? await labelPhotoDataUris(db(), report.session.id) : {}
   const buffer = await renderToBuffer(
     <CalibrationReportDocument
       report={report}
@@ -49,6 +52,7 @@ export async function renderReportPdf(report: CalibrationReport, opts: PdfOption
       showLots={opts.showLots}
       everyCupper={opts.everyCupper ?? false}
       logo={logoDataUri()}
+      labelPhotos={labelPhotos}
     />,
   )
   return { buffer, name: reportFilename(report, opts.locale) }

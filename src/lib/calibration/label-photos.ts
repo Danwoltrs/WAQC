@@ -122,3 +122,30 @@ export async function saveLabelPhotos(d: Db, sessionId: string, sampleId: string
     throw e
   }
 }
+
+/** Every kept photo as a JPEG data URI, per lot, for the report PDF. Never throws: a failure is logged and what was fetched stays. */
+export async function labelPhotoDataUris(d: Db, sessionId: string): Promise<Record<string, string[]>> {
+  const out: Record<string, string[]> = {}
+  try {
+    const rows = await loadLabelPhotoRows(d, sessionId)
+    const files = await Promise.all(
+      rows.map(async (r) => {
+        try {
+          const { data, error } = await d.storage.from(LABEL_PHOTO_BUCKET).download(r.path)
+          if (error || !data) throw new Error(error?.message ?? 'empty')
+          return Buffer.from(await data.arrayBuffer()).toString('base64')
+        } catch (e) {
+          console.error('[calibration] label photo for the report not fetched:', r.path, e)
+          return null
+        }
+      }),
+    )
+    rows.forEach((r, i) => {
+      const b64 = files[i]
+      if (b64) (out[r.sample_id] ??= []).push(`data:image/jpeg;base64,${b64}`)
+    })
+  } catch (e) {
+    console.error('[calibration] label photos for the report not loaded:', e)
+  }
+  return out
+}
