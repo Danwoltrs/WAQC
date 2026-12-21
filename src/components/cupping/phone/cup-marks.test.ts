@@ -193,6 +193,28 @@ describe('phoneDefectBuckets', () => {
     expect(b.taints).toEqual(['Phenol'])
     expect(b.faults).toEqual([])
   })
+  it('keeps a pass-through entry loaded from the faults bucket in the faults, through splitForPhone and fromPhone', () => {
+    // Phenol at 1 sits in its taint range: re-classifying it would move it to the taints.
+    const loaded = parseSavedDefects({
+      taints: [],
+      faults: [
+        { name: 'Phenol', cups_affected: 1, intensity: 1 },
+        { name: 'Phenol', cups_affected: 2, intensity: 1 },
+      ],
+    })
+    const stored = loaded.map((d) => d.saved)
+    expect(phoneDefectBuckets(loaded)).toEqual({ taints: [], faults: stored })
+
+    const { marks, passThrough } = splitForPhone(loaded, offered, 10)
+    expect(passThrough).toEqual(loaded)
+    const after = fromPhone([...marks, { cup: 9, defect: 'Mold', intensity: 1 }], passThrough, configs)
+    const buckets = phoneDefectBuckets(after)
+    expect(buckets.taints).toEqual([])
+    expect(buckets.faults).toEqual([
+      { name: 'Mold', cups_affected: 1, intensity: 1, is_taint: false, cups: [9] },
+      ...stored,
+    ])
+  })
   it('sends a phone entry with its cups', () => {
     const b = phoneDefectBuckets([
       { id: 'phone:Mold', name: 'Mold', cups_affected: 2, intensity: 1, is_taint: false, cups: [1, 2] },

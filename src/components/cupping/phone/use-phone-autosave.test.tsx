@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { StrictMode, useState } from 'react'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CuppingScoreBody } from '@/lib/cupping/lab-card'
@@ -370,6 +370,40 @@ describe('usePhoneAutosave', () => {
     await flush(10_000)
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
+
+  // The restore is a React state update: the restored lot may only be read once
+  // it has committed, or a finished card reads as unfinished (or, in StrictMode,
+  // the card from before the restore overwrites the one kept on the phone).
+  for (const strict of [false, true]) {
+    it(`sends a restored finished card once, with the restored values, after the restore commits${strict ? ' (StrictMode)' : ''}`, async () => {
+      writeLocalCard('me', 'a', { ...cardFor('a')!, attributes: { Body: 8 } })
+      const { result } = renderHook(
+        () => {
+          const [score, setScore] = useState<number | null>(null)
+          return usePhoneAutosave({
+            cupperId: 'me',
+            lots: [lot('a')],
+            bodyFor: () => ({
+              attributes: [{ attribute: 'Body', value: score }],
+              flavor_descriptor: null,
+              defects: { taints: [], faults: [] },
+            }),
+            localCardFor: () => ({ ...cardFor('a')!, attributes: { Body: score } }),
+            finished: () => score !== null,
+            restore: (_id, card) => setScore(card.attributes.Body ?? null),
+          })
+        },
+        { wrapper: strict ? StrictMode : undefined },
+      )
+      await flush()
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(sentBody(0).attributes[0].value).toBe(8)
+      await flush(10_000)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(readLocalCard('me', 'a')).toBeNull()
+      expect(result.current.stateOf('a')).toBe('saved')
+    })
+  }
 
   it('tells the page each time the server takes a lot, and not when it refuses', async () => {
     const onSaved = vi.fn()

@@ -14,7 +14,7 @@ import type { AttributeWithScale } from '@/types/cupping-templates'
 import type { TaintFaultDefect } from '@/types/taint-fault-configuration'
 import { buildLabCardStore, withServerRow, type PhoneLotSource } from './lab-card-store'
 import { LabPhoneView } from './lab-phone-view'
-import { readLocalCard } from './local-card'
+import { readLocalCard, writeLocalCard, type LocalCard } from './local-card'
 
 const ATTRIBUTES: AttributeWithScale[] = [
   {
@@ -145,6 +145,23 @@ const sentBody = (call: number) =>
 
 const score = (name: string, value: string) =>
   fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } })
+
+/** The body last sent for one lot. */
+const bodySentFor = (id: string) => {
+  const calls = fetchMock.mock.calls.filter(([url]) => url === `/api/samples/${id}/cupping-score`)
+  return JSON.parse(String((calls[calls.length - 1][1] as RequestInit).body)) as CuppingScoreBody
+}
+
+/** A phone card for the two test attributes. */
+const phoneCard = (fragrance: number | null, flavor: number | null, comments: string | null = null): LocalCard => ({
+  v: 1,
+  attributes: { Fragrance: fragrance, Flavor: flavor },
+  flavor_descriptor: null,
+  defects: [],
+  comments,
+  sensory: null,
+  updated_at: '2026-12-21T10:00:00.000Z',
+})
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -309,6 +326,16 @@ describe('LabPhoneView', () => {
     expect(screen.getByText('No samples assigned to you')).toBeInTheDocument()
     expect(screen.queryAllByRole('tab')).toHaveLength(0)
     expect(screen.getByRole('button', { name: 'Full page' })).toBeInTheDocument()
+  })
+
+  it('sends cupping_comments from a restored card only when that card holds them', async () => {
+    writeLocalCard('cupper-1', 'lot-1', phoneCard(7, 7, null))
+    writeLocalCard('cupper-1', 'lot-2', phoneCard(7, 7, 'x'))
+    render(<Harness />)
+    await flush()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(bodySentFor('lot-1')).not.toHaveProperty('cupping_comments')
+    expect(bodySentFor('lot-2').cupping_comments).toBe('x')
   })
 
   it('back from the full page, a lot keeps the newer score over the card kept on the phone', async () => {
