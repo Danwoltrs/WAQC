@@ -401,4 +401,34 @@ describe('LabPhoneView', () => {
     ])
     expect(readLocalCard('cupper-1', 'lot-1')).toBeNull()
   })
+
+  it('marks a lot that failed to save on its tab, over its spec dot', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+    render(<Harness samples={[lotFixture(1, { has_user_score: true }), lotFixture(2), lotFixture(3)]} />)
+    score('Fragrance', '7')
+    await flush(600)
+    const firstTab = screen.getAllByRole('tab')[0]
+    expect(within(firstTab).getByText('Not saved')).toBeInTheDocument()
+    expect(within(firstTab).queryByText('In spec')).toBeNull()
+
+    fireEvent.click(screen.getByRole('tab', { name: '2' }))
+    await flush()
+    expect(within(screen.getAllByRole('tab')[0]).getByText('Not saved')).toBeInTheDocument()
+  })
+
+  it('a quality defect without a taint range does not take the view down', () => {
+    const sour = {
+      id: 'sour',
+      name: 'Sour',
+      fault_range: { min: 0.5, max: 3 },
+      max_intensity: 3,
+      increment: 0.5,
+      active: true,
+      display_order: 1,
+    } as unknown as TaintFaultDefect
+    const marked: CuppingDefect = { id: 'phone:Sour', name: 'Sour', cups_affected: 1, intensity: 1, is_taint: false, cups: [2] }
+    render(<Harness offered={['Sour']} configs={new Map([['Sour', sour]])} defects={{ 'lot-1': [marked] }} />)
+    expect(screen.getByRole('heading', { name: 'EXP-1' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Defects' })).toBeInTheDocument()
+  })
 })

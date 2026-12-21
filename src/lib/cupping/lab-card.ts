@@ -43,7 +43,8 @@ export interface CuppingScoreBody {
  * Classify a defect as taint (true) or fault (false) at the given intensity.
  *
  * Honors the per-defect spec:
- *   - taint_range === null  → ALWAYS a fault (e.g. Phenol/rio, Hard/riado)
+ *   - taint_range === null  → ALWAYS a fault (e.g. Phenol/rio, Hard/riado);
+ *     a config without one reads the same
  *   - intensity in taint_range → taint
  *   - otherwise → fault
  *
@@ -55,7 +56,7 @@ export function classifyDefectAsTaint(
   intensity: number
 ): boolean {
   if (!config) return intensity <= 3
-  if (config.taint_range === null) return false
+  if (!config.taint_range) return false
   return intensity >= config.taint_range.min && intensity <= config.taint_range.max
 }
 

@@ -138,9 +138,20 @@ describe('GET /api/cupping/my-samples', () => {
 
     it('asks for pre-certificates once, for the whole queue', async () => {
       state.db = fakeDb(both(), 'me')
-      await get('?include_completed=true&surface=grading')
+      await get('?include_completed=true')
       expect(preCert.preCertificateLockedIds).toHaveBeenCalledTimes(1)
       expect([...preCert.preCertificateLockedIds.mock.calls[0][1]].sort()).toEqual(['lot-commodity', 'lot-specialty'])
+    })
+
+    // The grading page never saves cupping scores: it gets the content lock
+    // only, without the pre-certificate reads.
+    it('the grading surface does not ask for pre-certificates', async () => {
+      preCert.preCertificateLockedIds.mockResolvedValue(new Set(['lot-specialty']))
+      state.db = fakeDb(both(), 'me')
+      const locks = await byId(await get('?include_completed=true&surface=grading'))
+      expect(preCert.preCertificateLockedIds).not.toHaveBeenCalled()
+      expect(locks['lot-commodity'].locked).toBe(true)
+      expect(locks['lot-specialty']).toEqual({ locked: false, message: null })
     })
   })
 

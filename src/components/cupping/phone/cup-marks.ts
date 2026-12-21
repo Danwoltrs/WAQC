@@ -24,9 +24,10 @@ export function toCalibrationDefects(names: string[], configs: Map<string, Taint
     if (seen.has(name)) continue
     seen.add(name)
     const cfg = configs.get(name)
+    // A config with no taint range is always a fault, as classifyDefectAsTaint reads it.
     out.push(
       cfg
-        ? { name, max_intensity: cfg.max_intensity ?? 10, increment: cfg.increment ?? 0.5, taint_range: cfg.taint_range }
+        ? { name, max_intensity: cfg.max_intensity ?? 10, increment: cfg.increment ?? 0.5, taint_range: cfg.taint_range ?? null }
         : { name, max_intensity: 10, increment: 0.5, taint_range: { min: 0, max: 3 } },
     )
   }

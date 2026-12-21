@@ -55,6 +55,11 @@ describe('toCalibrationDefects', () => {
       taint_range: { min: 0, max: 3 },
     })
   })
+  it('reads a config with no taint range as always a fault', () => {
+    const bare = new Map([['Sour', { max_intensity: 3, increment: 0.5 } as TaintFaultDefect]])
+    expect(toCalibrationDefects(['Sour'], bare)[0].taint_range).toBeNull()
+    expect(fromPhone([{ cup: 1, defect: 'Sour', intensity: 1 }], [], bare)[0].is_taint).toBe(false)
+  })
   it('drops repeated names and keeps the order', () => {
     expect(toCalibrationDefects(['Mold', 'Phenol', 'Mold'], configs).map((d) => d.name)).toEqual(['Mold', 'Phenol'])
   })

@@ -101,6 +101,9 @@ describe('classifyDefectAsTaint', () => {
     expect(classifyDefectAsTaint({ ...cfg, taint_range: null }, 1)).toBe(false)
     expect(classifyDefectAsTaint(undefined, 3)).toBe(true)
   })
+  it('reads a config with no taint range as always a fault, as null', () => {
+    expect(classifyDefectAsTaint({ max_intensity: 3 } as TaintFaultDefect, 1)).toBe(false)
+  })
 })
 
 describe('flavor helpers', () => {

@@ -44,8 +44,19 @@ const SHEET_TEXT: ScoreSheetText = {
 /** The lab has no bottom tab bar: the cup drawer sits on the safe area. */
 const DOCK = { '--cal-dock': 'env(safe-area-inset-bottom, 0px)' } as CSSProperties
 
-/** A tab's mark: a hollow ring while the card is only on this phone, else the lot's spec verdict. */
+/**
+ * A tab's mark: a red ring while the lot's last save failed, a hollow ring
+ * while the card is only on this phone, else the lot's spec verdict.
+ */
 function StatusDot({ state, status }: { state: PhoneSaveState; status: 'pass' | 'fail' | 'pending' }) {
+  if (state === 'error') {
+    return (
+      <>
+        <span aria-hidden className="h-2 w-2 shrink-0 rounded-full border-[1.5px] border-[#ef4444]" />
+        <span className="sr-only">Not saved</span>
+      </>
+    )
+  }
   if (state === 'local') {
     return (
       <>

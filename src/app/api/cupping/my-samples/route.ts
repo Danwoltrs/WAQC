@@ -303,7 +303,10 @@ export async function GET(request: NextRequest) {
     const specs = await resolveSampleSpecs(queue.map((s: any) => s.id))
 
     // Whether the save route would refuse each lot's scores, for the whole queue.
-    const preLocked = await preCertificateLockedIds(supabaseAdmin as any, queue.map((s: any) => s.id))
+    // The grading page saves no scores: it gets the content lock alone, without the reads.
+    const preLocked = gradingSurface
+      ? new Set<string>()
+      : await preCertificateLockedIds(supabaseAdmin as any, queue.map((s: any) => s.id))
 
     // Add scoring status to each sample
     const samplesWithStatus = queue.map((sample: any) => ({
