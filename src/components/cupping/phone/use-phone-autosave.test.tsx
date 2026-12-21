@@ -282,7 +282,7 @@ describe('usePhoneAutosave', () => {
     expect(readLocalCard('me', 'a')).toBeNull()
   })
 
-  it('restores a card kept on the phone', () => {
+  it('restores a card kept on the phone', async () => {
     const kept = cardFor('a')!
     writeLocalCard('me', 'a', kept)
     const { result, restore } = setup([lot('a'), lot('b')])
@@ -290,6 +290,23 @@ describe('usePhoneAutosave', () => {
     expect(restore).toHaveBeenCalledWith('a', kept)
     expect(result.current.stateOf('a')).toBe('local')
     expect(result.current.stateOf('b')).toBe('idle')
+    await flush(10_000)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(readLocalCard('me', 'a')).toEqual(kept)
+  })
+
+  it('sends a restored card that is already finished', async () => {
+    state.a.finished = true
+    const kept = cardFor('a')!
+    writeLocalCard('me', 'a', kept)
+    const { result, restore } = setup([lot('a')])
+    expect(restore).toHaveBeenCalledWith('a', kept)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/samples/a/cupping-score')
+    expect(sentBody(0)).toEqual(bodyFor('a'))
+    await flush()
+    expect(readLocalCard('me', 'a')).toBeNull()
+    expect(result.current.stateOf('a')).toBe('saved')
   })
 
   it('drops a phone card once the lot has a server row', () => {

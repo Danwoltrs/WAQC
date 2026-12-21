@@ -89,6 +89,8 @@ function createAutosave(config: () => PhoneAutosaveConfig, show: (id: string, vi
   const queued = new Map<string, boolean>()
   const pendingChanges = new Set<string>()
   const pendingLeaves = new Set<string>()
+  /** A restored lot → the tick its restore commits on; then it takes the change path. */
+  const restored = new Map<string, number>()
 
   const setState = (id: string, state: PhoneSaveState) => {
     if (live) show(id, { state, lockMessage: null })
@@ -188,7 +190,15 @@ function createAutosave(config: () => PhoneAutosaveConfig, show: (id: string, vi
   return {
     noteChange: (id: string) => void pendingChanges.add(id),
     noteLeave: (id: string) => void pendingLeaves.add(id),
-    process: () => process(),
+    /** After the commit of `tick`: restored lots now due, then changes, then leaves. */
+    process(tick: number) {
+      for (const [id, due] of restored) {
+        if (due > tick) continue
+        restored.delete(id)
+        pendingChanges.add(id)
+      }
+      process()
+    },
     flushAll,
     start() {
       live = true
@@ -197,8 +207,14 @@ function createAutosave(config: () => PhoneAutosaveConfig, show: (id: string, vi
       live = false
       flushAll()
     },
-    /** First sight of each lot: a lock, the server's row, or a card kept on the phone. */
-    see() {
+    /**
+     * First sight of each lot: a lock, the server's row, or a card kept on the
+     * phone. A restored card goes through the change path on the next tick, once
+     * the restore has committed (a finished one is sent at once). True when a
+     * card was restored, so the caller bumps the tick.
+     */
+    see(tick: number): boolean {
+      let any = false
       const cfg = config()
       for (const lot of cfg.lots) {
         if (seen.has(lot.id)) continue
@@ -210,9 +226,12 @@ function createAutosave(config: () => PhoneAutosaveConfig, show: (id: string, vi
           if (card) {
             cfg.restore(lot.id, card)
             setState(lot.id, 'local')
+            restored.set(lot.id, tick + 1)
+            any = true
           }
         }
       }
+      return any
     },
   }
 }
@@ -224,6 +243,8 @@ export function usePhoneAutosave(config: PhoneAutosaveConfig): PhoneAutosave {
 
   const [view, setView] = useState<Record<string, LotView>>({})
   const [tick, setTick] = useState(0)
+  const tickRef = useRef(tick)
+  tickRef.current = tick
   const [autosave] = useState(() =>
     createAutosave(
       () => configRef.current,
@@ -254,11 +275,11 @@ export function usePhoneAutosave(config: PhoneAutosaveConfig): PhoneAutosave {
 
   const lotKey = config.lots.map((l) => l.id).join('\n')
   useEffect(() => {
-    autosave.see()
+    if (autosave.see(tickRef.current)) setTick((t) => t + 1)
   }, [autosave, lotKey])
 
   useEffect(() => {
-    autosave.process()
+    autosave.process(tick)
   }, [autosave, tick])
 
   const changed = useCallback(
