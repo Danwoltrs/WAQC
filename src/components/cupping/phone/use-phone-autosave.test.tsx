@@ -59,7 +59,7 @@ const lot = (id: string, over: Partial<AutosaveLot> = {}): AutosaveLot => ({
   ...over,
 })
 
-function setup(lots: AutosaveLot[]) {
+function setup(lots: AutosaveLot[], extra: Partial<PhoneAutosaveConfig> = {}) {
   const restore = vi.fn()
   const config: PhoneAutosaveConfig = {
     cupperId: 'me',
@@ -68,6 +68,7 @@ function setup(lots: AutosaveLot[]) {
     localCardFor: cardFor,
     finished: (id) => state[id]?.finished ?? false,
     restore,
+    ...extra,
   }
   const hook = renderHook(() => usePhoneAutosave(config))
   return { ...hook, restore }
@@ -368,5 +369,61 @@ describe('usePhoneAutosave', () => {
     expect(init(0).keepalive).toBe(true)
     await flush(10_000)
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('tells the page each time the server takes a lot, and not when it refuses', async () => {
+    const onSaved = vi.fn()
+    fetchMock.mockResolvedValueOnce(ok()).mockResolvedValueOnce(answer(400, { error: 'Bad body' })).mockResolvedValueOnce(ok())
+    const { result } = setup([lot('a', { hasServerRow: true })], { onSaved })
+    act(() => result.current.changed('a'))
+    await flush(600)
+    expect(onSaved).toHaveBeenCalledTimes(1)
+    expect(onSaved).toHaveBeenCalledWith('a')
+    act(() => result.current.changed('a'))
+    await flush(600)
+    expect(onSaved).toHaveBeenCalledTimes(1)
+    act(() => result.current.changed('a'))
+    await flush(600)
+    expect(onSaved).toHaveBeenCalledTimes(2)
+  })
+
+  it('tells the page when a keepalive save lands after the view has gone', async () => {
+    const onSaved = vi.fn()
+    const { result, unmount } = setup([lot('a', { hasServerRow: true })], { onSaved })
+    act(() => result.current.changed('a'))
+    unmount()
+    await flush()
+    expect(onSaved).toHaveBeenCalledWith('a')
+  })
+
+  it('restores a phone card once per page load, and marks the lot as weighed', async () => {
+    writeLocalCard('me', 'a', cardFor('a')!)
+    const reconciled = new Set<string>()
+    const { restore } = setup([lot('a'), lot('b')], { reconciled })
+    expect(restore).toHaveBeenCalledTimes(1)
+    expect([...reconciled].sort()).toEqual(['a', 'b'])
+    await flush()
+  })
+
+  it('a lot already weighed this page load keeps the page\'s values: no restore, no send, the card stays', async () => {
+    state.a.finished = true
+    const kept = cardFor('a')!
+    writeLocalCard('me', 'a', kept)
+    const { result, restore } = setup([lot('a'), lot('b')], { reconciled: new Set(['a', 'b']) })
+    expect(restore).not.toHaveBeenCalled()
+    expect(result.current.stateOf('a')).toBe('local')
+    expect(result.current.stateOf('b')).toBe('idle')
+    await flush(10_000)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(readLocalCard('me', 'a')).toEqual(kept)
+  })
+
+  it('a weighed lot the server has keeps its phone card untouched and shows no ring', () => {
+    const kept = cardFor('a')!
+    writeLocalCard('me', 'a', kept)
+    const { result, restore } = setup([lot('a', { hasServerRow: true })], { reconciled: new Set(['a']) })
+    expect(restore).not.toHaveBeenCalled()
+    expect(result.current.stateOf('a')).toBe('idle')
+    expect(readLocalCard('me', 'a')).toEqual(kept)
   })
 })

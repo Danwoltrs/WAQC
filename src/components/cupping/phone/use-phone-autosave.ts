@@ -26,6 +26,14 @@ export interface PhoneAutosaveConfig {
   localCardFor: (sampleId: string) => LocalCard | null
   finished: (sampleId: string) => boolean
   restore: (sampleId: string, card: LocalCard) => void
+  /** Each 2xx for a lot: the page notes the server has this cupper's row, so a remount saves it to the server. */
+  onSaved?: (sampleId: string) => void
+  /**
+   * The page's lots whose phone card has been weighed against this page load.
+   * Kept by the page across remounts of the view: a lot in it is never restored
+   * again, as the page's maps may hold newer scores than the card.
+   */
+  reconciled?: Set<string>
 }
 
 export interface PhoneAutosave {
@@ -146,6 +154,8 @@ function createAutosave(config: () => PhoneAutosaveConfig, show: (id: string, vi
     if (outcome.kind === 'ok') {
       sent.add(id)
       removeLocalCard(config().cupperId, id)
+      // Even after unmount: a keepalive flush that lands later still counts.
+      config().onSaved?.(id)
     }
     if (again !== undefined) {
       send(id, again)
@@ -212,15 +222,27 @@ function createAutosave(config: () => PhoneAutosaveConfig, show: (id: string, vi
      * phone. A restored card goes through the change path on the next tick, once
      * the restore has committed (a finished one is sent at once). True when a
      * card was restored, so the caller bumps the tick.
+     *
+     * With the page's `reconciled` set, a card is weighed once per page load,
+     * not once per mount: back on a lot already weighed, the page's maps win
+     * and a card still on the phone only shows its ring.
      */
     see(tick: number): boolean {
       let any = false
       const cfg = config()
+      const reconciled = cfg.reconciled
       for (const lot of cfg.lots) {
         if (seen.has(lot.id)) continue
         seen.add(lot.id)
-        if (lot.lock?.locked) lock(lot.id, lot.lock.message)
-        else if (lot.hasServerRow) removeLocalCard(cfg.cupperId, lot.id)
+        if (lot.lock?.locked) {
+          lock(lot.id, lot.lock.message)
+          continue
+        }
+        if (reconciled?.has(lot.id)) {
+          if (!lot.hasServerRow && readLocalCard(cfg.cupperId, lot.id)) setState(lot.id, 'local')
+          continue
+        }
+        if (lot.hasServerRow) removeLocalCard(cfg.cupperId, lot.id)
         else {
           const card = readLocalCard(cfg.cupperId, lot.id)
           if (card) {
@@ -230,6 +252,7 @@ function createAutosave(config: () => PhoneAutosaveConfig, show: (id: string, vi
             any = true
           }
         }
+        reconciled?.add(lot.id)
       }
       return any
     },

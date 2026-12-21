@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -12,8 +12,9 @@ import {
 import type { CupperSensory } from '@/lib/sensory'
 import type { AttributeWithScale } from '@/types/cupping-templates'
 import type { TaintFaultDefect } from '@/types/taint-fault-configuration'
-import { buildLabCardStore, type PhoneLotSource } from './lab-card-store'
+import { buildLabCardStore, withServerRow, type PhoneLotSource } from './lab-card-store'
 import { LabPhoneView } from './lab-phone-view'
+import { readLocalCard } from './local-card'
 
 const ATTRIBUTES: AttributeWithScale[] = [
   {
@@ -40,17 +41,33 @@ const lotFixture = (n: number, over: Partial<LotFixture> = {}): LotFixture => ({
 
 const threeLots = () => [lotFixture(1), lotFixture(2), lotFixture(3)]
 
+/** What a test does as the rest of the page would. The Harness fills it on every render. */
+interface PageControl {
+  /** The page's lots, as it holds them now. */
+  lots: LotFixture[]
+  /** Phone view on or off: off unmounts the view, as Full page or a rotation does. */
+  setPhone: (on: boolean) => void
+  /** An edit made on the full page: in place, then a new Map. */
+  setScore: (id: string, attribute: string, value: number | null) => void
+}
+
+const pageControl = (): PageControl => ({ lots: [], setPhone: () => {}, setScore: () => {} })
+
 interface HarnessProps {
   samples?: LotFixture[]
   defects?: Record<string, CuppingDefect[]>
   offered?: string[]
   configs?: Map<string, TaintFaultDefect>
   onFullPage?: () => void
+  page?: PageControl
 }
 
 /** The page's state as plain Maps, and a store rebuilt over them on every render, as the page does. */
-function Harness({ samples = threeLots(), defects = {}, offered = [], configs = new Map(), onFullPage = () => {} }: HarnessProps) {
+function Harness({ samples = threeLots(), defects = {}, offered = [], configs = new Map(), onFullPage = () => {}, page }: HarnessProps) {
   const ids = samples.map((s) => s.id)
+  const [lots, setLots] = useState(samples)
+  const [phone, setPhone] = useState(true)
+  const reconciledLots = useRef(new Set<string>())
   const [activeId, setActiveId] = useState(ids[0] ?? '')
   const [cuppingDataMap, setCuppingDataMap] = useState(
     () =>
@@ -80,9 +97,18 @@ function Harness({ samples = threeLots(), defects = {}, offered = [], configs = 
     })
     return out ? 'fail' : 'pass'
   }
+  if (page) {
+    page.lots = lots
+    page.setPhone = setPhone
+    page.setScore = (id, attribute, value) => {
+      const row = cuppingDataMap.get(id)?.attributes.find((a) => a.attribute === attribute)
+      if (row) row.value = value
+      setCuppingDataMap(new Map(cuppingDataMap))
+    }
+  }
   const store = buildLabCardStore({
     cupperId: 'cupper-1',
-    samples,
+    samples: lots,
     activeId,
     setActiveId,
     emptyText: { title: 'No samples assigned to you', body: "You don't have any samples assigned for cupping." },
@@ -100,8 +126,10 @@ function Harness({ samples = threeLots(), defects = {}, offered = [], configs = 
       payloadFor: () => undefined,
     },
     status,
+    markServerRow: (id) => setLots((prev) => withServerRow(prev, id)),
+    reconciledLots: reconciledLots.current,
   })
-  return <LabPhoneView store={store} onFullPage={onFullPage} />
+  return phone ? <LabPhoneView store={store} onFullPage={onFullPage} /> : null
 }
 
 const fetchMock = vi.fn()
@@ -281,5 +309,69 @@ describe('LabPhoneView', () => {
     expect(screen.getByText('No samples assigned to you')).toBeInTheDocument()
     expect(screen.queryAllByRole('tab')).toHaveLength(0)
     expect(screen.getByRole('button', { name: 'Full page' })).toBeInTheDocument()
+  })
+
+  it('back from the full page, a lot keeps the newer score over the card kept on the phone', async () => {
+    const page = pageControl()
+    render(<Harness page={page} />)
+    score('Fragrance', '7')
+    expect(readLocalCard('cupper-1', 'lot-1')?.attributes.Fragrance).toBe(7)
+
+    act(() => page.setPhone(false))
+    act(() => page.setScore('lot-1', 'Fragrance', 7.5))
+    act(() => page.setPhone(true))
+    await flush()
+    expect(screen.getByRole('textbox', { name: 'Fragrance' })).toHaveValue('7.5')
+    expect(within(screen.getAllByRole('tab')[0]).getByText('On this phone')).toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    score('Flavor', '8')
+    await flush()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(sentBody(0).attributes).toEqual([
+      { attribute: 'Fragrance', value: 7.5 },
+      { attribute: 'Flavor', value: 8 },
+    ])
+  })
+
+  it('back from the full page, a lot still unfinished keeps the newer score on its phone card', async () => {
+    const page = pageControl()
+    render(<Harness page={page} />)
+    score('Fragrance', '7')
+    act(() => page.setPhone(false))
+    act(() => page.setScore('lot-1', 'Fragrance', 7.5))
+    act(() => page.setPhone(true))
+    await flush()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Comments' }), { target: { value: 'Sweet' } })
+    await flush(10_000)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(readLocalCard('cupper-1', 'lot-1')?.attributes).toEqual({ Fragrance: 7.5, Flavor: null })
+  })
+
+  it('a lot the server has saved goes on saving to the server after the view comes back', async () => {
+    const page = pageControl()
+    render(<Harness page={page} />)
+    expect(page.lots[0].has_user_score).toBe(false)
+    score('Fragrance', '7')
+    score('Flavor', '7')
+    await flush()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(page.lots[0].has_user_score).toBe(true)
+    expect(page.lots[1].has_user_score).toBe(false)
+
+    act(() => page.setPhone(false))
+    act(() => page.setPhone(true))
+    await flush()
+    score('Flavor', '')
+    expect(within(screen.getAllByRole('tab')[0]).queryByText('On this phone')).toBeNull()
+    await flush(599)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await flush(1)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(sentBody(1).attributes).toEqual([
+      { attribute: 'Fragrance', value: 7 },
+      { attribute: 'Flavor', value: null },
+    ])
+    expect(readLocalCard('cupper-1', 'lot-1')).toBeNull()
   })
 })

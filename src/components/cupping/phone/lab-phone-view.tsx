@@ -107,6 +107,8 @@ export function LabPhoneView({ store, onFullPage }: { store: LabCardStore; onFul
       store.restore(id, c)
       if (c.comments !== null) touched.current.add(id)
     },
+    onSaved: store.markSaved,
+    reconciled: store.reconciledLots,
   })
 
   const lot = store.lots.find((l) => l.id === store.activeId) ?? store.lots[0] ?? null

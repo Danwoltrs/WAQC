@@ -32,7 +32,8 @@ import { SensoryCardRow } from '@/components/cupping/commodity/sensory-card-row'
 import { useSensoryCard } from '@/components/cupping/commodity/use-sensory-card'
 import { usePhoneView } from '@/components/cupping/phone/use-phone-view'
 import { LabPhoneView } from '@/components/cupping/phone/lab-phone-view'
-import { buildLabCardStore } from '@/components/cupping/phone/lab-card-store'
+import { buildLabCardStore, withServerRow } from '@/components/cupping/phone/lab-card-store'
+import { removeLocalCard } from '@/components/cupping/phone/local-card'
 import type { ScoreLock } from '@/lib/cupping/score-lock'
 import { CuppingReports } from '@/components/cupping/cupping-reports'
 import { CuppingValidationModal } from '@/components/cupping/cupping-validation-modal'
@@ -122,6 +123,8 @@ function CuppingPageContent() {
   const view = usePhoneView()
 
   const [samples, setSamples] = useState<Sample[]>([])
+  // Lots whose phone card was weighed against this load: the phone view restores once per load, not per mount
+  const reconciledLots = useRef<Set<string>>(new Set())
   const [activeSampleId, setActiveSampleId] = useState<string>('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -385,6 +388,7 @@ function CuppingPageContent() {
   }
 
   const loadSamples = async () => {
+    reconciledLots.current.clear()
     try {
       setLoading(true)
       // Load samples assigned to the current user through cupping sessions
@@ -736,6 +740,9 @@ function CuppingPageContent() {
     setCuppingDataMap(new Map(cuppingDataMap))
   }
 
+  // The server has this cupper's row for the lot: the phone view saves it from the first change
+  const markServerRow = (id: string) => setSamples(prev => withServerRow(prev, id))
+
   const handleSaveCurrent = async () => {
     if (!activeSampleId) return
 
@@ -773,6 +780,8 @@ function CuppingPageContent() {
       if (!response.ok) {
         throw new Error(data.error || 'Failed to save cupping score')
       }
+      markServerRow(activeSampleId)
+      if (userProfile) removeLocalCard(userProfile.id, activeSampleId) // the saved card supersedes the phone's
 
       toast({
         title: 'Success',
@@ -1111,6 +1120,8 @@ function CuppingPageContent() {
             setCuppingCommentsMap,
             sensory: sensoryCard,
             status: id => getCuppingComplianceStatus(id).status,
+            markServerRow,
+            reconciledLots: reconciledLots.current,
           })}
           onFullPage={() => view.setFullPage(true)}
         />

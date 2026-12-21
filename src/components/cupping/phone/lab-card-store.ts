@@ -49,6 +49,13 @@ export function toPhoneLot(sample: PhoneLotSource, index: number, qualityName: s
   }
 }
 
+/** The page's lots with `has_user_score` set on one; the same list when nothing changes, so React skips the render. */
+export function withServerRow<T extends { id: string; has_user_score?: boolean }>(samples: T[], id: string): T[] {
+  return samples.some(s => s.id === id && !s.has_user_score)
+    ? samples.map(s => (s.id === id ? { ...s, has_user_score: true } : s))
+    : samples
+}
+
 export interface LabCardStoreDeps {
   cupperId: string
   samples: PhoneLotSource[]
@@ -73,6 +80,10 @@ export interface LabCardStoreDeps {
     payloadFor: (sampleId: string) => CupperSensory | undefined
   }
   status: (sampleId: string) => 'pass' | 'fail' | 'pending'
+  /** The server now has this cupper's row for the lot (`has_user_score`). */
+  markServerRow: (sampleId: string) => void
+  /** The page's own set, cleared on each load: lots whose phone card has been weighed. */
+  reconciledLots: Set<string>
 }
 
 export interface LabCardStore {
@@ -99,6 +110,8 @@ export interface LabCardStore {
   setSensory: (id: string, value: CupperSensory) => void
   localCard: (id: string, commentsTouched: boolean) => LocalCard | null
   restore: (id: string, card: LocalCard) => void
+  markSaved: (id: string) => void
+  reconciledLots: Set<string>
 }
 
 export function buildLabCardStore(deps: LabCardStoreDeps): LabCardStore {
@@ -142,7 +155,11 @@ export function buildLabCardStore(deps: LabCardStoreDeps): LabCardStore {
     comments,
     sensoryConfig: id => deps.sensory.configMap[id] ?? null,
     sensoryValue,
-    sensoryPayload: id => deps.sensory.payloadFor(id),
+    // Before the lot's config lands (the page does not await it), send the
+    // answer as it stands: the save route re-resolves the profile and cleans
+    // the picks. Leaving it out would let a restored card's 2xx drop them.
+    sensoryPayload: id =>
+      deps.sensory.configMap[id] === undefined ? deps.sensory.valueMap[id] ?? undefined : deps.sensory.payloadFor(id),
     status: id => deps.status(id),
     setAttribute: (id, attribute, value) => {
       const data = deps.cuppingDataMap.get(id)
@@ -184,5 +201,7 @@ export function buildLabCardStore(deps: LabCardStoreDeps): LabCardStore {
       if (card.comments !== null) putComments(id, card.comments)
       if (card.sensory !== null) deps.sensory.setValue(id, card.sensory)
     },
+    markSaved: id => deps.markServerRow(id),
+    reconciledLots: deps.reconciledLots,
   }
 }

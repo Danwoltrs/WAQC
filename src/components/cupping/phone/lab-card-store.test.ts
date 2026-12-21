@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { buildLabCardStore, toPhoneLot, type LabCardStoreDeps } from './lab-card-store'
+import { buildLabCardStore, toPhoneLot, withServerRow, type LabCardStoreDeps } from './lab-card-store'
 import type { CuppingData } from '@/lib/cupping/lab-card'
 
 describe('toPhoneLot', () => {
@@ -65,6 +65,8 @@ function deps(over: Partial<LabCardStoreDeps> = {}) {
     setCuppingCommentsMap,
     sensory: { configMap: {}, valueMap: {}, setValue, payloadFor: () => undefined },
     status: () => 'pending',
+    markServerRow: vi.fn(),
+    reconciledLots: new Set(),
     ...over,
   }
   return { d, card, setCuppingDataMap, setFlavorDescriptorMap, setCuppingCommentsMap, setValue }
@@ -120,6 +122,34 @@ describe('buildLabCardStore', () => {
     expect(setCuppingCommentsMap).not.toHaveBeenCalled()
   })
 
+  it('sends the sensory answer as it stands while the lot\'s config has not loaded', () => {
+    const value = { picks: [['Fruity', 'Berry']], profile_id: 'p1', profile_match: true }
+    const payloadFor = vi.fn(() => undefined)
+    const { d } = deps({ sensory: { configMap: {}, valueMap: { a: value }, setValue: vi.fn(), payloadFor } })
+    expect(buildLabCardStore(d).sensoryPayload('a')).toEqual(value)
+    const none = deps({ sensory: { configMap: {}, valueMap: { a: null }, setValue: vi.fn(), payloadFor } })
+    expect(buildLabCardStore(none.d).sensoryPayload('a')).toBeUndefined()
+  })
+
+  it('asks the sensory card once the lot\'s config has loaded', () => {
+    const value = { picks: [['Fruity', 'Berry']], profile_id: 'p1', profile_match: true }
+    const payloadFor = vi.fn(() => undefined)
+    const { d } = deps({
+      sensory: { configMap: { a: { notesEnabled: false, profile: null } }, valueMap: { a: value }, setValue: vi.fn(), payloadFor },
+    })
+    expect(buildLabCardStore(d).sensoryPayload('a')).toBeUndefined()
+    expect(payloadFor).toHaveBeenCalledWith('a')
+  })
+
+  it('markSaved tells the page the server has the lot; the reconciled set is the page\'s own', () => {
+    const reconciledLots = new Set<string>(['a'])
+    const { d } = deps({ reconciledLots })
+    const store = buildLabCardStore(d)
+    store.markSaved('a')
+    expect(d.markServerRow).toHaveBeenCalledWith('a')
+    expect(store.reconciledLots).toBe(reconciledLots)
+  })
+
   it('offers the quality\'s defects in its order, with its settings', () => {
     const cfg = new Map([['Sour', { max_intensity: 5, increment: 1, taint_range: { min: 0, max: 2 } } as never]])
     const { d } = deps({
@@ -130,5 +160,24 @@ describe('buildLabCardStore', () => {
     expect(offered.map(x => x.name)).toEqual(['Sour', 'Ferment'])
     expect(offered[0].max_intensity).toBe(5)
     expect(offered[1].max_intensity).toBe(10)
+  })
+})
+
+describe('withServerRow', () => {
+  const lots = [
+    { id: 'a', has_user_score: false },
+    { id: 'b', has_user_score: true },
+  ]
+
+  it('sets has_user_score on that lot only', () => {
+    const next = withServerRow(lots, 'a')
+    expect(next.map((l) => l.has_user_score)).toEqual([true, true])
+    expect(next[1]).toBe(lots[1])
+    expect(lots[0].has_user_score).toBe(false)
+  })
+
+  it('hands back the same list when nothing changes, so the page does not render again', () => {
+    expect(withServerRow(lots, 'b')).toBe(lots)
+    expect(withServerRow(lots, 'gone')).toBe(lots)
   })
 })
