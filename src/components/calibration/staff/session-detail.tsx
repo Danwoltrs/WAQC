@@ -242,6 +242,11 @@ export function SessionDetailView({ id: ref }: { id: string }) {
               {session.blind && <Badge variant="outline">Blind</Badge>}
               <Badge variant="outline">{session.share_results ? 'Results shared' : 'Personal results'}</Badge>
             </div>
+            {d.trip && (
+              <a href={d.trip.url} className="block text-xs text-muted-foreground underline-offset-2 hover:underline">
+                {`Trip: ${d.trip.trip_title} · ${d.trip.visit_title}`}
+              </a>
+            )}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
               <span>
                 {new Date(`${session.session_date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}

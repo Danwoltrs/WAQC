@@ -77,7 +77,7 @@ export async function middleware(request: NextRequest) {
 
     // IMPORTANT: awaiting getUser() refreshes the session cookie.
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return applyDecision(decideRouteAccess(pathname, null), request, response)
+    if (!user) return applyDecision(decideRouteAccess(pathname, null, request.nextUrl.search), request, response)
 
     let kind
     try {

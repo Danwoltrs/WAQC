@@ -1,5 +1,6 @@
 'use client'
 
+import { calibrationReturnPath } from '@/lib/auth/route-access'
 import { useState } from 'react'
 import Image from 'next/image'
 import { supabase } from '@/lib/supabase'
@@ -11,13 +12,13 @@ import { Separator } from '@/components/ui/separator'
 import { AlertCircle } from 'lucide-react'
 
 /**
- * A calibration page to go back to after sign-in (`/?next=/calibrate/<code>`):
- * a client with portal access who scanned a cupping card. Nothing else.
+ * A calibration page to go back to after sign-in: a cupping card
+ * (`/?next=/calibrate/<code>`) or a calibration started from a trip visit. Nothing else.
  */
 function calibrationReturn(): string | null {
   if (typeof window === 'undefined') return null
   const next = new URLSearchParams(window.location.search).get('next')
-  return next && /^\/calibrate\/[a-z0-9]{6,32}$/.test(next) ? next : null
+  return calibrationReturnPath(next)
 }
 
 export function LoginForm() {
