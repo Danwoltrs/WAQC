@@ -196,6 +196,18 @@ describe('card tables', () => {
     expect(tableLabel('2026-12-21T12:00:00Z', 1)).toBe('21 Dec · 1 lot')
     expect(tableLabel(null, 2)).toBe('Table · 2 lots')
   })
+  it('labels a date-only session date by its own day, in any time zone', () => {
+    expect(tableLabel('2026-12-21', 4)).toBe('21 Dec · 4 lots')
+    expect(tableLabel('2026-01-01', 2)).toBe('1 Jan · 2 lots')
+    expect(tableLabel('garbage', 1)).toBe('Table · 1 lot')
+  })
+  it('numbers table-less lots 1..k among themselves, whatever the tabled lots do', () => {
+    const store = buildLabCardStore({
+      samples: [src('x'), src('a', { id: 'T', date: null, number: 7 }), src('y')],
+      clientQualityMap: new Map(),
+    } as never)
+    expect(store.lots.map((l) => [l.id, l.number])).toEqual([['a', 7], ['x', 1], ['y', 2]])
+  })
   const a = src('a', { id: 'T1', date: '2026-12-01T12:00:00Z', number: 3 })
   const b = src('b', { id: 'T2', date: '2026-12-20T12:00:00Z', number: 1 })
   const c = src('c', { id: 'T1', date: '2026-12-01T12:00:00Z', number: 1 })

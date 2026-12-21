@@ -26,6 +26,7 @@ function fakeDb(tables: Record<string, Row[]>, opts: { failOverlaps?: boolean; f
           }
           let rows = [...(tables[table] ?? [])]
           for (const [op, args] of calls) {
+            if (op === 'eq') rows = rows.filter((r) => r[args[0]] === args[1])
             if (op === 'neq') rows = rows.filter((r) => r[args[0]] !== args[1])
             if (op === 'in') rows = rows.filter((r) => (args[1] as any[]).includes(r[args[0]]))
             if (op === 'overlaps') rows = rows.filter((r) => (r[args[0]] ?? []).some((id: string) => (args[1] as string[]).includes(id)))
@@ -33,7 +34,7 @@ function fakeDb(tables: Record<string, Row[]>, opts: { failOverlaps?: boolean; f
           resolve({ data: rows, error: null })
         },
       }
-      for (const op of ['select', 'neq', 'in', 'overlaps', 'order']) {
+      for (const op of ['select', 'eq', 'neq', 'in', 'overlaps', 'order']) {
         chain[op] = (...args: any[]) => { calls.push([op, args]); return chain }
       }
       return chain

@@ -15,7 +15,7 @@ const OTHER = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d'
 const lot = (id: string, card_table?: PhoneLotSource['card_table']): PhoneLotSource => ({ id, sample_type: 'pss', card_table })
 const table = (number: number, date = '2026-12-20') => ({ id: 't1', date, number })
 
-type Props = { samples: PhoneLotSource[]; loading: boolean; phone: boolean }
+type Props = { samples: PhoneLotSource[]; loading: boolean; phone: boolean; failed?: boolean }
 
 function setup(initial: Props) {
   const setActiveId = vi.fn()
@@ -55,6 +55,28 @@ describe('useScanLot', () => {
     search = `lot=${LOT}`
     const { setActiveId, onMissing } = setup({ samples: [lot(OTHER)], loading: false, phone: true })
     expect(onMissing).toHaveBeenCalledTimes(1)
+    expect(setActiveId).not.toHaveBeenCalledWith(LOT)
+    expect(replace).toHaveBeenCalledWith('/cupping')
+  })
+
+  it('opens the newest table on the phone when the scanned lot is not in the queue', () => {
+    search = `lot=${LOT}`
+    const { setActiveId, onMissing } = setup({ samples: [lot(OTHER, table(1))], loading: false, phone: true })
+    expect(onMissing).toHaveBeenCalledTimes(1)
+    expect(setActiveId).toHaveBeenCalledWith(OTHER)
+  })
+
+  it('opens the newest table on the phone when the lot param is invalid', () => {
+    search = 'lot=nope'
+    const { setActiveId, onMissing } = setup({ samples: [lot(OTHER, table(1))], loading: false, phone: true })
+    expect(onMissing).not.toHaveBeenCalled()
+    expect(setActiveId).toHaveBeenCalledWith(OTHER)
+  })
+
+  it('does not call a lot missing when the queue failed to load, and still clears the link', () => {
+    search = `lot=${LOT}`
+    const { setActiveId, onMissing } = setup({ samples: [], loading: false, phone: true, failed: true })
+    expect(onMissing).not.toHaveBeenCalled()
     expect(setActiveId).not.toHaveBeenCalled()
     expect(replace).toHaveBeenCalledWith('/cupping')
   })

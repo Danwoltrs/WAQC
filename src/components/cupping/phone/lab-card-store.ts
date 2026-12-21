@@ -36,6 +36,7 @@ export interface PhoneLot {
 
 const TYPE_WORD: Record<string, string> = { pss: 'PSS', ss: 'SS', type: 'Type sample', specialty: 'Specialty' }
 
+/** `index` is the lot's place among the lots with no card table (used only when it has none). */
 export function toPhoneLot(sample: PhoneLotSource, index: number, qualityName: string | null): PhoneLot {
   const title = sampleShortName(sample) ?? 'Sample'
   const container = (sample.container_nr ?? '').trim()
@@ -60,8 +61,18 @@ export interface PhoneTable {
   lotIds: string[]
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** A session date is a calendar day: read its own Y-M-D, never through Date and a time zone. */
+function dayLabel(date: string | null): string | null {
+  const m = date ? /^(\d{4})-(\d{2})-(\d{2})/.exec(date) : null
+  if (!m) return null
+  const month = MONTHS[Number(m[2]) - 1]
+  return month ? `${Number(m[3])} ${month}` : null
+}
+
 export function tableLabel(date: string | null, count: number): string {
-  const when = date ? new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : 'Table'
+  const when = dayLabel(date) ?? 'Table'
   return `${when} · ${count} ${count === 1 ? 'lot' : 'lots'}`
 }
 
@@ -191,7 +202,9 @@ export function buildLabCardStore(deps: LabCardStoreDeps): LabCardStore {
   const putComments = (id: string, value: string) =>
     deps.setCuppingCommentsMap(prev => new Map(prev).set(id, value))
 
-  const all = deps.samples.map((s, i) => toPhoneLot(s, i, qualityName(s)))
+  // A lot with no card table reads its place among the table-less lots only.
+  let loose = 0
+  const all = deps.samples.map((s) => toPhoneLot(s, s.card_table ? 0 : loose++, qualityName(s)))
   const tables = groupTables(deps.samples)
   const byId = new Map(all.map((l) => [l.id, l]))
 

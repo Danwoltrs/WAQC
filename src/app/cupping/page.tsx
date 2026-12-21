@@ -132,8 +132,9 @@ function CuppingPageContent() {
   const commentsTouched = useRef<Set<string>>(new Set())
   const [activeSampleId, setActiveSampleId] = useState<string>('')
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   useScanLot({
-    samples, loading, phone: view.phone, setActiveId: setActiveSampleId,
+    samples, loading, failed: loadFailed, phone: view.phone, setActiveId: setActiveSampleId,
     onMissing: () => toast({ title: "This lot isn't in your cupping list.", description: 'It may be finished, or not assigned to you.' }),
   })
   const [saving, setSaving] = useState(false)
@@ -402,6 +403,7 @@ function CuppingPageContent() {
       // Load samples assigned to the current user through cupping sessions
       const response = await fetch('/api/cupping/my-samples?include_completed=true')
       const data = await response.json()
+      setLoadFailed(!response.ok)
 
       if (response.ok) {
         if (data.user_profile) {
@@ -489,6 +491,7 @@ function CuppingPageContent() {
         }
       }
     } catch (error) {
+      setLoadFailed(true)
       console.error('Error loading samples:', error)
     } finally {
       setLoading(false)

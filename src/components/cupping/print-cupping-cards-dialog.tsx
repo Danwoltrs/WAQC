@@ -41,7 +41,7 @@ import { sampleIdentifier } from '@/lib/sample-reference'
 
 // Shared by every QR on a card: large enough to scan off a cut card, highest
 // error correction so a coffee ring does not kill it.
-const QR_OPTIONS = { width: 250, margin: 2, errorCorrectionLevel: 'H' as const }
+const QR_OPTIONS = { width: 400, margin: 2, errorCorrectionLevel: 'H' as const }
 
 // What the dialog's sample list calls a lot: its own identifier, never the SAN.
 const sampleListName = (sample: Pick<Sample, 'container_nr' | 'ico_number' | 'exporter_sample_number'>) =>

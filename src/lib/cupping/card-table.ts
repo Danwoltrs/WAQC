@@ -1,17 +1,19 @@
-import { excludeCvaSessions } from '@/lib/cupping-protocol-scope'
 import { selectInChunks } from '@/lib/supabase-in-chunks'
 
 /**
  * The number printed in the middle of a lab cupping card's QR is the lot's
- * place in its cupping session (1-based). A lot held by several sessions takes
- * the newest one: latest session_date, a missing date counting as the oldest,
- * a tie going to the id that sorts last.
+ * place in its cupping session (1-based). Only cupper-assignment sessions
+ * (`session_type = 'regular'`) count; the one-lot handwritten and digital
+ * sessions the score routes create never take a lot. A lot held by several
+ * sessions takes the newest one: latest session_date, then created_at, then the
+ * id that sorts last; a missing value counts as the oldest at each level.
  */
 
 export interface CardTableSession {
   id: string
   sample_ids: string[] | null
   session_date: string | null
+  created_at?: string | null
 }
 
 export interface CardTable {
@@ -25,6 +27,9 @@ function compareNewness(a: CardTableSession, b: CardTableSession): number {
   const da = a.session_date ?? ''
   const db = b.session_date ?? ''
   if (da !== db) return da < db ? -1 : 1
+  const ca = a.created_at ?? ''
+  const cb = b.created_at ?? ''
+  if (ca !== cb) return ca < cb ? -1 : 1
   if (a.id === b.id) return 0
   return a.id < b.id ? -1 : 1
 }
@@ -61,9 +66,11 @@ export async function loadCardTables(
   if (sampleIds.length === 0) return new Map()
 
   const { data, error } = await selectInChunks<CardTableSession>(sampleIds, chunk =>
-    excludeCvaSessions(
-      db.from('cupping_sessions').select('id, sample_ids, session_date')
-    ).overlaps('sample_ids', chunk)
+    db
+      .from('cupping_sessions')
+      .select('id, sample_ids, session_date, created_at')
+      .eq('session_type', 'regular')
+      .overlaps('sample_ids', chunk)
   )
   if (error) throw new Error(error.message ?? 'Could not read cupping sessions')
 

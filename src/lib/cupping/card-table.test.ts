@@ -20,6 +20,13 @@ describe('cardTables', () => {
     ], ['x'])
     expect(m.get('x')?.id).toBe('b-id')
   })
+  it('breaks a same-day tie by created_at, even when the older one has the later id', () => {
+    const m = cardTables([
+      { id: 'z-id', sample_ids: ['x'], session_date: '2026-12-20', created_at: '2026-12-20T08:00:00Z' },
+      { id: 'a-id', sample_ids: ['y', 'x'], session_date: '2026-12-20', created_at: '2026-12-20T15:00:00Z' },
+    ], ['x'])
+    expect(m.get('x')).toEqual({ id: 'a-id', date: '2026-12-20', number: 2 })
+  })
   it('counts a session without a date as the oldest', () => {
     const m = cardTables([
       { id: 's1', sample_ids: ['a'], session_date: null },
@@ -48,7 +55,7 @@ function fakeDb(result: { data: any; error: any }) {
       calls.push(rec)
       const chain: any = {
         select: (cols: string) => { rec.ops.push(['select', cols]); return chain },
-        neq: (c: string, v: any) => { rec.ops.push(['neq', c, v]); return chain },
+        eq: (c: string, v: any) => { rec.ops.push(['eq', c, v]); return chain },
         overlaps: (c: string, v: any) => { rec.ops.push(['overlaps', c, v]); return Promise.resolve(result) },
       }
       return chain
@@ -67,10 +74,30 @@ describe('loadCardTables', () => {
     expect(calls).toHaveLength(1)
     expect(calls[0].table).toBe('cupping_sessions')
     const sel = calls[0].ops.find((o: any[]) => o[0] === 'select')[1] as string
-    for (const col of ['id', 'sample_ids', 'session_date']) expect(sel).toContain(col)
-    expect(calls[0].ops).toContainEqual(['neq', 'session_type', 'cva'])
+    for (const col of ['id', 'sample_ids', 'session_date', 'created_at']) expect(sel).toContain(col)
+    expect(calls[0].ops).toContainEqual(['eq', 'session_type', 'regular'])
     expect(calls[0].ops).toContainEqual(['overlaps', 'sample_ids', ['b']])
     expect(m.get('b')).toEqual({ id: 's1', date: '2026-12-01', number: 2 })
+  })
+  it('does not let a newer handwritten or digital session take the lot', async () => {
+    const rows = [
+      { id: 'reg', session_type: 'regular', sample_ids: ['a', 'b'], session_date: '2026-12-01', created_at: null },
+      { id: 'hw', session_type: 'handwritten', sample_ids: ['b'], session_date: '2026-12-20', created_at: null },
+      { id: 'dg', session_type: 'digital', sample_ids: ['b'], session_date: '2026-12-21', created_at: null },
+    ]
+    const db = {
+      from: () => {
+        let eq: [string, any] | null = null
+        const chain: any = {
+          select: () => chain,
+          eq: (c: string, v: any) => { eq = [c, v]; return chain },
+          overlaps: () => Promise.resolve({ data: rows.filter(r => !eq || (r as any)[eq[0]] === eq[1]), error: null }),
+        }
+        return chain
+      },
+    }
+    const m = await loadCardTables(db, ['b'])
+    expect(m.get('b')).toEqual({ id: 'reg', date: '2026-12-01', number: 2 })
   })
   it('throws when the read fails', async () => {
     const { db } = fakeDb({ data: null, error: { message: 'x' } })

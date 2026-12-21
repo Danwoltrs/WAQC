@@ -5,6 +5,7 @@ import { generateWithFallback } from '@/lib/gemini'
 import jsQR from 'jsqr'
 import sharp from 'sharp'
 import { parseCardQr } from '@/lib/cupping/card-qr'
+import { resolveSampleSpecs } from '@/lib/quality-spec/resolve'
 
 // Allow up to 60 seconds for Gemini processing
 export const maxDuration = 60
@@ -136,8 +137,12 @@ export async function POST(request: NextRequest) {
 
     // Fallback to sample's quality_spec template if QR template not found
     if (!templateParams) {
-      templateParams = sample.quality_spec?.template?.parameters as Record<string, any> | null
-      templateName = sample.quality_spec?.template?.name || 'DEFAULT'
+      // A link card carries no template id: read the lot against the same spec
+      // version the card dialog printed from, else the live template.
+      const resolved = (await resolveSampleSpecs([sample.id])).get(sample.id)?.template ?? null
+      const live = sample.quality_spec?.template
+      templateParams = (resolved?.parameters ?? live?.parameters) as Record<string, any> | null
+      templateName = (resolved ? resolved.name : live?.name) || 'DEFAULT'
       console.log('[OCR] Using template from sample quality_spec:', templateName)
     }
 

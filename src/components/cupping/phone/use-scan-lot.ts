@@ -15,8 +15,10 @@ export function useScanLot(opts: {
   phone: boolean
   setActiveId: (id: string) => void
   onMissing: () => void
+  /** The queue failed to load: a scanned lot is not "missing", the page shows its own error. */
+  failed?: boolean
 }): void {
-  const { samples, loading, phone, setActiveId, onMissing } = opts
+  const { samples, loading, phone, setActiveId, onMissing, failed = false } = opts
   const router = useRouter()
   const params = useSearchParams()
   const done = useRef(false)
@@ -32,12 +34,23 @@ export function useScanLot(opts: {
       }
       return
     }
-    if (isLotId(lot)) {
+    // A missed or invalid scan lands where a normal phone open lands.
+    const openDefault = () => {
+      if (!phone) return
+      const id = openingLotId(samples)
+      if (id) setActiveId(id)
+    }
+    if (isLotId(lot) && !failed) {
       const wanted = lot.toLowerCase()
       const found = samples.find(s => s.id.toLowerCase() === wanted)
       if (found) setActiveId(found.id)
-      else onMissing()
+      else {
+        onMissing()
+        openDefault()
+      }
+    } else if (!isLotId(lot)) {
+      openDefault()
     }
     router.replace('/cupping')
-  }, [loading, samples, phone, params, router, setActiveId, onMissing])
+  }, [loading, samples, phone, params, router, setActiveId, onMissing, failed])
 }
