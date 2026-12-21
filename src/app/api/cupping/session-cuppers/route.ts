@@ -1,10 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase-server'
+import { createClient as createSupabaseClient } from '@supabase/supabase-js'
+import { loadCardTables, type CardTable } from '@/lib/cupping/card-table'
 import { pickRosterSession, type GuestCupper, type RosterSessionRow } from '@/lib/cupping/roster'
+
+// Service role: the table read must see every session holding a lot, however RLS scopes the caller.
+const supabaseAdmin = createSupabaseClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  }
+)
 
 /**
  * GET /api/cupping/session-cuppers?sample_ids=...&sample_ids=...
- * Returns the cuppers (roster order) and guests on the session holding the given samples; a specialty roster is preferred over journey sessions.
+ * Returns each lot's card table (`tables`, by sample id) and the cuppers (roster order) and guests on the session holding the given samples; a specialty roster is preferred over journey sessions.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -17,8 +31,19 @@ export async function GET(request: NextRequest) {
 
     const sampleIds = request.nextUrl.searchParams.getAll('sample_ids')
     if (sampleIds.length === 0) {
-      return NextResponse.json({ cuppers: [], guests: [] })
+      return NextResponse.json({ cuppers: [], guests: [], tables: {} })
     }
+
+    // Read first, so every 200 answer carries the tables; a failed read never hides the cuppers.
+    let tables: Record<string, CardTable> = {}
+    let tablesError = false
+    try {
+      tables = Object.fromEntries(await loadCardTables(supabaseAdmin, sampleIds))
+    } catch (error) {
+      console.error('Error fetching cupping tables:', error)
+      tablesError = true
+    }
+    const extra = { tables, ...(tablesError ? { tables_error: true } : {}) }
 
     const { data: sessions, error: sessionsError } = await supabase
       .from('cupping_sessions')
@@ -27,7 +52,7 @@ export async function GET(request: NextRequest) {
       .order('created_at', { ascending: false })
 
     if (sessionsError || !sessions) {
-      return NextResponse.json({ cuppers: [], guests: [] })
+      return NextResponse.json({ cuppers: [], guests: [], ...extra })
     }
 
     // A roster (specialty lots: 'cva' + 'setup') wins over the newer per-cupper
@@ -35,7 +60,7 @@ export async function GET(request: NextRequest) {
     // The generated row types say Json for the jsonb columns; the roster helper wants them shaped.
     const matching = pickRosterSession(sessions as unknown as RosterSessionRow[], sampleIds)
     if (!matching) {
-      return NextResponse.json({ cuppers: [], guests: [] })
+      return NextResponse.json({ cuppers: [], guests: [], ...extra })
     }
 
     const cupperIds = (matching.cupper_ids ?? []) as string[]
@@ -48,14 +73,14 @@ export async function GET(request: NextRequest) {
         .select('id, full_name, email')
         .in('id', cupperIds)
       if (profilesError) {
-        return NextResponse.json({ cuppers: [], guests, session_id: matching.id })
+        return NextResponse.json({ cuppers: [], guests, session_id: matching.id, ...extra })
       }
       // Roster order, not the database's: the printed stacks follow it.
       const order = new Map(cupperIds.map((id, i) => [id, i]))
       cuppers = [...(profiles ?? [])].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
     }
 
-    return NextResponse.json({ cuppers, guests, session_id: matching.id })
+    return NextResponse.json({ cuppers, guests, session_id: matching.id, ...extra })
   } catch (error) {
     console.error('Error in GET /api/cupping/session-cuppers:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

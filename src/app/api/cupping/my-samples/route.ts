@@ -5,6 +5,7 @@ import { CVA_SESSION_TYPE, excludeCvaScores, excludeCvaSessions } from '@/lib/cu
 import { selectInChunks } from '@/lib/supabase-in-chunks'
 import { isGradingFinalized } from '@/lib/cupping/awaiting-grading'
 import { preCertificateLockedIds } from '@/lib/pre-certificate-lock'
+import { loadCardTables, type CardTable } from '@/lib/cupping/card-table'
 import { scoreLockFor } from '@/lib/cupping/score-lock'
 import { resolveSampleSpecs } from '@/lib/quality-spec/resolve'
 import type { ResolvedSpec } from '@/lib/quality-spec/types'
@@ -308,6 +309,18 @@ export async function GET(request: NextRequest) {
       ? new Set<string>()
       : await preCertificateLockedIds(supabaseAdmin as any, queue.map((s: any) => s.id))
 
+    // Each lot's table and its number there, read the way the card print reads
+    // them, so the phone and the card agree. The grading page prints no cards.
+    let tables = new Map<string, CardTable>()
+    if (!gradingSurface) {
+      try {
+        tables = await loadCardTables(supabaseAdmin, queue.map((s: any) => s.id))
+      } catch (tablesError) {
+        console.error('Error fetching cupping tables:', tablesError)
+        return NextResponse.json({ error: 'Failed to load cupping tables' }, { status: 500 })
+      }
+    }
+
     // Add scoring status to each sample
     const samplesWithStatus = queue.map((sample: any) => ({
       ...sample,
@@ -315,6 +328,7 @@ export async function GET(request: NextRequest) {
       session_ids: sampleSessionMap.get(sample.id) || [],
       has_user_score: scoredSampleIds.has(sample.id),
       score_lock: scoreLockFor(sample, preLocked.has(sample.id)),
+      card_table: tables.get(sample.id) ?? null,
       cupper_id: user.id // Include current user's ID for reference
     }))
 

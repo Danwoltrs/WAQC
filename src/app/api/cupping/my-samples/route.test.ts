@@ -31,7 +31,7 @@ type Row = Record<string, any>
  * seeded rows when awaited, so the test asserts on what the route ASKED for
  * rather than on which mock it happened to call.
  */
-function fakeDb(tables: Record<string, Row[]>, me: string) {
+function fakeDb(tables: Record<string, Row[]>, me: string, opts: { failOverlaps?: boolean } = {}) {
   const client: any = {
     auth: { getUser: async () => ({ data: { user: { id: me } }, error: null }) },
     from(table: string) {
@@ -43,6 +43,7 @@ function fakeDb(tables: Record<string, Row[]>, me: string) {
           if (op === 'neq') rows = rows.filter((r) => r[args[0]] !== args[1])
           if (op === 'in') rows = rows.filter((r) => (args[1] as any[]).includes(r[args[0]]))
           if (op === 'is') rows = rows.filter((r) => (r[args[0]] ?? null) === args[1])
+          if (op === 'overlaps') rows = rows.filter((r) => (r[args[0]] ?? []).some((id: string) => (args[1] as string[]).includes(id)))
           if (op === 'filter' && args[1] === 'cs') {
             const needle = JSON.parse(args[2]) as string[]
             rows = rows.filter((r) => needle.every((n) => (r[args[0]] ?? []).includes(n)))
@@ -51,10 +52,16 @@ function fakeDb(tables: Record<string, Row[]>, me: string) {
         return rows
       }
       const chain: any = {
-        then(resolve: (v: any) => void) { resolve({ data: run(), error: null }) },
+        then(resolve: (v: any) => void) {
+          if (opts.failOverlaps && calls.some(([op]) => op === 'overlaps')) {
+            resolve({ data: null, error: { message: 'boom' } })
+            return
+          }
+          resolve({ data: run(), error: null })
+        },
         single: async () => ({ data: run()[0] ?? null, error: run()[0] ? null : { message: 'none' } }),
       }
-      for (const op of ['select', 'eq', 'neq', 'in', 'is', 'filter', 'or', 'order', 'limit']) {
+      for (const op of ['select', 'eq', 'neq', 'in', 'is', 'filter', 'overlaps', 'or', 'order', 'limit']) {
         chain[op] = (...args: any[]) => { calls.push([op, args]); return chain }
       }
       return chain
@@ -112,6 +119,40 @@ describe('GET /api/cupping/my-samples', () => {
   it('a roster the caller is not on contributes nothing to their grading queue', async () => {
     state.db = fakeDb(seed([commoditySession, { ...roster, cupper_ids: ['someone-else'] }]), 'me')
     expect(await trackingNumbers(await get('?include_completed=true&surface=grading'))).toEqual(['SAN-1'])
+  })
+
+  describe('card_table', () => {
+    const tableSessions = () => [
+      { id: 's1', session_type: 'regular', status: 'active', session_date: '2026-12-01', sample_ids: ['other', 'lot-commodity'], cupper_ids: ['me'] },
+      { id: 's2', session_type: 'regular', status: 'review', session_date: '2026-12-20', sample_ids: ['lot-commodity'], cupper_ids: ['someone-else'] },
+      { id: 'cva1', session_type: 'cva', status: 'setup', session_date: '2026-12-30', sample_ids: ['lot-commodity'], cupper_ids: ['someone-else'] },
+    ]
+
+    it('hands each lot its card table, from the newest commodity session holding it even when the caller is not on it', async () => {
+      state.db = fakeDb(seed(tableSessions()), 'me')
+      const body = await (await get('?include_completed=true')).json()
+      expect(body.samples.find((s: any) => s.id === 'lot-commodity').card_table)
+        .toEqual({ id: 's2', date: '2026-12-20', number: 1 })
+    })
+
+    it('answers 500 when the card-table read fails, rather than lots without their numbers', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      state.db = fakeDb(seed(tableSessions()), 'me', { failOverlaps: true })
+      const res = await get('?include_completed=true')
+      log.mockRestore()
+      expect(res.status).toBe(500)
+      expect((await res.json()).error).toBe('Failed to load cupping tables')
+    })
+
+    it('the grading surface does not read card tables', async () => {
+      // Failing the overlaps read would turn any such read into a 500.
+      state.db = fakeDb(seed(tableSessions()), 'me', { failOverlaps: true })
+      const res = await get('?include_completed=true&surface=grading')
+      expect(res.status).toBe(200)
+      const body = await res.json()
+      expect(body.samples.length).toBeGreaterThan(0)
+      expect(body.samples.every((s: any) => s.card_table === null)).toBe(true)
+    })
   })
 
   describe('score_lock', () => {
