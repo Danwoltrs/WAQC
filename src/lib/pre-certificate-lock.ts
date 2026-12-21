@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { selectInChunks } from './supabase-in-chunks'
 import { PRE_CERTIFICATE_LOCK_MESSAGE } from './pre-certificate'
 import type { ContentLockState } from './sample-edit-permissions'
 
@@ -89,14 +90,14 @@ export async function preCertificateLockedIds(db: SupabaseClient<any>, sampleIds
   const ids = [...new Set(sampleIds.filter((id) => typeof id === 'string' && id.length > 0))]
   if (ids.length === 0) return new Set()
   try {
-    const own = await (db as any).from('samples').select('id, lab_source_sample_id').in('id', ids)
+    const own = await selectInChunks<any>(ids, (chunk) => (db as any).from('samples').select('id, lab_source_sample_id').in('id', chunk))
     if (own.error) throw own.error
     const labOf = new Map<string, string>(ids.map((id) => [id, id]))
     for (const r of (own.data ?? []) as Array<{ id: string; lab_source_sample_id: string | null }>) {
       labOf.set(r.id, r.lab_source_sample_id ?? r.id)
     }
     const labIds = [...new Set(labOf.values())]
-    const members = await (db as any).from('samples').select('id, lab_source_sample_id').in('lab_source_sample_id', labIds)
+    const members = await selectInChunks<any>(labIds, (chunk) => (db as any).from('samples').select('id, lab_source_sample_id').in('lab_source_sample_id', chunk))
     if (members.error) throw members.error
     // lab unit -> every member of its group (the unit itself and its siblings)
     const groups = new Map<string, Set<string>>(labIds.map((l) => [l, new Set([l])]))
@@ -104,12 +105,14 @@ export async function preCertificateLockedIds(db: SupabaseClient<any>, sampleIds
       if (m.lab_source_sample_id) groups.get(m.lab_source_sample_id)?.add(m.id)
     }
     const allIds = [...new Set([...ids, ...[...groups.values()].flatMap((g) => [...g])])]
-    const certs = await (db as any)
-      .from('certificates')
-      .select('sample_id')
-      .in('sample_id', allIds)
-      .not('standby_at', 'is', null)
-      .is('voided_at', null)
+    const certs = await selectInChunks<any>(allIds, (chunk) =>
+      (db as any)
+        .from('certificates')
+        .select('sample_id')
+        .in('sample_id', chunk)
+        .not('standby_at', 'is', null)
+        .is('voided_at', null),
+    )
     if (certs.error) {
       if (isMissingColumn(certs.error)) return new Set()
       console.error('[pre-certificate-lock] could not read the certificates; treating the lots as locked:', certs.error)

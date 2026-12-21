@@ -126,4 +126,16 @@ describe('preCertificateLockedIds', () => {
     expect(await preCertificateLockedIds(d as never, [])).toEqual(new Set())
     expect(d.calls).toHaveLength(0)
   })
+  it('fails closed when the certificates read fails for another reason', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await preCertificateLockedIds(db({ samples: two, certificatesError: { code: '57014' } }) as never, ['lab', 'lab2'])).toEqual(new Set(['lab', 'lab2']))
+    quiet.mockRestore()
+  })
+  it('splits a long queue into several certificates reads and still locks the right lot', async () => {
+    const many: Row[] = Array.from({ length: 250 }, (_, i) => ({ id: `l${i}`, lab_source_sample_id: null }))
+    const d = db({ samples: many, certificates: [{ sample_id: 'l240' }] })
+    const locked = await preCertificateLockedIds(d as never, many.map((r) => r.id))
+    expect(d.calls.filter((c) => c[0] === 'certificates' && c[2] === 'sample_id').length).toBeGreaterThan(1)
+    expect(locked).toEqual(new Set(['l240']))
+  })
 })

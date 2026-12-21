@@ -114,6 +114,36 @@ describe('GET /api/cupping/my-samples', () => {
     expect(await trackingNumbers(await get('?include_completed=true&surface=grading'))).toEqual(['SAN-1'])
   })
 
+  describe('score_lock', () => {
+    const both = () => ({
+      ...seed([{ ...commoditySession, sample_ids: ['lot-commodity', 'lot-specialty'] }]),
+      samples: [{ ...lots[0], locked: true, scanned_at: '2026-12-01T00:00:00Z' }, lots[1]],
+    })
+    const byId = async (res: Response) =>
+      Object.fromEntries(((await res.json()).samples as any[]).map((s) => [s.id, s.score_lock]))
+
+    it('hands each lot its score lock', async () => {
+      state.db = fakeDb(both(), 'me')
+      const locks = await byId(await get('?include_completed=true&surface=grading'))
+      expect(locks['lot-commodity'].locked).toBe(true)
+      expect(locks['lot-specialty']).toEqual({ locked: false, message: null })
+    })
+
+    it('locks a lot whose contract group holds a pre-certificate', async () => {
+      preCert.preCertificateLockedIds.mockResolvedValue(new Set(['lot-commodity']))
+      state.db = fakeDb(seed([commoditySession]), 'me')
+      const locks = await byId(await get('?include_completed=true'))
+      expect(locks['lot-commodity'].locked).toBe(true)
+    })
+
+    it('asks for pre-certificates once, for the whole queue', async () => {
+      state.db = fakeDb(both(), 'me')
+      await get('?include_completed=true&surface=grading')
+      expect(preCert.preCertificateLockedIds).toHaveBeenCalledTimes(1)
+      expect([...preCert.preCertificateLockedIds.mock.calls[0][1]].sort()).toEqual(['lot-commodity', 'lot-specialty'])
+    })
+  })
+
   // Each queue drops a lot once ITS half is finalized; certifying takes both.
   const twoLots = (stage: string) => ({
     ...seed([{ ...commoditySession, sample_ids: ['lot-commodity', 'lot-specialty'] }]),
