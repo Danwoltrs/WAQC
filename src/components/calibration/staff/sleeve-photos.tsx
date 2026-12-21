@@ -21,7 +21,24 @@ const asDataUrl = (file: File) =>
     r.readAsDataURL(file)
   })
 
-/** Upright JPEG, at most MAX_EDGE across. A photo the browser can't open (HEIC on a desktop) goes as it is. */
+/** An iPhone photo. Desktop browsers other than Safari can't open one, and Windows often gives it no type. */
+const isHeic = (file: File) => /^image\/hei[cf]$/i.test(file.type) || /\.(heic|heif)$/i.test(file.name)
+
+/** The HEIC as a JPEG, converted in the browser; the converter loads only when a HEIC is picked. */
+async function heicToJpeg(file: File): Promise<File> {
+  try {
+    const { heicTo } = await import('heic-to')
+    const jpeg = await heicTo({ blob: file, type: 'image/jpeg', quality: 0.92 })
+    return new File([jpeg], file.name.replace(/\.(heic|heif)$/i, '') + '.jpg', { type: 'image/jpeg' })
+  } catch {
+    throw new Error('Could not open that HEIC photo. Try a JPEG.')
+  }
+}
+
+/**
+ * Upright JPEG, at most MAX_EDGE across. A HEIC the browser can't open is
+ * converted to a JPEG first; any other photo it can't open goes as it is.
+ */
 async function shrink(file: File, id: number): Promise<Photo> {
   try {
     const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' })
@@ -34,6 +51,7 @@ async function shrink(file: File, id: number): Promise<Photo> {
     const url = canvas.toDataURL('image/jpeg', 0.82)
     return { id, data: url.slice(url.indexOf(',') + 1), type: 'image/jpeg', thumb: url }
   } catch {
+    if (isHeic(file)) return shrink(await heicToJpeg(file), id)
     if (file.size > 5_500_000) throw new Error('That photo is too large to send. Try a JPEG.')
     const url = await asDataUrl(file)
     return { id, data: url.slice(url.indexOf(',') + 1), type: file.type || 'image/jpeg', thumb: null }
