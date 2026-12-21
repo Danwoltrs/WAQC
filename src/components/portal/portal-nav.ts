@@ -14,6 +14,7 @@ export const PORTAL_NAV: PortalNavItem[] = [
   { label: 'Certificates', href: '/portal/certificates', view: 'qc_certificates' },
   { label: 'Suppliers', href: '/portal/suppliers', view: 'qc_supplier_review' },
   { label: 'Containers', href: '/portal/containers', view: 'qc_containers' },
+  { label: 'Calibrations', href: '/portal/calibrations' },
   { label: 'Team', href: '/portal/team', adminOnly: true },
 ]
 
