@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { flightOf, flightsOf, inFlight, rangeBetween } from '@/lib/calibration/flights'
 import { isGraded, type Grading } from '@/lib/calibration/grading'
 import { farmBesideName, formatAltitude } from '@/lib/calibration/lot-facts'
-import type { CalibrationSample } from '@/lib/calibration/types'
+import type { CalibrationSample, LabelPhotoView } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
 
 function gradingSummary(g: Grading | null): string | null {
@@ -35,6 +35,8 @@ const onControl = (e: MouseEvent) => !!(e.target as HTMLElement).closest('button
 
 export type LotListProps = {
   samples: CalibrationSample[]
+  /** Kept label photos by lot; the first shows beside the lot. */
+  photos?: Record<string, LabelPhotoView[]>
   activeFlight: number
   /** Flights locked: their scores and ranking are final. */
   lockedFlights: number[]
@@ -168,6 +170,12 @@ export function LotList(p: LotListProps) {
           </button>
         )}
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold tabular-nums">{s.position}</span>
+        {p.photos?.[s.id]?.[0] && (
+          <a href={p.photos[s.id][0].url} target="_blank" rel="noreferrer" aria-label={`Label photo of ${s.name}`} className="h-8 w-8 shrink-0 overflow-hidden rounded-md border bg-muted">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={p.photos[s.id][0].url} alt="" className="h-full w-full object-cover" />
+          </a>
+        )}
         <div className="min-w-[min(220px,70%)] flex-1">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="font-medium">{s.name}</span>

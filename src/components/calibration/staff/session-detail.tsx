@@ -19,7 +19,7 @@ import { useToast } from '@/hooks/use-toast'
 import { scalesNote } from '@/lib/calibration/forms'
 import { LOCALE_NAMES, LOCALES, type Locale } from '@/lib/calibration/i18n'
 import { currentFlight, flightsOf, inFlight } from '@/lib/calibration/flights'
-import type { CalibrationSample, SessionStatus } from '@/lib/calibration/types'
+import type { CalibrationSample, LabelPhotoView, SessionStatus } from '@/lib/calibration/types'
 import { CalibrationI18nProvider } from '../i18n-context'
 import { ResultsView } from '../results/results-view'
 import { guestUrl, staffApi, type SessionDetail, type StaffResults } from './api'
@@ -54,6 +54,7 @@ export function SessionDetailView({ id: ref }: { id: string }) {
   const [gradeFor, setGradeFor] = useState<CalibrationSample | null>(null)
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [qr, setQr] = useState<string | null>(null)
+  const [photos, setPhotos] = useState<Record<string, LabelPhotoView[]>>({})
 
   // Reached by its title-and-date address or by its id; once loaded, the calls
   // go by the id (a rename can't break them) and the address bar shows the title.
@@ -89,6 +90,10 @@ export function SessionDetailView({ id: ref }: { id: string }) {
       knownCuppers.current = new Set(next.participants.map((p) => p.id))
       setD(next)
       setError(null)
+      // label photos are an extra: the page works without them
+      staffApi<{ photos: Record<string, LabelPhotoView[]> }>(`/api/calibration/sessions/${next.session.id}/photos`)
+        .then((r) => setPhotos(r.photos ?? {}))
+        .catch(() => {})
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load the session')
     }
@@ -355,6 +360,7 @@ export function SessionDetailView({ id: ref }: { id: string }) {
           ) : (
             <LotList
               samples={samples}
+              photos={photos}
               activeFlight={activeFlight}
               lockedFlights={session.locked_flights ?? []}
               frozen={session.status === 'revealed' || session.status === 'closed'}
@@ -485,9 +491,31 @@ export function SessionDetailView({ id: ref }: { id: string }) {
         title={sampleEdit?.sample ? `Lot ${sampleEdit.sample.position}` : 'Add a lot'}
         initial={sampleEdit?.sample ? pickText(sampleEdit.sample) : emptySampleText()}
         addAnother={!sampleEdit?.sample}
-        onSubmit={async (v) => {
-          if (sampleEdit?.sample) await staffApi(`/api/calibration/sessions/${id}/samples/${sampleEdit.sample.id}`, { method: 'PATCH', body: JSON.stringify(v) })
-          else await staffApi(`/api/calibration/sessions/${id}/samples`, { method: 'POST', body: JSON.stringify(v) })
+        kept={sampleEdit?.sample ? photos[sampleEdit.sample.id] : undefined}
+        onRemoveKept={async (photoId) => {
+          const sample = sampleEdit?.sample
+          if (!sample) return
+          await staffApi(`/api/calibration/sessions/${id}/samples/${sample.id}/photos/${photoId}`, { method: 'DELETE' })
+          await load()
+        }}
+        onSubmit={async (v, newPhotos) => {
+          let lotId: string | undefined
+          if (sampleEdit?.sample) {
+            lotId = sampleEdit.sample.id
+            await staffApi(`/api/calibration/sessions/${id}/samples/${lotId}`, { method: 'PATCH', body: JSON.stringify(v) })
+          } else {
+            const r = await staffApi<{ created?: string[] }>(`/api/calibration/sessions/${id}/samples`, { method: 'POST', body: JSON.stringify(v) })
+            lotId = r.created?.[0]
+          }
+          // the lot is saved either way; a photo that fails to upload only gets a toast
+          if (newPhotos.length > 0) {
+            try {
+              if (!lotId) throw new Error('no lot')
+              await staffApi(`/api/calibration/sessions/${id}/samples/${lotId}/photos`, { method: 'POST', body: JSON.stringify({ images: newPhotos }) })
+            } catch {
+              toast({ title: 'Lot saved, but its label photos could not be kept', variant: 'destructive' })
+            }
+          }
           await load()
         }}
       />

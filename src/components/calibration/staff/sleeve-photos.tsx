@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Camera, ImageIcon, ImagePlus, Loader2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { MAX_SLEEVE_PHOTOS, type SleeveRead } from '@/lib/calibration/sleeve'
+import type { NewLabelPhoto } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
 import { staffApi } from './api'
 
@@ -59,7 +60,7 @@ function ReadingLabel() {
   )
 }
 
-export function SleevePhotos({ onRead }: { onRead: (read: SleeveRead) => number }) {
+export function SleevePhotos({ onRead, onPhotos }: { onRead: (read: SleeveRead) => number; onPhotos?: (photos: NewLabelPhoto[]) => void }) {
   const [photos, setPhotos] = useState<Photo[]>([])
   const [reading, setReading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -77,6 +78,8 @@ export function SleevePhotos({ onRead }: { onRead: (read: SleeveRead) => number 
   useEffect(() => {
     staffApi('/api/calibration/sleeve?warm=1').catch(() => {})
   }, [])
+
+  const report = (list: Photo[]) => onPhotos?.(list.map(({ data, type }) => ({ data, type })))
 
   const read = async (list: Photo[]) => {
     const ticket = ++latest.current
@@ -113,6 +116,7 @@ export function SleevePhotos({ onRead }: { onRead: (read: SleeveRead) => number 
       const fresh = await Promise.all(images.slice(0, room).map((f) => shrink(f, nextId.current++)))
       const list = [...photos, ...fresh]
       setPhotos(list)
+      report(list)
       if (images.length > room) setError(`Kept the first ${room}: up to ${MAX_SLEEVE_PHOTOS} photos per lot.`)
       await read(list)
     } catch (e) {
@@ -121,7 +125,9 @@ export function SleevePhotos({ onRead }: { onRead: (read: SleeveRead) => number 
   }
 
   const remove = (id: number) => {
-    setPhotos((p) => p.filter((x) => x.id !== id))
+    const list = photos.filter((x) => x.id !== id)
+    setPhotos(list)
+    report(list)
     // a reading still on its way was for the old set
     latest.current++
     setReading(false)
