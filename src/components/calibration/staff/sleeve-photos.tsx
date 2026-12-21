@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Camera, ImageIcon, ImagePlus, Loader2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { MAX_SLEEVE_PHOTOS, type SleeveRead } from '@/lib/calibration/sleeve'
+import type { NewLabelPhoto } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
 import { staffApi } from './api'
 
@@ -20,7 +21,24 @@ const asDataUrl = (file: File) =>
     r.readAsDataURL(file)
   })
 
-/** Upright JPEG, at most MAX_EDGE across. A photo the browser can't open (HEIC on a desktop) goes as it is. */
+/** An iPhone photo. Desktop browsers other than Safari can't open one, and Windows often gives it no type. */
+const isHeic = (file: File) => /^image\/hei[cf]$/i.test(file.type) || /\.(heic|heif)$/i.test(file.name)
+
+/** The HEIC as a JPEG, converted in the browser; the converter loads only when a HEIC is picked. */
+async function heicToJpeg(file: File): Promise<File> {
+  try {
+    const { heicTo } = await import('heic-to')
+    const jpeg = await heicTo({ blob: file, type: 'image/jpeg', quality: 0.92 })
+    return new File([jpeg], file.name.replace(/\.(heic|heif)$/i, '') + '.jpg', { type: 'image/jpeg' })
+  } catch {
+    throw new Error('Could not open that HEIC photo. Try a JPEG.')
+  }
+}
+
+/**
+ * Upright JPEG, at most MAX_EDGE across. A HEIC the browser can't open is
+ * converted to a JPEG first; any other photo it can't open goes as it is.
+ */
 async function shrink(file: File, id: number): Promise<Photo> {
   try {
     const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' })
@@ -33,6 +51,7 @@ async function shrink(file: File, id: number): Promise<Photo> {
     const url = canvas.toDataURL('image/jpeg', 0.82)
     return { id, data: url.slice(url.indexOf(',') + 1), type: 'image/jpeg', thumb: url }
   } catch {
+    if (isHeic(file)) return shrink(await heicToJpeg(file), id)
     if (file.size > 5_500_000) throw new Error('That photo is too large to send. Try a JPEG.')
     const url = await asDataUrl(file)
     return { id, data: url.slice(url.indexOf(',') + 1), type: file.type || 'image/jpeg', thumb: null }
@@ -59,7 +78,7 @@ function ReadingLabel() {
   )
 }
 
-export function SleevePhotos({ onRead }: { onRead: (read: SleeveRead) => number }) {
+export function SleevePhotos({ onRead, onPhotos, max = MAX_SLEEVE_PHOTOS }: { onRead: (read: SleeveRead) => number; onPhotos?: (photos: NewLabelPhoto[]) => void; /** Room for new photos: the lot's cap less the ones already kept. */ max?: number }) {
   const [photos, setPhotos] = useState<Photo[]>([])
   const [reading, setReading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -77,6 +96,8 @@ export function SleevePhotos({ onRead }: { onRead: (read: SleeveRead) => number 
   useEffect(() => {
     staffApi('/api/calibration/sleeve?warm=1').catch(() => {})
   }, [])
+
+  const report = (list: Photo[]) => onPhotos?.(list.map(({ data, type }) => ({ data, type })))
 
   const read = async (list: Photo[]) => {
     const ticket = ++latest.current
@@ -103,7 +124,7 @@ export function SleevePhotos({ onRead }: { onRead: (read: SleeveRead) => number 
   const add = async (picked: FileList | File[] | null) => {
     const images = Array.from(picked ?? []).filter((f) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name))
     if (images.length === 0) return
-    const room = MAX_SLEEVE_PHOTOS - photos.length
+    const room = max - photos.length
     if (room <= 0) {
       setError(`Up to ${MAX_SLEEVE_PHOTOS} photos per lot. Remove one first.`)
       return
@@ -113,6 +134,7 @@ export function SleevePhotos({ onRead }: { onRead: (read: SleeveRead) => number 
       const fresh = await Promise.all(images.slice(0, room).map((f) => shrink(f, nextId.current++)))
       const list = [...photos, ...fresh]
       setPhotos(list)
+      report(list)
       if (images.length > room) setError(`Kept the first ${room}: up to ${MAX_SLEEVE_PHOTOS} photos per lot.`)
       await read(list)
     } catch (e) {
@@ -121,14 +143,16 @@ export function SleevePhotos({ onRead }: { onRead: (read: SleeveRead) => number 
   }
 
   const remove = (id: number) => {
-    setPhotos((p) => p.filter((x) => x.id !== id))
+    const list = photos.filter((x) => x.id !== id)
+    setPhotos(list)
+    report(list)
     // a reading still on its way was for the old set
     latest.current++
     setReading(false)
   }
 
   const more = photos.length > 0
-  const full = photos.length >= MAX_SLEEVE_PHOTOS
+  const full = photos.length >= max
 
   const status = error ? (
     <span className="text-destructive">{error}</span>

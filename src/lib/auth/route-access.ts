@@ -52,8 +52,25 @@ export function isPublicDocument(p: string): boolean {
   )
 }
 
-export function decideRouteAccess(pathname: string, kind: AccessKind | null): RouteDecision {
-  if (kind === null) return isPublicRoute(pathname) ? ALLOW : { action: 'redirect', to: '/' }
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * Where sign-in may send a visitor back to: a cupping card, or a calibration
+ * started from a trip visit. Nothing else.
+ */
+export function calibrationReturnPath(next: string | null): string | null {
+  if (!next) return null
+  if (/^\/calibrate\/[a-z0-9]{6,32}$/.test(next)) return next
+  const m = /^\/calibration\/new\?visit=([^&#]+)$/.exec(next)
+  return m && UUID.test(m[1]) ? next : null
+}
+
+export function decideRouteAccess(pathname: string, kind: AccessKind | null, search = ''): RouteDecision {
+  if (kind === null) {
+    if (isPublicRoute(pathname)) return ALLOW
+    if (pathname === '/calibration/new') return { action: 'redirect', to: `/?next=${encodeURIComponent(pathname + search)}` }
+    return { action: 'redirect', to: '/' }
+  }
   if (kind === 'staff') return ALLOW
 
   const isApi = isApiPath(pathname)
@@ -74,10 +91,14 @@ export function decideRouteAccess(pathname: string, kind: AccessKind | null): Ro
   return isApi ? DENY : { action: 'redirect', to: '/auth/no-access' }
 }
 
-/** The page to return to after sign-in: '/calibrate/<code>' or '/cupping?lot=<uuid>', exactly; anything else null. */
+/**
+ * The page to return to after sign-in: a calibration page (calibrationReturnPath)
+ * or '/cupping?lot=<uuid>', exactly; anything else null.
+ */
 export function signInReturn(next: string | null | undefined): string | null {
   if (!next) return null
-  if (/^\/calibrate\/[a-z0-9]{6,32}$/.test(next)) return next
+  const calibration = calibrationReturnPath(next)
+  if (calibration) return calibration
   const prefix = '/cupping?lot='
   if (!next.startsWith(prefix)) return null
   const lot = next.slice(prefix.length)

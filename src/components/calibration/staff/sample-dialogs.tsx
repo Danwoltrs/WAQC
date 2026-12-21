@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -11,8 +12,8 @@ import { Textarea } from '@/components/ui/textarea'
 import {
   SIEVES, defectTemplate, defectTemplateOptions, emptyGrading, greenAspectOptions, roastAspectOptions, type Grading,
 } from '@/lib/calibration/grading'
-import { applySleeveRead, type SleeveField, type SleeveMarks, type SleeveRead } from '@/lib/calibration/sleeve'
-import type { CalibrationSample } from '@/lib/calibration/types'
+import { MAX_SLEEVE_PHOTOS, applySleeveRead, type SleeveField, type SleeveMarks, type SleeveRead } from '@/lib/calibration/sleeve'
+import type { CalibrationSample, LabelPhotoView, NewLabelPhoto } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
 import { touchAutoFocus } from '../touch'
 import { SHEET, SheetFooter, SheetHeader } from './sheet'
@@ -60,20 +61,24 @@ const MARK: Record<'read' | 'unsure', string> = {
  * `addAnother` offers to save and start the next lot without closing.
  */
 export function SampleDialog({
-  open, onOpenChange, initial, title, onSubmit, addAnother = false,
+  open, onOpenChange, initial, title, onSubmit, addAnother = false, kept = [], onRemoveKept,
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
   initial: SampleText
   title: string
-  onSubmit: (v: SampleText) => Promise<void>
+  onSubmit: (v: SampleText, photos: NewLabelPhoto[]) => Promise<void>
   addAnother?: boolean
+  /** Label photos already kept on this lot. */
+  kept?: LabelPhotoView[]
+  onRemoveKept?: (photoId: string) => Promise<void>
 }) {
   const [v, setV] = useState<SampleText>(initial)
   const [marks, setMarks] = useState<SleeveMarks>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<string | null>(null)
+  const [photos, setPhotos] = useState<NewLabelPhoto[]>([])
   // a fresh photo strip for every lot
   const [round, setRound] = useState(0)
   const current = useRef({ v, marks })
@@ -83,6 +88,7 @@ export function SampleDialog({
     setV(next)
     setMarks({})
     setError(null)
+    setPhotos([])
     setRound((r) => r + 1)
   }
   useEffect(() => {
@@ -119,7 +125,7 @@ export function SampleDialog({
     setBusy(true)
     setError(null)
     try {
-      await onSubmit(v)
+      await onSubmit(v, photos)
       if (again) {
         setSaved(v.name.trim())
         reset(emptySampleText())
@@ -149,7 +155,25 @@ export function SampleDialog({
               ? <span className="font-medium text-emerald-700 dark:text-emerald-400">“{saved}” added. Ready for the next lot.</span>
               : <>Only the name is required.<span className="max-sm:hidden short:hidden"> In blind sessions none of this reaches the guests before the reveal.</span></>}
           />
-          <SleevePhotos key={round} onRead={fromLabel} />
+          {kept.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {kept.map((k) => (
+                <span key={k.id} className="relative h-14 w-14 overflow-hidden rounded-md border bg-muted">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={k.url} alt="Label photo" className="h-full w-full object-cover" />
+                  <button
+                    type="button"
+                    aria-label="Remove kept photo"
+                    className="absolute right-0 top-0 grid h-5 w-5 place-items-center coarse:h-7 coarse:w-7 rounded-bl bg-background/85 text-muted-foreground hover:text-foreground"
+                    onClick={() => { setError(null); void onRemoveKept?.(k.id)?.catch((e) => setError(e instanceof Error ? e.message : 'Could not remove the photo')) }}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          <SleevePhotos key={round} onRead={fromLabel} onPhotos={setPhotos} max={Math.max(0, MAX_SLEEVE_PHOTOS - kept.length)} />
           <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 sm:gap-y-3">
             {FIELDS.map((f) => (
               <div key={f.key} className={cn('space-y-1 sm:col-span-1 sm:space-y-1.5', f.wide && 'col-span-2')}>
