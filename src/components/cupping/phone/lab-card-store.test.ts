@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { buildLabCardStore, toPhoneLot, withServerRow, type LabCardStoreDeps } from './lab-card-store'
+import { buildLabCardStore, groupTables, openingLotId, tableLabel, toPhoneLot, withServerRow, type LabCardStoreDeps } from './lab-card-store'
 import type { CuppingData } from '@/lib/cupping/lab-card'
 
 describe('toPhoneLot', () => {
@@ -180,5 +180,35 @@ describe('withServerRow', () => {
   it('hands back the same list when nothing changes, so the page does not render again', () => {
     expect(withServerRow(lots, 'b')).toBe(lots)
     expect(withServerRow(lots, 'gone')).toBe(lots)
+  })
+})
+
+const src = (id: string, card_table?: { id: string; date: string | null; number: number }) =>
+  ({ id, sample_type: 'pss', exporter_sample_number: id, card_table }) as never
+
+describe('card tables', () => {
+  it('numbers a lot by its card table, else by its place in the list', () => {
+    expect(toPhoneLot(src('a', { id: 'T', date: null, number: 5 }), 0, null)).toMatchObject({ number: 5, tableId: 'T' })
+    expect(toPhoneLot(src('a'), 2, null)).toMatchObject({ number: 3, tableId: null })
+  })
+  it('labels a table by its date and lot count', () => {
+    expect(tableLabel('2026-12-21T12:00:00Z', 4)).toBe('21 Dec · 4 lots')
+    expect(tableLabel('2026-12-21T12:00:00Z', 1)).toBe('21 Dec · 1 lot')
+    expect(tableLabel(null, 2)).toBe('Table · 2 lots')
+  })
+  const a = src('a', { id: 'T1', date: '2026-12-01T12:00:00Z', number: 3 })
+  const b = src('b', { id: 'T2', date: '2026-12-20T12:00:00Z', number: 1 })
+  const c = src('c', { id: 'T1', date: '2026-12-01T12:00:00Z', number: 1 })
+  const d = src('d')
+  it('groups lots into tables, newest first, lots by number, table-less lots last', () => {
+    expect(groupTables([a, b, c, d]).map((t) => [t.id, t.lotIds])).toEqual([
+      ['T2', ['b']],
+      ['T1', ['c', 'a']],
+      [null, ['d']],
+    ])
+  })
+  it('opens on the first lot of the newest table', () => {
+    expect(openingLotId([a, b, c, d])).toBe('b')
+    expect(openingLotId([])).toBeNull()
   })
 })

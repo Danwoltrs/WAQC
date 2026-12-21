@@ -179,6 +179,35 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+describe('LabPhoneView tables', () => {
+  const T1 = { id: 'T1', date: '2026-12-01T12:00:00Z' }
+  const T2 = { id: 'T2', date: '2026-12-20T12:00:00Z' }
+  const twoTables = () => [
+    lotFixture(1, { card_table: { ...T1, number: 1 } }),
+    lotFixture(2, { card_table: { ...T2, number: 1 } }),
+    lotFixture(3, { card_table: { ...T1, number: 3 } }),
+  ]
+
+  it("shows only the active lot's table, with the card numbers on the tabs", () => {
+    render(<Harness samples={twoTables()} />)
+    const tabs = screen.getAllByRole('tab').map((t) => t.textContent)
+    expect(tabs).toEqual(['1', '3'])
+    expect(screen.getByRole('heading', { name: 'EXP-1' })).toBeInTheDocument()
+  })
+
+  it("switches table from the picker and opens that table's first lot", () => {
+    render(<Harness samples={twoTables()} />)
+    fireEvent.change(screen.getByRole('combobox', { name: 'Table' }), { target: { value: 'T2' } })
+    expect(screen.getByRole('heading', { name: 'EXP-2' })).toBeInTheDocument()
+    expect(screen.getAllByRole('tab')).toHaveLength(1)
+  })
+
+  it('has no table picker when the cupper has one table', () => {
+    render(<Harness />)
+    expect(screen.queryByRole('combobox', { name: 'Table' })).toBeNull()
+  })
+})
+
 describe('LabPhoneView', () => {
   it('numbers the lots and titles the one in view', () => {
     render(<Harness />)

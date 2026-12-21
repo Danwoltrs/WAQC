@@ -150,6 +150,23 @@ export function LabPhoneView({ store, onFullPage }: { store: LabCardStore; onFul
           Full page
         </button>
       </div>
+      {lot && store.tables.length > 1 && (
+        <div className="mx-auto flex max-w-[760px] items-center pb-2 pl-[60px] pr-4">
+          <select
+            aria-label="Table"
+            value={store.tables.find((t) => t.id === lot.tableId)?.id ?? ''}
+            onChange={(e) => {
+              const next = store.tables.find((t) => (t.id ?? '') === e.target.value)
+              if (next?.lotIds[0]) select(next.lotIds[0])
+            }}
+            className="h-9 min-w-0 max-w-full rounded-full border-[0.5px] border-border bg-card px-3 text-[13px] font-medium"
+          >
+            {store.tables.map((t) => (
+              <option key={t.id ?? 'none'} value={t.id ?? ''}>{t.label}</option>
+            ))}
+          </select>
+        </div>
+      )}
       {lot && (
         <SampleTabs
           label="Lots"
@@ -159,7 +176,7 @@ export function LabPhoneView({ store, onFullPage }: { store: LabCardStore; onFul
           onSelect={select}
           className="border-b-0"
           innerClassName="mx-auto max-w-[760px] px-1"
-          tabs={store.lots.map((l) => ({
+          tabs={store.lots.filter((l) => l.tableId === lot.tableId).map((l) => ({
             id: l.id,
             number: l.number,
             children: <StatusDot state={autosave.stateOf(l.id)} status={store.status(l.id)} />,

@@ -6,6 +6,7 @@ import { sampleShortName } from '@/lib/sample-reference'
 import type { SensoryConfig } from '@/components/cupping/commodity/use-sensory-card'
 import type { AttributeWithScale } from '@/types/cupping-templates'
 import type { TaintFaultDefect } from '@/types/taint-fault-configuration'
+import type { CardTable } from '@/lib/cupping/card-table'
 import { toCalibrationDefects } from './cup-marks'
 import type { LocalCard } from './local-card'
 
@@ -19,11 +20,14 @@ export interface PhoneLotSource {
   quality_spec?: { template?: { name_en?: string } | null } | null
   has_user_score?: boolean
   score_lock?: ScoreLock | null
+  /** The cupping session the printed card numbers this lot by. */
+  card_table?: CardTable | null
 }
 
 export interface PhoneLot {
   id: string
   number: number
+  tableId: string | null
   title: string
   subtitle: string
   hasServerRow: boolean
@@ -41,12 +45,54 @@ export function toPhoneLot(sample: PhoneLotSource, index: number, qualityName: s
       : TYPE_WORD[sample.sample_type] ?? sample.sample_type
   return {
     id: sample.id,
-    number: index + 1,
+    number: sample.card_table?.number ?? index + 1,
+    tableId: sample.card_table?.id ?? null,
     title,
     subtitle: [first, qualityName].filter(Boolean).join(' · '),
     hasServerRow: !!sample.has_user_score,
     lock: sample.score_lock ?? null,
   }
+}
+
+export interface PhoneTable {
+  id: string | null
+  label: string
+  lotIds: string[]
+}
+
+export function tableLabel(date: string | null, count: number): string {
+  const when = date ? new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : 'Table'
+  return `${when} · ${count} ${count === 1 ? 'lot' : 'lots'}`
+}
+
+/** Newest table first, its lots by card number; lots with no table last as one group, in page order. */
+export function groupTables(samples: PhoneLotSource[]): PhoneTable[] {
+  const byTable = new Map<string, PhoneLotSource[]>()
+  const loose: PhoneLotSource[] = []
+  for (const s of samples) {
+    const t = s.card_table
+    if (!t) loose.push(s)
+    else byTable.set(t.id, [...(byTable.get(t.id) ?? []), s])
+  }
+  const tables = [...byTable.entries()]
+    .map(([id, lots]) => ({
+      id,
+      date: lots[0].card_table?.date ?? null,
+      lots: [...lots].sort((a, b) => (a.card_table?.number ?? 0) - (b.card_table?.number ?? 0)),
+    }))
+    // Stable: a tie keeps page order. A missing date counts as the oldest.
+    .sort((a, b) => (a.date ?? '') === (b.date ?? '') ? 0 : (a.date ?? '') < (b.date ?? '') ? 1 : -1)
+  const out: PhoneTable[] = tables.map((t) => ({
+    id: t.id,
+    label: tableLabel(t.date, t.lots.length),
+    lotIds: t.lots.map((l) => l.id),
+  }))
+  if (loose.length) out.push({ id: null, label: tableLabel(null, loose.length), lotIds: loose.map((l) => l.id) })
+  return out
+}
+
+export function openingLotId(samples: PhoneLotSource[]): string | null {
+  return groupTables(samples)[0]?.lotIds[0] ?? null
 }
 
 /** The page's lots with `has_user_score` set on one; the same list when nothing changes, so React skips the render. */
@@ -91,6 +137,7 @@ export interface LabCardStoreDeps {
 export interface LabCardStore {
   cupperId: string
   lots: PhoneLot[]
+  tables: PhoneTable[]
   activeId: string
   setActiveId: (id: string) => void
   emptyText: { title: string; body: string }
@@ -144,9 +191,14 @@ export function buildLabCardStore(deps: LabCardStoreDeps): LabCardStore {
   const putComments = (id: string, value: string) =>
     deps.setCuppingCommentsMap(prev => new Map(prev).set(id, value))
 
+  const all = deps.samples.map((s, i) => toPhoneLot(s, i, qualityName(s)))
+  const tables = groupTables(deps.samples)
+  const byId = new Map(all.map((l) => [l.id, l]))
+
   return {
     cupperId: deps.cupperId,
-    lots: deps.samples.map((s, i) => toPhoneLot(s, i, qualityName(s))),
+    lots: tables.flatMap((t) => t.lotIds.map((id) => byId.get(id)!)),
+    tables,
     activeId: deps.activeId,
     setActiveId: deps.setActiveId,
     emptyText: deps.emptyText,
