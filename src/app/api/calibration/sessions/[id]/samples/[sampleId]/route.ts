@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { loadLabelPhotoRows, removeLabelPhotos } from '@/lib/calibration/label-photos'
 import { sampleFieldPatch } from '@/lib/calibration/sample-fields'
 import { sanitizeGrading } from '@/lib/calibration/grading'
 import {
@@ -48,6 +49,8 @@ export const DELETE = handle('delete sample', async (_request: NextRequest, { pa
   const d = db()
   const session = await loadSessionById(d, id)
   if (!session) return fail('Not found', 404)
+  // the files first; the rows go with the lot
+  await removeLabelPhotos(d, await loadLabelPhotoRows(d, id, sampleId))
   const { error } = await d.from('calibration_samples').delete().eq('id', sampleId).eq('session_id', id)
   if (error) throw new Error(error.message)
   const rest = await loadSamples(d, id)
