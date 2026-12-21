@@ -1,0 +1,108 @@
+import { describe, it, expect } from 'vitest'
+import { cardTables, loadCardTables, sortCardsByTable, tableCount } from './card-table'
+
+describe('cardTables', () => {
+  it('numbers a lot by its place in its session', () => {
+    const m = cardTables([{ id: 's1', sample_ids: ['a', 'b', 'c'], session_date: '2026-12-01' }], ['b'])
+    expect(m.get('b')).toEqual({ id: 's1', date: '2026-12-01', number: 2 })
+  })
+  it('takes the newest session holding the lot', () => {
+    const m = cardTables([
+      { id: 's1', sample_ids: ['a', 'b'], session_date: '2026-12-01' },
+      { id: 's2', sample_ids: ['c', 'a'], session_date: '2026-12-20' },
+    ], ['a'])
+    expect(m.get('a')).toEqual({ id: 's2', date: '2026-12-20', number: 2 })
+  })
+  it('breaks a date tie by the id that sorts last', () => {
+    const m = cardTables([
+      { id: 'b-id', sample_ids: ['x'], session_date: '2026-12-20' },
+      { id: 'a-id', sample_ids: ['y', 'x'], session_date: '2026-12-20' },
+    ], ['x'])
+    expect(m.get('x')?.id).toBe('b-id')
+  })
+  it('counts a session without a date as the oldest', () => {
+    const m = cardTables([
+      { id: 's1', sample_ids: ['a'], session_date: null },
+      { id: 's2', sample_ids: ['z', 'a'], session_date: '2026-01-01' },
+    ], ['a'])
+    expect(m.get('a')?.id).toBe('s2')
+  })
+  it('leaves out a lot no session holds, and lots not asked for', () => {
+    const m = cardTables([{ id: 's1', sample_ids: ['a', 'b'], session_date: '2026-12-01' }], ['a', 'q'])
+    expect([...m.keys()]).toEqual(['a'])
+  })
+  it('ignores the same session listed twice (chunked reads)', () => {
+    const s = { id: 's1', sample_ids: ['a', 'b'], session_date: '2026-12-01' }
+    expect(cardTables([s, { ...s }], ['b']).get('b')?.number).toBe(2)
+  })
+  it('tolerates a session with null sample_ids', () => {
+    expect(cardTables([{ id: 's1', sample_ids: null, session_date: null }], ['a']).size).toBe(0)
+  })
+})
+
+function fakeDb(result: { data: any; error: any }) {
+  const calls: any[] = []
+  const db = {
+    from: (table: string) => {
+      const rec: any = { table, ops: [] }
+      calls.push(rec)
+      const chain: any = {
+        select: (cols: string) => { rec.ops.push(['select', cols]); return chain },
+        neq: (c: string, v: any) => { rec.ops.push(['neq', c, v]); return chain },
+        overlaps: (c: string, v: any) => { rec.ops.push(['overlaps', c, v]); return Promise.resolve(result) },
+      }
+      return chain
+    },
+  }
+  return { db, calls }
+}
+
+describe('loadCardTables', () => {
+  it('reads commodity sessions overlapping the lots and applies the rule', async () => {
+    const { db, calls } = fakeDb({
+      data: [{ id: 's1', sample_ids: ['a', 'b'], session_date: '2026-12-01' }],
+      error: null,
+    })
+    const m = await loadCardTables(db, ['b'])
+    expect(calls).toHaveLength(1)
+    expect(calls[0].table).toBe('cupping_sessions')
+    const sel = calls[0].ops.find((o: any[]) => o[0] === 'select')[1] as string
+    for (const col of ['id', 'sample_ids', 'session_date']) expect(sel).toContain(col)
+    expect(calls[0].ops).toContainEqual(['neq', 'session_type', 'cva'])
+    expect(calls[0].ops).toContainEqual(['overlaps', 'sample_ids', ['b']])
+    expect(m.get('b')).toEqual({ id: 's1', date: '2026-12-01', number: 2 })
+  })
+  it('throws when the read fails', async () => {
+    const { db } = fakeDb({ data: null, error: { message: 'x' } })
+    await expect(loadCardTables(db, ['a'])).rejects.toThrow('x')
+  })
+  it('returns an empty map for no lots without reading', async () => {
+    const { db, calls } = fakeDb({ data: [], error: null })
+    expect((await loadCardTables(db, [])).size).toBe(0)
+    expect(calls).toHaveLength(0)
+  })
+})
+
+describe('sortCardsByTable', () => {
+  it('sorts by table, oldest table first, then number; cards without a table follow in their order', () => {
+    const t = new Map([
+      ['a', { id: 'T2', date: '2026-12-20', number: 1 }],
+      ['b', { id: 'T1', date: '2026-12-01', number: 2 }],
+      ['c', { id: 'T1', date: '2026-12-01', number: 1 }],
+    ])
+    const cards = [{ sample_id: 'x' }, { sample_id: 'a' }, { sample_id: 'b' }, { sample_id: 'y' }, { sample_id: 'c' }]
+    expect(sortCardsByTable(cards, t).map(c => c.sample_id)).toEqual(['c', 'b', 'a', 'x', 'y'])
+  })
+})
+
+describe('tableCount', () => {
+  it('counts distinct tables among the lots', () => {
+    const t = new Map([
+      ['a', { id: 'T1', date: null, number: 1 }],
+      ['b', { id: 'T1', date: null, number: 2 }],
+      ['c', { id: 'T2', date: null, number: 1 }],
+    ])
+    expect(tableCount(t, ['a', 'b'])).toBe(1)
+    expect(tableCount(t, ['a', 'b', 'c', 'nope'])).toBe(2)
+  })
+})
