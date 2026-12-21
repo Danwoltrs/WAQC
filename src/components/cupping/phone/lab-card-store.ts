@@ -1,0 +1,188 @@
+import type { CalibrationDefect } from '@/lib/calibration/types'
+import type { CuppingData, CuppingDefect } from '@/lib/cupping/lab-card'
+import type { ScoreLock } from '@/lib/cupping/score-lock'
+import type { CupperSensory } from '@/lib/sensory'
+import { sampleShortName } from '@/lib/sample-reference'
+import type { SensoryConfig } from '@/components/cupping/commodity/use-sensory-card'
+import type { AttributeWithScale } from '@/types/cupping-templates'
+import type { TaintFaultDefect } from '@/types/taint-fault-configuration'
+import { toCalibrationDefects } from './cup-marks'
+import type { LocalCard } from './local-card'
+
+export interface PhoneLotSource {
+  id: string
+  sample_type: string
+  container_nr?: string | null
+  ico_number?: string | null
+  exporter_sample_number?: string | null
+  offer_number?: string | null
+  quality_spec?: { template?: { name_en?: string } | null } | null
+  has_user_score?: boolean
+  score_lock?: ScoreLock | null
+}
+
+export interface PhoneLot {
+  id: string
+  number: number
+  title: string
+  subtitle: string
+  hasServerRow: boolean
+  lock: ScoreLock | null
+}
+
+const TYPE_WORD: Record<string, string> = { pss: 'PSS', ss: 'SS', type: 'Type sample', specialty: 'Specialty' }
+
+export function toPhoneLot(sample: PhoneLotSource, index: number, qualityName: string | null): PhoneLot {
+  const title = sampleShortName(sample) ?? 'Sample'
+  const container = (sample.container_nr ?? '').trim()
+  const first =
+    sample.sample_type === 'ss' && container && container !== title
+      ? container
+      : TYPE_WORD[sample.sample_type] ?? sample.sample_type
+  return {
+    id: sample.id,
+    number: index + 1,
+    title,
+    subtitle: [first, qualityName].filter(Boolean).join(' · '),
+    hasServerRow: !!sample.has_user_score,
+    lock: sample.score_lock ?? null,
+  }
+}
+
+export interface LabCardStoreDeps {
+  cupperId: string
+  samples: PhoneLotSource[]
+  activeId: string
+  setActiveId: (id: string) => void
+  emptyText: { title: string; body: string }
+  cuppingDataMap: Map<string, CuppingData>
+  setCuppingDataMap: (next: Map<string, CuppingData>) => void
+  attributesMap: Map<string, AttributeWithScale[]>
+  availableDefectsMap: Map<string, string[]>
+  defectConfigsMap: Map<string, Map<string, TaintFaultDefect>>
+  cupsPerSampleMap: Map<string, number>
+  clientQualityMap: Map<string, { custom_name?: string }>
+  flavorDescriptorMap: Map<string, string>
+  setFlavorDescriptorMap: (update: (prev: Map<string, string>) => Map<string, string>) => void
+  cuppingCommentsMap: Map<string, string>
+  setCuppingCommentsMap: (update: (prev: Map<string, string>) => Map<string, string>) => void
+  sensory: {
+    configMap: Record<string, SensoryConfig>
+    valueMap: Record<string, CupperSensory | null>
+    setValue: (sampleId: string, v: CupperSensory) => void
+    payloadFor: (sampleId: string) => CupperSensory | undefined
+  }
+  status: (sampleId: string) => 'pass' | 'fail' | 'pending'
+}
+
+export interface LabCardStore {
+  cupperId: string
+  lots: PhoneLot[]
+  activeId: string
+  setActiveId: (id: string) => void
+  emptyText: { title: string; body: string }
+  card: (id: string) => CuppingData | undefined
+  attributes: (id: string) => AttributeWithScale[]
+  offeredDefects: (id: string) => CalibrationDefect[]
+  defectConfigs: (id: string) => Map<string, TaintFaultDefect>
+  cups: (id: string) => number
+  flavorDescriptor: (id: string) => string | null
+  comments: (id: string) => string
+  sensoryConfig: (id: string) => SensoryConfig | null
+  sensoryValue: (id: string) => CupperSensory | null
+  sensoryPayload: (id: string) => CupperSensory | undefined
+  status: (id: string) => 'pass' | 'fail' | 'pending'
+  setAttribute: (id: string, attribute: string, value: number | null) => void
+  setDefects: (id: string, defects: CuppingDefect[]) => void
+  setFlavorDescriptor: (id: string, value: string | null) => void
+  setComments: (id: string, value: string) => void
+  setSensory: (id: string, value: CupperSensory) => void
+  localCard: (id: string, commentsTouched: boolean) => LocalCard | null
+  restore: (id: string, card: LocalCard) => void
+}
+
+export function buildLabCardStore(deps: LabCardStoreDeps): LabCardStore {
+  const qualityName = (s: PhoneLotSource): string | null =>
+    deps.clientQualityMap.get(s.id)?.custom_name || s.quality_spec?.template?.name_en || null
+  const emptyConfigs = new Map<string, TaintFaultDefect>()
+  const defectConfigs = (id: string) => deps.defectConfigsMap.get(id) ?? emptyConfigs
+  const flavorDescriptor = (id: string) => deps.flavorDescriptorMap.get(id) ?? null
+  const comments = (id: string) => deps.cuppingCommentsMap.get(id) ?? ''
+  const sensoryValue = (id: string) => deps.sensory.valueMap[id] ?? null
+
+  const commit = () => deps.setCuppingDataMap(new Map(deps.cuppingDataMap))
+  const applyAttribute = (data: CuppingData, attribute: string, value: number | null): boolean => {
+    const row = data.attributes.find(a => a.attribute === attribute)
+    if (!row) return false
+    row.value = value
+    return true
+  }
+  const putFlavor = (id: string, value: string | null) =>
+    deps.setFlavorDescriptorMap(prev => {
+      const next = new Map(prev)
+      if (value === null) next.delete(id)
+      else next.set(id, value)
+      return next
+    })
+  const putComments = (id: string, value: string) =>
+    deps.setCuppingCommentsMap(prev => new Map(prev).set(id, value))
+
+  return {
+    cupperId: deps.cupperId,
+    lots: deps.samples.map((s, i) => toPhoneLot(s, i, qualityName(s))),
+    activeId: deps.activeId,
+    setActiveId: deps.setActiveId,
+    emptyText: deps.emptyText,
+    card: id => deps.cuppingDataMap.get(id),
+    attributes: id => deps.attributesMap.get(id) ?? [],
+    offeredDefects: id => toCalibrationDefects(deps.availableDefectsMap.get(id) ?? [], defectConfigs(id)),
+    defectConfigs,
+    cups: id => deps.cupsPerSampleMap.get(id) ?? 10,
+    flavorDescriptor,
+    comments,
+    sensoryConfig: id => deps.sensory.configMap[id] ?? null,
+    sensoryValue,
+    sensoryPayload: id => deps.sensory.payloadFor(id),
+    status: id => deps.status(id),
+    setAttribute: (id, attribute, value) => {
+      const data = deps.cuppingDataMap.get(id)
+      if (!data) return
+      if (applyAttribute(data, attribute, value)) commit()
+    },
+    setDefects: (id, defects) => {
+      const data = deps.cuppingDataMap.get(id)
+      if (!data) return
+      data.defects = defects
+      commit()
+    },
+    setFlavorDescriptor: putFlavor,
+    setComments: putComments,
+    setSensory: (id, value) => deps.sensory.setValue(id, value),
+    localCard: (id, commentsTouched) => {
+      const data = deps.cuppingDataMap.get(id)
+      if (!data) return null
+      const attributes: Record<string, number | null> = {}
+      for (const a of data.attributes) attributes[a.attribute] = a.value
+      return {
+        v: 1,
+        attributes,
+        flavor_descriptor: flavorDescriptor(id),
+        defects: data.defects,
+        comments: commentsTouched ? comments(id) : null,
+        sensory: sensoryValue(id),
+        updated_at: new Date().toISOString(),
+      }
+    },
+    restore: (id, card) => {
+      const data = deps.cuppingDataMap.get(id)
+      if (data) {
+        for (const [attribute, value] of Object.entries(card.attributes)) applyAttribute(data, attribute, value)
+        data.defects = card.defects
+        commit()
+      }
+      if (card.flavor_descriptor !== null) putFlavor(id, card.flavor_descriptor)
+      if (card.comments !== null) putComments(id, card.comments)
+      if (card.sensory !== null) deps.sensory.setValue(id, card.sensory)
+    },
+  }
+}
