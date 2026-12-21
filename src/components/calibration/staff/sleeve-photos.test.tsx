@@ -25,3 +25,14 @@ describe('SleevePhotos onPhotos', () => {
     expect(last(onPhotos)).toEqual([])
   })
 })
+
+describe('SleevePhotos max', () => {
+  it('refuses a photo beyond the room left and says so', async () => {
+    const onPhotos = vi.fn()
+    const { container } = render(<SleevePhotos onRead={() => 0} onPhotos={onPhotos} max={0} />)
+    const input = container.querySelector('input[multiple]') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] } })
+    expect(await screen.findByText(/remove one first/i)).toBeTruthy()
+    expect(onPhotos).not.toHaveBeenCalled()
+  })
+})

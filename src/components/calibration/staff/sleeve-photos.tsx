@@ -60,7 +60,7 @@ function ReadingLabel() {
   )
 }
 
-export function SleevePhotos({ onRead, onPhotos }: { onRead: (read: SleeveRead) => number; onPhotos?: (photos: NewLabelPhoto[]) => void }) {
+export function SleevePhotos({ onRead, onPhotos, max = MAX_SLEEVE_PHOTOS }: { onRead: (read: SleeveRead) => number; onPhotos?: (photos: NewLabelPhoto[]) => void; /** Room for new photos: the lot's cap less the ones already kept. */ max?: number }) {
   const [photos, setPhotos] = useState<Photo[]>([])
   const [reading, setReading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -106,7 +106,7 @@ export function SleevePhotos({ onRead, onPhotos }: { onRead: (read: SleeveRead) 
   const add = async (picked: FileList | File[] | null) => {
     const images = Array.from(picked ?? []).filter((f) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name))
     if (images.length === 0) return
-    const room = MAX_SLEEVE_PHOTOS - photos.length
+    const room = max - photos.length
     if (room <= 0) {
       setError(`Up to ${MAX_SLEEVE_PHOTOS} photos per lot. Remove one first.`)
       return
@@ -134,7 +134,7 @@ export function SleevePhotos({ onRead, onPhotos }: { onRead: (read: SleeveRead) 
   }
 
   const more = photos.length > 0
-  const full = photos.length >= MAX_SLEEVE_PHOTOS
+  const full = photos.length >= max
 
   const status = error ? (
     <span className="text-destructive">{error}</span>

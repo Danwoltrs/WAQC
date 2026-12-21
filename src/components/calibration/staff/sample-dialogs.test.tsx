@@ -32,4 +32,14 @@ describe('SampleDialog kept photos', () => {
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(initial, []))
   })
+
+  it('shows an error when removing a kept photo fails', async () => {
+    const onRemoveKept = vi.fn().mockRejectedValue(new Error('Nope'))
+    render(
+      <SampleDialog open onOpenChange={() => {}} title="Lot 1" initial={emptySampleText()}
+        onSubmit={vi.fn()} kept={[{ id: 'p1', url: 'https://x/p1.jpg' }]} onRemoveKept={onRemoveKept} />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: /remove kept photo/i }))
+    expect(await screen.findByText('Nope')).toBeTruthy()
+  })
 })

@@ -12,7 +12,7 @@ import { Textarea } from '@/components/ui/textarea'
 import {
   SIEVES, defectTemplate, defectTemplateOptions, emptyGrading, greenAspectOptions, roastAspectOptions, type Grading,
 } from '@/lib/calibration/grading'
-import { applySleeveRead, type SleeveField, type SleeveMarks, type SleeveRead } from '@/lib/calibration/sleeve'
+import { MAX_SLEEVE_PHOTOS, applySleeveRead, type SleeveField, type SleeveMarks, type SleeveRead } from '@/lib/calibration/sleeve'
 import type { CalibrationSample, LabelPhotoView, NewLabelPhoto } from '@/lib/calibration/types'
 import { cn } from '@/lib/utils'
 import { touchAutoFocus } from '../touch'
@@ -165,7 +165,7 @@ export function SampleDialog({
                     type="button"
                     aria-label="Remove kept photo"
                     className="absolute right-0 top-0 grid h-5 w-5 place-items-center rounded-bl bg-background/85 text-muted-foreground hover:text-foreground"
-                    onClick={() => void onRemoveKept?.(k.id)}
+                    onClick={() => { setError(null); void onRemoveKept?.(k.id)?.catch((e) => setError(e instanceof Error ? e.message : 'Could not remove the photo')) }}
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -173,7 +173,7 @@ export function SampleDialog({
               ))}
             </div>
           )}
-          <SleevePhotos key={round} onRead={fromLabel} onPhotos={setPhotos} />
+          <SleevePhotos key={round} onRead={fromLabel} onPhotos={setPhotos} max={Math.max(0, MAX_SLEEVE_PHOTOS - kept.length)} />
           <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 sm:gap-y-3">
             {FIELDS.map((f) => (
               <div key={f.key} className={cn('space-y-1 sm:col-span-1 sm:space-y-1.5', f.wide && 'col-span-2')}>
