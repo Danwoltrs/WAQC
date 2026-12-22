@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, daysBetween, formatDayMonth, formatShipMonth, monthEnd, monthKey, todayInBrazil } from './dates'
+import { addDays, daysBetween, formatDayMonth, formatShipMonth, monthEnd, monthKey, toBrazilDate, todayInBrazil } from './dates'
 
 describe('dates', () => {
   it('formatDayMonth never shifts a date-only value', () => {
@@ -9,6 +9,12 @@ describe('dates', () => {
   })
   it('todayInBrazil', () => {
     expect(todayInBrazil(new Date('2026-12-21T02:00:00Z'))).toBe('2026-12-20')
+  })
+  it('toBrazilDate keeps a date-only value and moves a timestamp to the Brazil day', () => {
+    expect(toBrazilDate('2026-12-20')).toBe('2026-12-20')
+    expect(toBrazilDate('2026-12-21T01:30:00Z')).toBe('2026-12-20')
+    expect(toBrazilDate('2026-12-21T12:00:00+00:00')).toBe('2026-12-21')
+    expect(toBrazilDate('not a date')).toBeNull()
   })
   it('daysBetween and addDays', () => {
     expect(daysBetween('2026-12-17', '2026-12-21')).toBe(4)

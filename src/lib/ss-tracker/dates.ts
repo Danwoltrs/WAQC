@@ -6,7 +6,8 @@ export function todayInBrazil(now: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
 }
 
-function brazilDate(d: string): string | null {
+/** A date-only value unchanged; a timestamp as its day in Brazil; null when unreadable. */
+export function toBrazilDate(d: string): string | null {
   if (DATE_ONLY.test(d)) return d
   const t = new Date(d)
   return Number.isNaN(t.getTime()) ? null : todayInBrazil(t)
@@ -14,7 +15,7 @@ function brazilDate(d: string): string | null {
 
 export function formatDayMonth(d: string | null): string {
   if (!d) return ''
-  const day = brazilDate(d)
+  const day = toBrazilDate(d)
   if (!day) return ''
   return `${day.slice(8, 10)}/${day.slice(5, 7)}`
 }
