@@ -1,6 +1,6 @@
 /**
  * Test-only PostgREST stand-in for the tracker's writes: seeded rows per table,
- * .eq/.is/.not(col, 'is', null)/.in filters, .maybeSingle/.single, inserts
+ * .eq/.is/.not(col, 'is', null)/.in filters, .order/.limit on reads, .maybeSingle/.single, inserts
  * that append to the seed (with an id) and are recorded in `inserts`, upserts
  * that merge the given columns into the row with the same `onConflict` value,
  * or leave that row as it is with `ignoreDuplicates` (ON CONFLICT DO NOTHING),
@@ -31,6 +31,8 @@ export function fakeDb(
       let upsert: { rows: Row[]; key: string; ignoreDuplicates: boolean } | null = null
       let patch: Row | null = null
       let returning = false
+      const sorts: Array<{ col: string; ascending: boolean }> = []
+      let limit: number | null = null
       const writeFailed = () => ({ data: null, error: { message: `${table} write failed`, code: 'XX000' } })
       const answer = (saved: Row[]) => ({ data: returning ? saved.map((r) => ({ ...r })) : null, error: null })
       const settle = () => {
@@ -67,7 +69,11 @@ export function fakeDb(
           updates.push({ table, values: { ...patch }, ids: hit.map((r) => r.id) })
           return answer(hit)
         }
-        return { data: (rows[table] ?? []).filter((r) => filters.every((f) => f(r))).map((r) => ({ ...r })), error: null }
+        const found = (rows[table] ?? []).filter((r) => filters.every((f) => f(r))).map((r) => ({ ...r }))
+        for (const { col, ascending } of [...sorts].reverse()) {
+          found.sort((a, b) => (a[col] === b[col] ? 0 : (a[col] < b[col]) === ascending ? -1 : 1))
+        }
+        return { data: limit == null ? found : found.slice(0, limit), error: null }
       }
       const chain: any = {
         select(c?: string) {
@@ -90,6 +96,8 @@ export function fakeDb(
           return chain
         },
         in(col: string, vs: unknown[]) { filters.push((r) => vs.includes(r[col])); return chain },
+        order(col: string, o?: { ascending?: boolean }) { sorts.push({ col, ascending: o?.ascending !== false }); return chain },
+        limit(n: number) { limit = n; return chain },
         maybeSingle: async () => { const s = settle(); return s.error ? s : { data: s.data?.[0] ?? null, error: null } },
         single: async () => {
           const s = settle()

@@ -28,7 +28,8 @@ export function clampHoverLeft(left: number, viewportWidth: number): number {
   return Math.max(EDGE, Math.min(left, viewportWidth - HOVER_CARD_WIDTH - EDGE))
 }
 
-function PssLine({ item, nth }: { item: PssHistoryItem; nth: number }) {
+/** One PSS sample of the contract: its nth, certificate, cupped and decided days, reason and verdict. */
+export function PssLine({ item, nth }: { item: PssHistoryItem; nth: number }) {
   const pending = !item.rejected && !item.decidedOn
   const dates = [
     item.cuppedOn ? `Cupped ${formatDayMonth(item.cuppedOn)}` : null,

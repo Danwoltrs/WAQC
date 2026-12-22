@@ -6,10 +6,11 @@ import { PageHeader } from '@/components/layout/page-header'
 import { Button } from '@/components/ui/button'
 import type { SsColumnKey } from '@/lib/ss-tracker/columns'
 import { rowsToCsv } from '@/lib/ss-tracker/csv'
-import type { SsRow } from '@/lib/ss-tracker/types'
+import type { RequestKind, SsRow } from '@/lib/ss-tracker/types'
 import {
   clientOptions, filterRows, nextSort, rowsInTab, sortRows, tabCounts, toggleAll, type SortState, type TrackerTab,
 } from '@/lib/ss-tracker/view'
+import { SsDrawer } from './ss-drawer'
 import { SsHoverCard, clampHoverLeft, estimateHoverHeight, hoverCardPlacement } from './ss-hover-card'
 import { SsTable } from './ss-table'
 import { SsToolbar } from './ss-toolbar'
@@ -25,6 +26,12 @@ const DEFAULT_HEADER_HEIGHT = 104
 /** The lab view asked for in the address bar (`?lab=`); null for the user's own. */
 function labFromUrl(): string | null {
   return new URLSearchParams(window.location.search).get('lab')?.trim() || null
+}
+
+/** Puts the focus back on a row of the table (after its drawer closes), when it is still shown. */
+function focusRow(rowKey: string) {
+  const rows = document.querySelectorAll<HTMLElement>('tr[data-row-key]')
+  Array.from(rows).find(el => el.dataset.rowKey === rowKey)?.focus()
 }
 
 function downloadCsv(csv: string, fileName: string) {
@@ -58,9 +65,11 @@ export function SsTrackerPage() {
   const [sort, setSort] = useState<SortState | null>(null)
   // Row keys. Kept across tabs, filters and searches; cleared when the lab changes.
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
-  // The hover card shows 400 ms after the pointer rests on a row; the drawer (Task 12) opens on `openRowKey`.
+  // The hover card shows 400 ms after the pointer rests on a row; the drawer opens on `openRowKey`.
   const { shown: hover, onHover, hide: hideHover } = useHoverCard()
   const [openRowKey, setOpenRowKey] = useState<string | null>(null)
+  // The request the drawer asked for. TODO(Task 13): open the request composer (SsAskDialog) from it.
+  const [askRequest, setAskRequest] = useState<{ kind: RequestKind; rowKeys: string[] } | null>(null)
 
   // The table's header row pins under the page header, at its measured height (the toolbar wraps
   // on a narrow window). State, not a ref: MainLayout mounts this page after auth resolves.
@@ -87,9 +96,10 @@ export function SsTrackerPage() {
       if (!res.ok || !Array.isArray(body?.rows)) throw new Error(body?.error || 'Could not load the SS tracker')
       const next = body as TrackerData
       setData(next)
-      // A row that left the list (finished, or another lab's) is no longer selected.
+      // A row that left the list (finished, or another lab's) is no longer selected, nor open.
       const keys = new Set(next.rows.map(r => r.rowKey))
       setSelected(prev => new Set([...prev].filter(k => keys.has(k))))
+      setOpenRowKey(prev => (prev && keys.has(prev) ? prev : null))
     } catch (e) {
       if (seq !== loadSeq.current) return
       setError(e instanceof Error ? e.message : 'Could not load the SS tracker')
@@ -115,7 +125,7 @@ export function SsTrackerPage() {
     hideHover()
     setClient('all')
     setRequestedLab(labId)
-  }, [])
+  }, [hideHover])
 
   const rows = useMemo(() => data?.rows ?? [], [data])
   const clients = useMemo(() => clientOptions(rows), [rows])
@@ -138,6 +148,24 @@ export function SsTrackerPage() {
   }, [])
   const onToggleAll = useCallback((checked: boolean) => setSelected(prev => toggleAll(prev, visible, checked)), [visible])
   const onSort = useCallback((key: SsColumnKey) => setSort(prev => nextSort(prev, key)), [])
+
+  // Opening or closing a row hides its card: with the pointer still on the row, the card waits for a new rest.
+  const openRow = useCallback((rowKey: string) => {
+    hideHover()
+    setOpenRowKey(rowKey)
+  }, [hideHover])
+  const closeDrawer = useCallback(() => {
+    hideHover()
+    if (openRowKey) focusRow(openRowKey)
+    setOpenRowKey(null)
+  }, [hideHover, openRowKey])
+  /** The row as the server reads it after a change made in the drawer; its tab may change with it. */
+  const onRowChange = useCallback((row: SsRow) => {
+    setData(prev => (prev ? { ...prev, rows: prev.rows.map(r => (r.rowKey === row.rowKey ? row : r)) } : prev))
+  }, [])
+  const onAsk = useCallback((kind: RequestKind, rowKeys: string[]) => setAskRequest({ kind, rowKeys }), [])
+  const onReload = useCallback(() => void reload(), [reload])
+  const drawerRow = openRowKey ? rows.find(r => r.rowKey === openRowKey) ?? null : null
 
   // The card is for the row under the pointer, never for the row whose drawer is open.
   const hoverRow = hover && hover.rowKey !== openRowKey ? rows.find(r => r.rowKey === hover.rowKey) ?? null : null
@@ -199,7 +227,7 @@ export function SsTrackerPage() {
           selected={selected}
           onToggle={onToggle}
           onToggleAll={onToggleAll}
-          onOpen={setOpenRowKey}
+          onOpen={openRow}
           onHover={onHover}
           activeRowKey={openRowKey}
           sort={sort}
@@ -210,6 +238,21 @@ export function SsTrackerPage() {
         />
       )}
       {hoverRow && hoverAnchor && <SsHoverCard row={hoverRow} anchor={hoverAnchor} today={today} />}
+      {data && drawerRow && (
+        <SsDrawer
+          key={drawerRow.rowKey}
+          row={drawerRow}
+          labId={data.labId}
+          today={data.today}
+          readOnly={data.readOnly}
+          top={headerHeight}
+          onClose={closeDrawer}
+          onRowChange={onRowChange}
+          onReload={onReload}
+          onAsk={onAsk}
+          onOpenRow={openRow}
+        />
+      )}
     </>
   )
 }

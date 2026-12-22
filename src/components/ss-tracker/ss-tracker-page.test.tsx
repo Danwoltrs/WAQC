@@ -1,6 +1,6 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ssRow } from '@/lib/ss-tracker/__fixtures__/ss-row'
 import type { SsRow } from '@/lib/ss-tracker/types'
@@ -24,6 +24,7 @@ vi.mock('@/lib/supabase', () => ({
 }))
 
 import { SsTrackerPage } from './ss-tracker-page'
+import { HOVER_DELAY_MS } from './use-hover-card'
 
 const TODAY = '2026-12-21'
 const ROWS: SsRow[] = [
@@ -128,4 +129,65 @@ describe('SsTrackerPage', () => {
       click.mockRestore()
     }
   })
+
+  it('a row click opens its drawer; Escape closes it and puts the focus back on the row', async () => {
+    const user = userEvent.setup()
+    render(<SsTrackerPage />)
+    await waitFor(() => expect(bodyRows()).toHaveLength(3))
+    await user.click(rowOf('B-1'))
+    expect(screen.getByRole('complementary', { name: 'Contract B-1' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus()
+    expect(rowOf('B-1')).toHaveAttribute('aria-current', 'true')
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('complementary')).toBeNull()
+    expect(rowOf('B-1')).toHaveFocus()
+  })
+
+  it('a change saved in the drawer shows in the table without reading every row again', async () => {
+    const user = userEvent.setup()
+    render(<SsTrackerPage />)
+    await waitFor(() => expect(bodyRows()).toHaveLength(3))
+    const saved = ssRow({
+      ...ROWS[0], tab: 'check',
+      stuffing: { date: '2026-12-20', time: null, place: null, source: 'typed', confirmedByName: 'Anderson', confirmedAt: '2026-12-21T12:00:00Z' },
+    })
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, row: saved }), { status: 200 }))
+    await user.click(rowOf('A-1'))
+    await user.click(screen.getByRole('button', { name: 'Type stuffing date' }))
+    await user.type(screen.getByLabelText('Date'), '20/12')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(rowOf('A-1')).toHaveTextContent('20/12 · collect or send?'))
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/ss-tracker/row?lab=lab-santos', expect.objectContaining({ method: 'PATCH' }))
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/ss-tracker?') || url === '/api/ss-tracker')).toHaveLength(1)
+  })
+
+  it('with the drawer open for a row, resting on that row shows no card, nor does closing the drawer', async () => {
+    const user = userEvent.setup()
+    render(<SsTrackerPage />)
+    await waitFor(() => expect(bodyRows()).toHaveLength(3))
+    fireEvent.mouseEnter(rowOf('A-1'))
+    await rest()
+    expect(screen.getByRole('tooltip')).toHaveTextContent('A-1')
+    // Opening the row hides its card.
+    await user.click(rowOf('A-1'))
+    expect(screen.getByRole('complementary', { name: 'Contract A-1' })).toBeInTheDocument()
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    fireEvent.mouseLeave(rowOf('A-1'))
+    fireEvent.mouseEnter(rowOf('A-1'))
+    await rest()
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    // Closing the drawer with the pointer still on the row does not pop the card back.
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('complementary')).toBeNull()
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
 })
+
+function rowOf(contract: string): HTMLElement {
+  const row = bodyRows().find(r => within(r).getAllByRole('cell')[2].textContent === contract)
+  if (!row) throw new Error(`no row ${contract}`)
+  return row
+}
+
+/** The pointer rests a little longer than the hover card waits. */
+const rest = () => act(() => new Promise(resolve => setTimeout(resolve, HOVER_DELAY_MS + 50)))

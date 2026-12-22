@@ -64,4 +64,15 @@ describe('Segmented', () => {
     render(<Segmented value="a" onValueChange={() => {}} options={[{ value: 'a', label: 'A', count: 1234 }]} aria-label="X" />)
     expect(screen.getByText((1234).toLocaleString())).toBeInTheDocument()
   })
+  it('shows no item on when the value is null', () => {
+    render(<Segmented value={null} onValueChange={() => {}} options={options} aria-label="Pick" />)
+    for (const radio of screen.getAllByRole('radio')) expect(radio).toHaveAttribute('data-state', 'off')
+  })
+  it('disabled: every item is disabled and a click changes nothing', async () => {
+    const onValueChange = vi.fn()
+    render(<Segmented value="all" onValueChange={onValueChange} options={options} aria-label="Off" disabled />)
+    for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled()
+    await userEvent.click(screen.getByText('Active'))
+    expect(onValueChange).not.toHaveBeenCalled()
+  })
 })
