@@ -121,4 +121,26 @@ describe('useCvaSession step-major navigation (SCA-102 §7; locked decision 2)',
     expect(result.current.assessments.s1.sections.aroma?.impression).toBe(7)
     expect(result.current.assessments.s2?.sections.aroma).toBeUndefined()
   })
+
+  describe('initialLotId', () => {
+    const three = ['l1', 'l2', 'l3'].map((id) => ({ id, reference: `R-${id}`, reference_slug: id, status: null, min_score: 84, requires_descriptors: true }))
+    beforeEach(() => {
+      vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => ({
+        ok: true,
+        json: async () => (init?.method === 'PUT' ? {} : { samples: three, assessments: {} }),
+      })))
+    })
+
+    it('opens on the lot named by initialLotId', async () => {
+      const { result } = renderHook(() => useCvaSession('sess-1', { initialLotId: 'l2' }))
+      await waitFor(() => expect(result.current.ready).toBe(true))
+      expect(result.current.activeId).toBe('l2')
+    })
+
+    it('opens on the first lot when initialLotId is not in the session', async () => {
+      const { result } = renderHook(() => useCvaSession('sess-1', { initialLotId: 'zz' }))
+      await waitFor(() => expect(result.current.ready).toBe(true))
+      expect(result.current.activeId).toBe('l1')
+    })
+  })
 })

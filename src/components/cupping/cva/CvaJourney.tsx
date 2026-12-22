@@ -90,8 +90,8 @@ function tabStatus(meta: CvaSampleMeta, live: LiveScore): TabStatus {
   return live.score >= meta.min_score ? 'pass' : 'fail'
 }
 
-export function CvaJourney({ sessionId }: { sessionId: string }) {
-  const session = useCvaSession(sessionId)
+export function CvaJourney({ sessionId, initialLotId }: { sessionId: string; initialLotId?: string | null }) {
+  const session = useCvaSession(sessionId, { initialLotId })
   const {
     samples, ready, activeId, setActive, assessment, assessments, step, setStep, setSectionValue, setRoast, setDescribe, setCups,
     saving, savedAt, scoreOf, canFinalize,
@@ -489,7 +489,7 @@ export function CvaJourney({ sessionId }: { sessionId: string }) {
                 key={s.id}
                 type="button"
                 aria-current={isActive}
-                aria-label={ratedHere == null ? s.reference : `${s.reference} · ${ratedHere ? 'rated' : 'not rated'}`}
+                aria-label={ratedHere == null ? `${i + 1} · ${s.reference}` : `${i + 1} · ${s.reference} · ${ratedHere ? 'rated' : 'not rated'}`}
                 onClick={() => setActive(s.id)}
                 className={`flex shrink-0 items-center gap-2 border-r border-border px-5 py-2.5 text-left transition-colors ${bg} ${
                   isActive ? '' : 'hover:bg-accent/40'
@@ -497,7 +497,7 @@ export function CvaJourney({ sessionId }: { sessionId: string }) {
               >
                 <span className="h-2 w-2 rounded-full" style={{ background: dot }} />
                 <span className={`text-[13px] ${isActive ? 'font-bold' : 'font-medium text-muted-foreground'}`}>
-                  {s.reference}
+                  {i + 1} · {s.reference}
                 </span>
               </button>
             )

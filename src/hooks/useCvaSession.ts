@@ -36,7 +36,7 @@ const empty = createEmptyAssessment()
  * tabbable like the commodity screen. Edits to the active sample autosave (debounced,
  * serialized per sample so concurrent PUTs can't race a duplicate cupping_scores row).
  */
-export function useCvaSession(sessionId: string) {
+export function useCvaSession(sessionId: string, opts?: { initialLotId?: string | null }) {
   const [samples, setSamples] = useState<CvaSampleMeta[]>([])
   const [assessments, setAssessments] = useState<Record<string, CvaAssessment>>({})
   const [step, setStepState] = useState(0)
@@ -86,7 +86,8 @@ export function useCvaSession(sessionId: string) {
         setCanFinalize(data.can_finalize ?? false)
         setResolvedSessionId(data.session_id ?? null)
         latest.current = loaded
-        const first = roster[0]?.id ?? ''
+        const wanted = opts?.initialLotId
+        const first = (wanted && roster.some((r) => r.id === wanted) ? wanted : roster[0]?.id) ?? ''
         setActiveId(first)
         activeRef.current = first
       } finally {

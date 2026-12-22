@@ -445,3 +445,12 @@ describe('CvaJourney — before leaving a section whose list is still empty, off
     expect(screen.getByRole('heading', { name: 'Overall' })).toBeInTheDocument()
   })
 })
+
+describe('CvaJourney lot tabs', () => {
+  it('numbers the lot tabs by their place in the session', async () => {
+    await renderReady([reqSample('s1', 'EXP-1'), reqSample('s2', 'EXP-2')])
+    const tab = screen.getByRole('button', { name: /^2 · EXP-2/ })
+    expect(tab.textContent).toContain('2 · EXP-2')
+    expect(tab.getAttribute('aria-label')?.startsWith('2 · EXP-2')).toBe(true)
+  })
+})
