@@ -60,6 +60,21 @@ describe('SsHoverCard', () => {
     expect(card.className).toContain('pointer-events-none')
     expect(card.textContent).not.toMatch(/SAN-/)
   })
+
+  it('prints every reason a rejected PSS was rejected for, in full (the drawer shows the same line)', () => {
+    const reasons = 'Moisture 12.9% (max 12.5%); Screen 17/18 below 80%; Phenolic cup'
+    const row = ssRow({
+      approvedOnNth: 2,
+      pss: [
+        { certificateNumber: 'R-SAG-1/26', rejected: true, cuppedOn: null, decidedOn: '2026-12-02', reason: reasons },
+        { certificateNumber: 'SAG-2/26', rejected: false, cuppedOn: null, decidedOn: '2026-12-13', reason: null },
+      ],
+    })
+    render(<SsHoverCard row={row} anchor={anchor} today="2026-12-21" />)
+    const line = screen.getByText(reasons)
+    expect(line.className).toContain('text-red-600')
+    expect(line.className).not.toContain('truncate')
+  })
 })
 
 describe('useHoverCard', () => {
