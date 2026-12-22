@@ -3,7 +3,7 @@ import React from 'react'
 import { describe, it, expect, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { renderToStream } from '@react-pdf/renderer'
-import { LotCardA4Document, LotCardThermalDocument, LOT_CARDS_PER_A4 } from './lot-card'
+import { CONTRACT_LINES, contractLines, LotCardA4Document, LotCardThermalDocument, LOT_CARDS_PER_A4 } from './lot-card'
 import type { ThermalCuppingCardData } from './thermal-cupping-card'
 
 /** 1x1 transparent PNG — an Image slot needs a real source. */
@@ -117,5 +117,36 @@ describe('slim lot card', () => {
     const cards = Array.from({ length: LOT_CARDS_PER_A4 }, (_, i) => c(i))
     expect(await pageCount(<LotCardA4Document cards={cards} {...common} />)).toBe(1)
     expect(await pageCount(<LotCardThermalDocument cards={cards.slice(0, 3)} {...common} />)).toBe(3)
+  })
+
+  // The contract block is clamped to maxLines (react-pdf drops the lines past
+  // it). It was 2, so a lot on three contracts lost its third on the slim card
+  // while the full card printed all three.
+  describe('a lot on several contracts', () => {
+    const on = (n: number) =>
+      card({
+        wolthers_contract_nr: '41922/26',
+        sibling_contract_nrs: ['41923/26', '41950/26', '41951/26', '41960/26'].slice(0, n - 1),
+      })
+
+    it('lists all three contracts, on A6 and on A4, within the block', () => {
+      expect(CONTRACT_LINES).toBeGreaterThanOrEqual(3)
+      expect(contractLines(on(3))).toEqual(['41922/26', '41923/26', '41950/26'])
+      for (const doc of [
+        <LotCardThermalDocument key="a6" cards={[on(3)]} {...common} />,
+        <LotCardA4Document key="a4" cards={[on(3)]} {...common} />,
+      ]) {
+        const html = markup(doc)
+        for (const nr of ['41922/26', '41923/26', '41950/26']) expect(html).toContain(nr)
+      }
+    })
+
+    it('sums four or more up, like the full card', () => {
+      expect(contractLines(on(5))).toEqual(['5 contracts:', '41922/26 - 41960/26'])
+    })
+
+    it('never sends more lines than the block shows, for any count', () => {
+      for (let n = 1; n <= 5; n++) expect(contractLines(on(n)).length).toBeLessThanOrEqual(CONTRACT_LINES)
+    })
   })
 })

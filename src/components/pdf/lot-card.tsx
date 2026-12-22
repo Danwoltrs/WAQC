@@ -49,9 +49,18 @@ const styles = StyleSheet.create({
   muted: { color: '#333333' },
 })
 
-function contractLines(card: ThermalCuppingCardData): string[] {
+/**
+ * Lines the contract block shows (react-pdf drops any past maxLines). Three,
+ * as on the full card, on A6 and A4 alike: an A4 cell holds them even with
+ * every other line filled, and the "N contracts:" summary needs the third
+ * because its range line wraps beside the print date.
+ */
+export const CONTRACT_LINES = 3
+
+/** One line per contract up to CONTRACT_LINES, else the "N contracts:" summary. */
+export function contractLines(card: ThermalCuppingCardData): string[] {
   const all = [card.wolthers_contract_nr, ...(card.sibling_contract_nrs || [])].filter(Boolean) as string[]
-  if (all.length <= 3) return all
+  if (all.length <= CONTRACT_LINES) return all
   return [`${all.length} contracts:`, `${all[0]} - ${all[all.length - 1]}`]
 }
 
@@ -89,7 +98,7 @@ function LotCardFace({
         <Text style={[styles.bold, clip, { maxLines: 1, fontSize: s.house }]}>WOLTHERS & ASSOCIATES</Text>
         <View style={styles.topRow}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[styles.bold, clip, { maxLines: 2, fontSize: s.contract }]}>{contracts.join('\n')}</Text>
+            <Text style={[styles.bold, clip, { maxLines: CONTRACT_LINES, fontSize: s.contract }]}>{contracts.join('\n')}</Text>
           </View>
           {card.print_date ? (
             <Text style={[styles.bold, { maxLines: 1, fontSize: s.date, marginLeft: 4, flexShrink: 0 }]}>{card.print_date}</Text>
