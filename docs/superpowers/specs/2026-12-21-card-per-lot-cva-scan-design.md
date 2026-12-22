@@ -25,6 +25,8 @@ So the printed card becomes a table marker: one card per lot, carrying the lot's
 5. The CVA screen opens on the lot named by `?lot=`, and its lot tabs show the same numbers as the cards.
 6. One scan is enough on a mixed table: the phone cupping screen offers a way to the specialty lots, and the CVA screen a way back to the commodity lots.
 7. A "Paper forms" tick on the print screen, off by default, prints today's full cards (commodity grid card; one Affective form per cupper per specialty lot) for guests or a day without phones. Their QR is the same lot link with the number.
+8. A small scan button floats at the bottom right of both phone screens. It opens a camera reader on the lower part of the screen; scanning a card jumps straight to that lot's tab. Daniel: the order samples arrive and are roasted in is not the order they go on the table ("we may get some rio/riado/grinders that should be gone as last, in order to not affect the pallate for the fine cups"), so the card in front of a cupper is often not the next tab.
+9. The CVA screen locks a specialty lot the way the phone cupping screen locks a commodity lot: read-only with the reason, and the save refuses it. Today it has no lock, and a scan puts an old certified lot one tap away. (Daniel agreed, 2026-12-22.)
 
 ## Non-goals
 
@@ -34,6 +36,7 @@ So the printed card becomes a table marker: one card per lot, carrying the lot's
 - Reading old specialty cards: their `WAQC-CVA:` QR never opened anything and still won't.
 - The card scanner (OCR): it keeps reading commodity paper forms (both `WAQC:` and link QRs). A card without a grid has nothing to read.
 - Any SQL.
+- Tabs following the order lots sit on the table. Tabs and card numbers stay in list order; the scan button is how a cupper gets from the card in front of them to its tab.
 
 ## Anti-goals
 
@@ -68,7 +71,7 @@ So the printed card becomes a table marker: one card per lot, carrying the lot's
 
 ### 3. Scan forwarding (`/cupping`)
 
-- New read-only route, e.g. `GET /api/cupping/cva/lot-session?lot=<uuid>`: answers `{ session_id }` for the newest `session_type = 'cva'` session, any status, that holds the lot and has the caller in `cupper_ids` (the same membership rule `POST /api/cupping/cva/session` uses to find a roster), else 404. Ranking as in section 2. It never writes. A finished session opens the way the CVA screen opens one today.
+- New read-only route, e.g. `GET /api/cupping/cva/lot-session?lot=<uuid>`: answers `{ session_id }` for the newest `session_type = 'cva'` session, any status, that holds the lot and has the caller in `cupper_ids` (the same membership rule `POST /api/cupping/cva/session` uses to find a roster), else 404. Ranking as in section 2. It never writes. A lot already certified opens on the CVA screen like any other; the lock in section 4 decides whether it can still be changed.
 - `useScanLot`: when the lot is valid, the queue loaded, and the lot isn't in the queue, it asks that route before calling the lot missing. The queue here is what `/cupping` loads (`my-samples` without `surface=grading`): commodity lots only, so a specialty lot is never "in the queue". Found: `router.replace('/cupping/cva/<session_id>?lot=<lot>')`. Not found: today's toast ("This lot isn't in your cupping list.") and, on a phone, the opening lot. Same on a computer.
 - `src/app/cupping/page.tsx` is 1,931 lines: the forwarding lives in the hook or a helper, not the page.
 - Sign-in return is unchanged: a signed-out scan returns to `/cupping?lot=…`, which then forwards.
@@ -77,11 +80,29 @@ So the printed card becomes a table marker: one card per lot, carrying the lot's
 
 - `/cupping/cva/[sessionId]` reads `?lot=<uuid>`; when that lot is in the session, the journey opens on it, else on its first lot as today. The address bar's reference slug rewrite still runs after.
 - The lot tabs show the number before the reference ("3 · PSS 5149/26"). The number is `index + 1` in the session's `sample_ids`: `GET /api/cupping/cva/[id]` returns the lots in exactly that order and the journey neither sorts nor hides any (checked), so it matches the card printed from the same list.
+- Lock. Found 2026-12-22: the CVA screen has no lock today. `PUT /api/cupping/cva/[id]` saves any lot in the session, certified or not, while the commodity save routes (`/api/cupping/scores/[id]`, `/api/samples/[id]/cupping-score`) refuse a locked lot with 423. The CVA screen takes the same rule from the same helper: `scoreLockFor` (`src/lib/cupping/score-lock.ts`), i.e. the content lock (7 days after the certificate, or an OCR-scanned card) and then the pre-certificate lock, with the same message (`SCORE_LOCK_PREFIX` + reason).
+  - `GET /api/cupping/cva/[id]` returns `score_lock` per lot, as my-samples does for the phone cupping screen.
+  - `PUT /api/cupping/cva/[id]` refuses a locked lot with 423 and that message.
+  - The journey shows a locked lot read-only with the reason, as `lab-phone-view.tsx` does, and its autosave (`useCvaSession`) does not send edits for it. How far each control is disabled is the builder's call; the binding part is: the reason shows, nothing saves, the server refuses.
 
 ### 5. Between the two screens (phones)
 
-- The phone cupping screen shows a "Specialty lots" button when the caller is in `cupper_ids` of a CVA session that is not 'completed' and holds at least one lot; it opens the newest such session. my-samples reports that session id from session rows alone, no per-lot read (one extra query, skipped on `surface=grading`).
+- The phone cupping screen shows a "Specialty lots" button while the caller has specialty lots waiting. Nothing ever marks a CVA session 'completed' (`cva/finalize` writes `quality_assessments` only), so session status cannot say that. The rule: the caller is in `cupper_ids` of a `session_type = 'cva'` session dated within the last 14 days that holds at least one live (not deleted) lot whose CVA verdict is still open (`cva_passed` null, read the way `GET /api/cupping/cva/[id]` reads it). The button opens the newest such session. my-samples reports that session id (skipped on `surface=grading`; long id lists read in chunks). The 14-day window is my call: an older open lot still opens by scanning its card or from the CVA lot list.
 - The CVA screen shows a "Commodity lots" button to `/cupping` on phones.
+
+### 6. The scan button (phones)
+
+- A small round button with a scan icon floats at the bottom right of the phone cupping screen and the CVA screen. It hides while a score sheet, drawer or the flavor wheel is open, and never covers the controls under it.
+- Tapping it opens a reader on the lower third of the screen: the back camera's picture, a line "Point at a card's QR", and a close button. The top of the screen stays visible, so the cupper sees which lot they are on.
+- No live QR reader exists in the app today (the scan dialogs take photos for OCR; `jsqr` runs only on the server). The reader reads camera frames with `jsqr`, already a dependency, which works in iPhone Safari. What it reads goes through `parseCardQr` (`src/lib/cupping/card-qr.ts`), so link cards, `WAQC:` paper forms and legacy JSON cards all work.
+- On a read:
+  - The lot is one of this screen's tabs: switch to it, close the reader, and confirm briefly (the lot's number and reference; a short vibration where the phone supports it).
+  - The lot belongs to the other screen: go there, on that lot. Commodity lot (in the my-samples queue): `/cupping?lot=<lot>`. Specialty lot: the lot-session lookup of section 3, then `/cupping/cva/<session_id>?lot=<lot>`.
+  - Neither: the toast "This lot isn't in your cupping list.", and the reader stays open for the next card.
+  - Not a cupping card: a short "Not a cupping card" line in the reader; it keeps reading.
+  - The same code is acted on once: it is ignored for a moment after a read, so a card held still does not fire again.
+- The camera stops when the reader closes, the page is hidden, or the screen is left. Camera refused: the reader says to allow the camera for this site in the phone's settings.
+- One shared component serves both screens, with the lot-routing as a plain function that tests can call. Neither page file grows by more than its mount.
 
 ## Constraints
 
@@ -92,7 +113,10 @@ So the printed card becomes a table marker: one card per lot, carrying the lot's
 ## Review focus
 
 - A lot that is both in the caller's commodity queue and in a CVA list: the queue wins (no forwarding).
-- A scanned specialty lot whose CVA session is finished: forwarding still opens it read-only as the journey does today, or the toast if the caller isn't listed.
+- A scanned specialty lot certified more than 7 days ago: it opens read-only with the reason, and a save attempt is refused. Not on the caller's list: the toast.
+- The scan button on a reordered table: scanning cards out of tab order lands on each card's own tab every time, including a specialty card read from the phone cupping screen and a commodity card read from the CVA screen.
+- Camera refused, or the reader closed mid-read: no stuck camera light, and the screen behind works as before.
+- A cupper whose only CVA lists are all decided, or older than 14 days: no "Specialty lots" button.
 - A signed-out scan of a specialty card returns through sign-in and forwards.
 - A mixed print: commodity and specialty cards in one A4 document, numbered from their own lists, in table order.
 - "Paper forms" ticked: commodity grid cards and per-cupper Affective forms, every QR the lot link with its number.
@@ -101,3 +125,5 @@ So the printed card becomes a table marker: one card per lot, carrying the lot's
 
 - Exact slim card layout and sizes on A6 and A4; the A4 count per page.
 - Route and prop names; the button wording beyond "Specialty lots" / "Commodity lots".
+- The scan button's icon, size and exact spot; the reader's height (a third of the screen is the target, up to half if the QR reads poorly).
+- How long a read code is ignored after acting on it.
