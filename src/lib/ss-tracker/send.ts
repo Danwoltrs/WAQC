@@ -5,7 +5,8 @@
 // send reaches the test recipient only and does not count. The internal sample number is never read.
 import { randomUUID } from 'crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { HOUSE_CC, resolvePanel, type ContactRow } from '@/lib/approval-notification/resolve-panels'
+import { HOUSE_CC, NO_NAME_GREETING, resolvePanel, type ContactRow } from '@/lib/approval-notification/resolve-panels'
+import type { PanelPrefill } from '@/lib/approval-notification/types'
 import { sendMail } from '@/lib/graph/send'
 import { isValidEmail } from '@/lib/html'
 import { fetchOwnedContacts, ownerLabForSample } from '@/lib/qc-contacts/owned-rows'
@@ -82,14 +83,19 @@ export function pickRows(rows: SsRow[], rowKeys: string[]): { rows: SsRow[] } | 
   return { rows: picked }
 }
 
+/** A list of addresses as it is sent: each trimmed, blanks dropped, each once (case-insensitive). */
+export function cleanAddresses(list: string[]): string[] {
+  return dedupeEmails(list.map((e) => e.trim()).filter(Boolean))
+}
+
 /**
- * The addresses the sender chose: trimmed, blanks dropped, each once, and a Cc already in To left out.
- * Every one must be a valid address (the shared contacts table is written unvalidated) and To not empty.
+ * The addresses the sender chose: cleaned, and a Cc already in To left out. Every one must be a valid
+ * address (the shared contacts table is written unvalidated) and To not empty.
  */
 export function cleanRecipients(to: string[], cc: string[]): RecipientCheck {
-  const cleanTo = dedupeEmails(to.map((e) => e.trim()).filter(Boolean))
+  const cleanTo = cleanAddresses(to)
   const inTo = new Set(cleanTo.map((e) => e.toLowerCase()))
-  const cleanCc = dedupeEmails(cc.map((e) => e.trim()).filter(Boolean)).filter((e) => !inTo.has(e.toLowerCase()))
+  const cleanCc = cleanAddresses(cc).filter((e) => !inTo.has(e.toLowerCase()))
   const invalid = [...cleanTo, ...cleanCc].filter((e) => !isValidEmail(e))
   if (invalid.length > 0) return { error: 'invalid_address', addresses: invalid }
   if (cleanTo.length === 0) return { error: 'empty_to' }
@@ -138,6 +144,19 @@ async function labBlock(db: SupabaseClient, labId: string | null): Promise<Reque
   return { name: part(data.name), addressLines: [part(data.address), cityLine].filter(Boolean) }
 }
 
+/**
+ * The greeting of the To that goes out. The ticked contacts' greeting (one person by name) only while the
+ * To is exactly those contacts, compared as a case-insensitive set; a To edited by hand is greeted "all",
+ * so nobody is greeted by someone else's name.
+ */
+function greetingFor(panel: PanelPrefill, to: string[] | undefined): string {
+  if (!to) return panel.greeting
+  const sent = new Set(to.map((e) => e.trim().toLowerCase()).filter(Boolean))
+  const ticked = new Set(panel.to.map((c) => c.email.toLowerCase()))
+  const same = sent.size === ticked.size && [...sent].every((e) => ticked.has(e))
+  return same ? panel.greeting : NO_NAME_GREETING
+}
+
 const lineOf = (r: SsRow): EmailContractLine => ({
   contract: r.contractLabel, sellerRef: r.sellerRef, buyerRef: r.clientRef, quality: r.quality,
   bags: r.bags, vessel: r.vessel, etd: r.etd,
@@ -146,12 +165,13 @@ const lineOf = (r: SsRow): EmailContractLine => ({
 /**
  * The email for rows of one shipper (pickRows first). It counts as the highest next request of the rows;
  * To is prefilled from the shipper's ticked contacts only, so a shipper with none gets an empty To.
+ * `opts.to`: the To the sender chose (cleaned); the greeting follows it. The prefilled `to` stays as is.
  */
 export async function draftRequest(
   db: SupabaseClient,
   rows: SsRow[],
   kind: RequestKind,
-  opts: { lang?: Lang; signatureHtml: string | null; today: string },
+  opts: { lang?: Lang; signatureHtml: string | null; today: string; to?: string[] },
 ): Promise<RequestDraft> {
   const first = rows[0]
   const shipperId = first?.shipperId
@@ -167,14 +187,15 @@ export async function draftRequest(
 
   const nth = Math.max(...rows.map((r) => r.nextNth[kind]))
   const clientName = distinct(rows.map((r) => r.clientName)).join(', ')
+  const greeting = greetingFor(panel, opts.to)
   const email = buildRequestEmail({
-    kind, nth, lang, shipperName: first.shipperName, clientName, greeting: panel.greeting,
+    kind, nth, lang, shipperName: first.shipperName, clientName, greeting,
     lines: rows.map(lineOf), today: opts.today, lab, signatureHtml: opts.signatureHtml,
   })
   const to = panel.to.map((c) => c.email)
   return {
     shipperId, shipperName: first.shipperName, clientName, kind, nth, lang,
-    to, cc: panel.cc.map((c) => c.email), greeting: panel.greeting,
+    to, cc: panel.cc.map((c) => c.email), greeting,
     subject: email.subject, html: email.html, text: email.text,
     noTaggedContacts: to.length === 0, rowKeys: rows.map((r) => r.rowKey),
   }

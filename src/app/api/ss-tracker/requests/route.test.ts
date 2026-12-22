@@ -60,12 +60,12 @@ const row = (rowKey: string, over: Partial<SsRow> = {}): SsRow => ({
   ...over,
 })
 
-const ticked = (id: string, purposes: string[]): Row => ({
-  id, company_id: 'sh1', email: `${id}@shipper.com.br`, name: null, nickname: null, role: null, is_primary: false,
+const ticked = (id: string, purposes: string[], name: string | null = null): Row => ({
+  id, company_id: 'sh1', email: `${id}@shipper.com.br`, name, nickname: null, role: null, is_primary: false,
   is_group: false, routing_purposes: purposes, owner_lab_id: null, is_active: true,
 })
 
-function seed(contacts: Row[] = [ticked('ana', ['qc_certificates'])]) {
+function seed(contacts: Row[] = [ticked('ana', ['qc_certificates'], 'Ana Souza'), ticked('bruno', ['invoices'], 'Bruno Lima')]) {
   return fakeDb({
     profiles: [{ id: 'user-1', full_name: 'Anderson Silva', email: 'anderson@wolthers.com', email_signature_html: null }],
     laboratories: [{ id: 'lab-santos', type: 'hq', name: 'Santos Lab', address: 'Rua do Comercio 10', city: 'Santos', zip_code: '11010-000' }],
@@ -206,6 +206,36 @@ describe('POST /api/ss-tracker/requests', () => {
     })
     expect(params.bodyHtml).toContain('4500012345')
     expect(params.bodyHtml).not.toContain('typed in the browser')
+  })
+
+  it('send: the greeting follows the To that goes out', async () => {
+    // Ana is the one ticked contact: alone in To she is greeted by name.
+    await post(sendBody())
+    expect(vi.mocked(sendMail).mock.calls[0][0].bodyText).toContain('Dear Ana,')
+
+    // Replaced by Bruno: "Dear all,", never Ana's name.
+    await post(sendBody({ to: ['bruno@shipper.com.br'] }))
+    expect(vi.mocked(sendMail).mock.calls[1][0].to).toEqual(['bruno@shipper.com.br'])
+    expect(vi.mocked(sendMail).mock.calls[1][0].bodyText).toContain('Dear all,')
+    expect(vi.mocked(sendMail).mock.calls[1][0].bodyHtml).not.toContain('Ana')
+
+    // A colleague added, in Portuguese: the PT "all" greeting.
+    await post(sendBody({ lang: 'pt', to: ['ana@shipper.com.br', 'colleague@shipper.com.br'] }))
+    expect(vi.mocked(sendMail).mock.calls[2][0].bodyText).toContain('Prezados,')
+    expect(vi.mocked(sendMail).mock.calls[2][0].bodyText).not.toContain('Prezado(a) Ana')
+
+    // Ana typed in another case, with spaces: still only Ana, still by name.
+    await post(sendBody({ to: [' ANA@Shipper.com.br '] }))
+    expect(vi.mocked(sendMail).mock.calls[3][0].bodyText).toContain('Dear Ana,')
+  })
+
+  it('preview with a To that differs from the ticked contacts greets all, the prefill unchanged', async () => {
+    const plain = await (await post({ action: 'preview', kind: 'stuffing', rowKeys: ['r1'] })).json()
+    expect(plain.greeting).toBe('Ana')
+    const edited = await (await post({ action: 'preview', kind: 'stuffing', rowKeys: ['r1'], to: ['bruno@shipper.com.br'] })).json()
+    expect(edited).toMatchObject({ greeting: 'all', to: ['ana@shipper.com.br'], noTaggedContacts: false })
+    expect(edited.text).toContain('Dear all,')
+    expect(sendMail).not.toHaveBeenCalled()
   })
 
   it('502 with the Graph message when the send fails, and nothing logged', async () => {

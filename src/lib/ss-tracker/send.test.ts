@@ -165,6 +165,43 @@ describe('draftRequest', () => {
     expect(bue.text).toContain('Buenaventura Lab\nBuenaventura\n\n')
   })
 
+  describe('the greeting follows the To that goes out', () => {
+    const oneTicked = () => fakeDb(tables([
+      contact('ana', { name: 'Ana Souza', routing_purposes: ['qc_certificates'] }),
+      contact('bruno', { name: 'Bruno Lima', routing_purposes: ['invoices'] }),
+    ]))
+    const draftTo = (to: string[] | undefined, lang?: 'en' | 'pt') =>
+      draftRequest(oneTicked() as any, [ssRow('r1')], 'stuffing', { lang, signatureHtml: null, today: TODAY, to })
+
+    it('the ticked contact alone is greeted by name', async () => {
+      const draft = await draftTo(undefined, 'en')
+      expect(draft.greeting).toBe('Ana')
+      expect(draft.text).toContain('Dear Ana,')
+    })
+
+    it('a colleague added by hand: "Dear all,", the prefilled To unchanged', async () => {
+      const draft = await draftTo(['ana@shipper.com.br', 'colleague@shipper.com.br'], 'en')
+      expect(draft.greeting).toBe('all')
+      expect(draft.text).toContain('Dear all,')
+      expect(draft.text).not.toContain('Ana')
+      expect(draft.to).toEqual(['ana@shipper.com.br'])
+    })
+
+    it('the ticked contact replaced by another: the PT "all" greeting, nobody greeted by her name', async () => {
+      const draft = await draftTo(['bruno@shipper.com.br'])
+      expect(draft.lang).toBe('pt')
+      expect(draft.text).toContain('Prezados,')
+      expect(draft.text).not.toContain('Prezado(a) Ana')
+      expect(draft.html).not.toContain('Ana')
+    })
+
+    it('the ticked contact typed in another case keeps the name', async () => {
+      const draft = await draftTo([' ANA@Shipper.com.br '], 'en')
+      expect(draft.greeting).toBe('Ana')
+      expect(draft.text).toContain('Dear Ana,')
+    })
+  })
+
   it('writes in the chosen language over the shipper\'s', async () => {
     const draft = await draftRequest(fakeDb(tables()) as any, [ssRow('r1')], 'stuffing', { lang: 'en', signatureHtml: '<p>Anderson</p>', today: TODAY })
     expect(draft.lang).toBe('en')

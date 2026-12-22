@@ -6,7 +6,7 @@ import { canUserManageSample, isStaffSampleManager } from '@/lib/auth/sample-acc
 import { labWriteBlock, loadLabScope, readsAllLabs, resolveLabView } from '@/lib/auth/lab-scope'
 import { todayInBrazil } from '@/lib/ss-tracker/dates'
 import { loadTrackerRows } from '@/lib/ss-tracker/load'
-import { cleanRecipients, draftRequest, pickRows, sendRequest, type RequestSent } from '@/lib/ss-tracker/send'
+import { cleanAddresses, cleanRecipients, draftRequest, pickRows, sendRequest, type RequestSent } from '@/lib/ss-tracker/send'
 
 const admin = () =>
   createSupabaseClient(
@@ -78,10 +78,13 @@ export async function POST(request: NextRequest) {
       .single()
     const senderEmail: string | undefined = profile?.email || user.email || undefined
     const senderName: string | undefined = profile?.full_name || senderEmail || undefined
+    // The greeting follows the To that goes out (on a preview: the To the composer shows), cleaned as
+    // cleanRecipients cleans it. Without a To posted, the ticked contacts are the To.
     const draft = await draftRequest(db, rows, body.kind, {
       lang: body.lang,
       signatureHtml: profile?.email_signature_html ?? null,
       today,
+      to: body.to ? cleanAddresses(body.to) : undefined,
     })
     if (body.action === 'preview') return NextResponse.json(draft)
 
