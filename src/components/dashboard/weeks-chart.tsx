@@ -19,6 +19,9 @@ export function WeeksChart({ weeks, size }: { weeks: WeekCount[]; size: 'small' 
   const px = (n: number) => (n === 0 ? 0 : Math.max(3, Math.round((n / max) * (height - 4))))
   // At most a dozen dates under the bars, whatever the period.
   const every = Math.ceil(weeks.length / 12)
+  const numbered = large && weeks.length <= 20
+  // The large chart sits under a title that already says what it counts.
+  const idle = !large ? 'Lots decided per week' : numbered ? 'Number on top = rejected' : 'Hover a week to read it'
   const week = picked === null ? undefined : weeks[picked]
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -29,10 +32,10 @@ export function WeeksChart({ weeks, size }: { weeks: WeekCount[]; size: 'small' 
   }
 
   return (
-    <div>
+    <div className="relative">
       <div className="flex min-h-4 flex-wrap items-center justify-between gap-x-3 text-xs text-muted-foreground">
         <span aria-live="polite">
-          {week ? `Week of ${shortDate(week.week)}: ${week.approved} approved, ${week.rejected} rejected` : 'Lots decided per week'}
+          {week ? `Week of ${shortDate(week.week)}: ${week.approved} approved, ${week.rejected} rejected` : idle}
         </span>
         <span className="flex gap-3">
           <span><span aria-hidden className="mr-1 inline-block h-2 w-2 rounded-[2px] bg-primary" />Approved</span>
@@ -55,7 +58,7 @@ export function WeeksChart({ weeks, size }: { weeks: WeekCount[]; size: 'small' 
             onMouseEnter={() => setPicked(i)}
             className={cn('flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-[2px]', picked !== null && picked !== i && 'opacity-50')}
           >
-            {large && weeks.length <= 20 && w.rejected > 0 && <span className="text-[11px] tabular-nums leading-4 text-muted-foreground">{w.rejected}</span>}
+            {numbered && w.rejected > 0 && <span className="text-[11px] tabular-nums leading-4 text-muted-foreground">{w.rejected}</span>}
             {w.rejected > 0 && <span className={cn('w-full rounded-t-[3px]', large ? 'max-w-[26px]' : 'max-w-[18px]', REJECTED_FILL)} style={{ height: px(w.rejected) }} />}
             {w.approved > 0 && (
               <span className={cn('w-full bg-primary', large ? 'max-w-[26px]' : 'max-w-[18px]', w.rejected === 0 && 'rounded-t-[3px]')} style={{ height: px(w.approved) }} />
@@ -68,7 +71,7 @@ export function WeeksChart({ weeks, size }: { weeks: WeekCount[]; size: 'small' 
           <div className={cn('flex', weeks.length > 20 ? 'gap-[2px]' : 'gap-1.5')}>
             {weeks.map((w, i) => (
               <span key={w.week} className="relative h-4 min-w-0 flex-1">
-                {i % every === 0 && <span className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap">{shortDate(w.week)}</span>}
+                {i % every === 0 && <span className={cn('absolute left-1/2 -translate-x-1/2 whitespace-nowrap', i % (every * 3) !== 0 && weeks.length > 6 && 'max-sm:hidden')}>{shortDate(w.week)}</span>}
               </span>
             ))}
           </div>
@@ -76,11 +79,14 @@ export function WeeksChart({ weeks, size }: { weeks: WeekCount[]; size: 'small' 
           weeks.length > 0 && <div className="flex justify-between"><span>{shortDate(weeks[0].week)}</span><span>This week</span></div>
         )}
       </div>
-      <table className="sr-only">
-        <caption>Lots decided per week</caption>
-        <thead><tr><th scope="col">Week of</th><th scope="col">Approved</th><th scope="col">Rejected</th></tr></thead>
-        <tbody>{weeks.map((w) => <tr key={w.week}><th scope="row">{shortDate(w.week)}</th><td>{w.approved}</td><td>{w.rejected}</td></tr>)}</tbody>
-      </table>
+      {/* The wrapper hides it: a table ignores the 1px height and would stretch the page. */}
+      <div className="sr-only">
+        <table>
+          <caption>Lots decided per week</caption>
+          <thead><tr><th scope="col">Week of</th><th scope="col">Approved</th><th scope="col">Rejected</th></tr></thead>
+          <tbody>{weeks.map((w) => <tr key={w.week}><th scope="row">{shortDate(w.week)}</th><td>{w.approved}</td><td>{w.rejected}</td></tr>)}</tbody>
+        </table>
+      </div>
     </div>
   )
 }

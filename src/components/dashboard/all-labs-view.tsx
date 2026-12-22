@@ -52,7 +52,7 @@ export function AllLabsView({ ownLabId }: { ownLabId: string }) {
             <Totals data={data} />
             <div className="grid items-start gap-4 xl:grid-cols-[3fr_2fr]">
               <section aria-label="Lots decided per week" className={cn(PANEL, 'min-w-0 px-4 pb-3.5 pt-3')}>
-                <h2 className={cn(TITLE, 'mb-1')}>Lots decided</h2>
+                <h2 className={cn(TITLE, 'mb-1')}>Lots decided per week</h2>
                 <WeeksChart key={data.period} weeks={data.weeks} size="large" />
               </section>
               <Laboratories labs={data.labs} ownLabId={ownLabId} />
@@ -148,7 +148,7 @@ function Clients({ clients }: { clients: AllLabsData['clients'] }) {
                 <td className="truncate px-2 pl-4 font-semibold" title={c.name}>{c.name}</td>
                 <td className={NUMBER}>{count(c.lots)}</td>
                 <td className={cn(NUMBER, 'max-sm:hidden')}>{count(c.bags)}</td>
-                <td className="px-2 sm:pl-5">
+                <td className="px-2 pr-4 sm:pl-5">
                   <span className="flex items-center gap-2">
                     <span aria-hidden className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
                       <span

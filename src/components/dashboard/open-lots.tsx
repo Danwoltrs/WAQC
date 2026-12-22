@@ -107,7 +107,7 @@ export function OpenLots({ data, filter, onClear, onRetry }: { data: TodayData; 
           )}
           {rows.length > FIRST_ROWS && (
             <div className="border-t px-3.5 py-2">
-              <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setAll(!all)}>
+              <Button variant="ghost" size="sm" className="-ml-2 h-7 px-2 text-xs" onClick={() => setAll(!all)}>
                 {all ? 'Show fewer' : `Show all ${rows.length}`}
               </Button>
             </div>
