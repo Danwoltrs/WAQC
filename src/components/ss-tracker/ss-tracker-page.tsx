@@ -195,8 +195,9 @@ export function SsTrackerPage() {
     return { ...place, left: clampHoverLeft(left, window.innerWidth) }
   }, [hover, hoverRow])
 
+  // On They send the date is confirmed and the shipper sends the SS: chase that. Everywhere else, the date.
   const askSelected = () => {
-    if (selected.size > 0) onAsk('stuffing', [...selected])
+    if (selected.size > 0) onAsk(tab === 'send' ? 'send_ss' : 'stuffing', [...selected])
   }
 
   return (

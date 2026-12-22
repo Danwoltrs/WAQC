@@ -193,6 +193,37 @@ describe('SsTrackerPage', () => {
     expect(screen.getByRole('button', { name: 'Ask selected (0)' })).toBeDisabled()
   })
 
+  it('on They send, Ask selected asks the shipper to send the SS; on the other tabs for the stuffing date', async () => {
+    const user = userEvent.setup()
+    const rows = [...ROWS, ssRow({ rowKey: 'e', contractLabel: 'E-1', tab: 'send', nextStep: 'send' })]
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (!String(url).startsWith('/api/ss-tracker/requests')) return ok({ rows })
+      const body = JSON.parse(String(init!.body))
+      return new Response(JSON.stringify({
+        shipperId: 'sh1', shipperName: 'Eisa', clientName: 'Ahold', kind: body.kind, nth: 1, lang: 'en',
+        to: ['ana@eisa.com.br'], cc: [], greeting: 'Ana', subject: 'Shipment sample', html: '<p>Dear Ana,</p>', text: '',
+        noTaggedContacts: false, rowKeys: body.rowKeys,
+      }), { status: 200 })
+    })
+    const previews = () => fetchMock.mock.calls
+      .filter(([url]) => String(url).startsWith('/api/ss-tracker/requests'))
+      .map(([, init]) => JSON.parse(String(init.body)))
+    render(<SsTrackerPage />)
+    await waitFor(() => expect(bodyRows()).toHaveLength(4))
+    await user.click(screen.getByRole('radio', { name: 'They send 1' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Select E-1' }))
+    await user.click(screen.getByRole('button', { name: 'Ask selected (1)' }))
+    expect(await screen.findByRole('heading', { name: 'Ask Eisa to send the SS' })).toBeInTheDocument()
+    await waitFor(() => expect(previews()).toEqual([{ action: 'preview', kind: 'send_ss', rowKeys: ['e'] }]))
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    // The same tick asked from All is a stuffing request.
+    await user.click(screen.getByRole('radio', { name: 'All 4' }))
+    await user.click(screen.getByRole('button', { name: 'Ask selected (1)' }))
+    expect(await screen.findByRole('heading', { name: 'Ask Eisa for the stuffing date' })).toBeInTheDocument()
+    await waitFor(() => expect(previews().at(-1)).toEqual({ action: 'preview', kind: 'stuffing', rowKeys: ['e'] }))
+  })
+
   it("the drawer's ask opens the composer for its row; Cancel closes it and keeps the ticks", async () => {
     const user = userEvent.setup()
     fetchMock.mockImplementation(async (url: string) => {
