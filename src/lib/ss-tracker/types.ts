@@ -21,6 +21,7 @@ export interface SsRow {
   stuffing: StuffingFact | null; nextStep: NextStep | null
   requests: RequestLogItem[]; nextNth: Record<RequestKind, number>
   tab: SsTab; finished: FinishReason | null; finishedOn: string | null; closedReason: string | null
+  stateKey: string | null             // the ss_tracker_rows key the row's state came from: its own, an earlier one, or none
 }
 export const LAUNCH_DATE = '2026-11-01'
 export const DONE_DAYS = 30

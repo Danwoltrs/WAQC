@@ -108,6 +108,13 @@ describe('request counting', () => {
     expect(row.stuffing?.source).toBe('typed')
     expect(row.nextStep).toBe('collect')
   })
+
+  it('names the key the row\'s state came from: its own, an earlier one, or none', () => {
+    const withLeg = (st: StateIn[]) => only(fixture({ legs: [leg('l1', { etd: '2026-12-28' })], state: stateMap(...st) }))
+    expect(withLeg([confirmed('c:k1|none')]).stateKey).toBe('c:k1|none')
+    expect(withLeg([confirmed('c:k1|none'), state('c:k1|l1', { next_step: 'send' })]).stateKey).toBe('c:k1|l1')
+    expect(withLeg([]).stateKey).toBeNull()
+  })
 })
 
 describe('tabs', () => {

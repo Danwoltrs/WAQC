@@ -28,6 +28,7 @@ export function buildTrackerRows(input: TrackerInput): SsRow[] {
       stuffing,
       nextStep,
       closedReason: state?.closed_reason ?? null,
+      stateKey: state?.row_key ?? null,
       requests,
       nextNth: nextNthOf(requests),
       tab: tabOf(base, stuffing, nextStep, requests),
