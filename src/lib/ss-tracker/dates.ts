@@ -60,8 +60,8 @@ export function formatDayMonthYear(d: string | null): string {
 }
 
 const TYPED_DATE = /^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2}|\d{4}))?$/
-// "~6 months": a dd/mm further back than this is next year's (late December typing "05/01").
-const ROLL_FORWARD_DAYS = 183
+// "~6 months" either side of today: a dd/mm is the one of last year, this year or next nearest today.
+const NEAREST_WITHIN_DAYS = 183
 
 function isoDate(y: number, m: number, d: number): string {
   return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
@@ -74,20 +74,27 @@ function isCalendarDay(y: number, m: number, d: number): boolean {
 
 /**
  * A typed stuffing date, 'dd/mm', 'dd/mm/yy' or 'dd/mm/yyyy' ('/', '.' or '-' between), as 'YYYY-MM-DD'.
- * Without a year: `today`'s year, or the next one when that day is more than ~6 months before today.
- * Null when it is not a day on the calendar.
+ * Without a year: that day in last year, this year or next, whichever is nearest `today` within ~6 months
+ * (28/12 typed on 10 Jan is last December's; 05/01 typed on 22 Dec is next January's); on a tie, the
+ * future one. Null when it is not a day on the calendar.
  */
 export function parseTypedDate(text: string, today: string): string | null {
   const m = TYPED_DATE.exec(text.trim())
   if (!m) return null
   const day = Number(m[1])
   const month = Number(m[2])
-  let year: number
   if (m[3]) {
-    year = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])
-  } else {
-    year = Number(today.slice(0, 4))
-    if (daysBetween(isoDate(year, month, day), today) > ROLL_FORWARD_DAYS) year += 1
+    const year = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])
+    return isCalendarDay(year, month, day) ? isoDate(year, month, day) : null
   }
-  return isCalendarDay(year, month, day) ? isoDate(year, month, day) : null
+  const thisYear = Number(today.slice(0, 4))
+  let best: { date: string; away: number } | null = null
+  // Next year first, so a tie keeps the future date.
+  for (const year of [thisYear + 1, thisYear, thisYear - 1]) {
+    if (!isCalendarDay(year, month, day)) continue
+    const date = isoDate(year, month, day)
+    const away = Math.abs(daysBetween(today, date))
+    if (away <= NEAREST_WITHIN_DAYS && (best == null || away < best.away)) best = { date, away }
+  }
+  return best?.date ?? null
 }
