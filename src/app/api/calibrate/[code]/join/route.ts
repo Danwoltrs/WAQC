@@ -28,7 +28,7 @@ const MAX_PARTICIPANTS = 200
  *
  * The company is required: one from the table's list, or a name typed in,
  * which joins the list for the next person. Signed-in Wolthers staff default
- * to Wolthers & Associates and are the reference only when they are cuppers;
+ * to Wolthers & Associates and are the reference only when they are Q graders;
  * a portal client defaults to their own company.
  */
 export const POST = handle('join', async (request: NextRequest, { params }: Ctx) => {
@@ -78,7 +78,7 @@ export const POST = handle('join', async (request: NextRequest, { params }: Ctx)
     display_name: name,
     company_name: listed?.name ?? companyName,
     session_company_id: listed?.id ?? null,
-    is_host: viewer?.kind === 'staff' && viewer.cupper,
+    is_host: viewer?.kind === 'staff' && viewer.reference,
     profile_id: viewer?.kind === 'staff' ? viewer.userId : null,
     account_id: account?.id ?? null,
     locale: sanitizeLocale(body?.locale, session.default_locale),

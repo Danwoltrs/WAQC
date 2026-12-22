@@ -65,12 +65,21 @@ export async function requireStaff(): Promise<StaffCaller | NextResponse> {
 
 /**
  * Who is signed in to WAQC on the phone that scanned a card, if anyone.
- * Staff: a reference cupper only when their profile marks them a cupper or a
- * Q grader. Portal: a client with QC portal access, and its companies.
+ * Staff: the Wolthers reference only when they are a Q grader (see
+ * isReferenceCupper). Portal: a client with QC portal access, and its companies.
  */
 export type Viewer =
-  | { kind: 'staff'; userId: string; name: string | null; cupper: boolean }
+  | { kind: 'staff'; userId: string; name: string | null; reference: boolean }
   | { kind: 'portal'; userId: string; name: string | null; companies: { id: string; name: string }[] }
+
+/**
+ * A staff member who joins is the Wolthers reference only when a Q grader.
+ * Being marked a cupper is not enough: staff such as Daniel may cup without
+ * being a reference (decided 2026-12-21).
+ */
+export function isReferenceCupper(p: { is_cupper?: boolean | null; is_q_grader?: boolean | null } | null): boolean {
+  return p?.is_q_grader === true
+}
 
 export async function viewerBehindRequest(): Promise<Viewer | null> {
   try {
@@ -80,9 +89,9 @@ export async function viewerBehindRequest(): Promise<Viewer | null> {
     const d = db()
     const kind = await accessKindForUser(d, user.id)
     if (kind === 'staff') {
-      const { data, error } = await d.from('profiles').select('full_name, is_cupper, is_q_grader').eq('id', user.id).maybeSingle()
+      const { data, error } = await d.from('profiles').select('full_name, is_q_grader').eq('id', user.id).maybeSingle()
       if (error) return null
-      return { kind: 'staff', userId: user.id, name: cleanText(data?.full_name, NAME_MAX), cupper: !!(data?.is_cupper || data?.is_q_grader) }
+      return { kind: 'staff', userId: user.id, name: cleanText(data?.full_name, NAME_MAX), reference: isReferenceCupper(data) }
     }
     if (kind !== 'external') return null
     const [profile, access] = await Promise.all([
@@ -105,7 +114,7 @@ export async function viewerBehindRequest(): Promise<Viewer | null> {
 export function viewerView(v: Viewer | null) {
   if (!v) return null
   return v.kind === 'staff'
-    ? { kind: v.kind, name: v.name, companies: [WOLTHERS_COMPANY], reference: v.cupper }
+    ? { kind: v.kind, name: v.name, companies: [WOLTHERS_COMPANY], reference: v.reference }
     : { kind: v.kind, name: v.name, companies: v.companies.map((c) => c.name), reference: false }
 }
 

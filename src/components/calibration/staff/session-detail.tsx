@@ -341,7 +341,7 @@ export function SessionDetailView({ id: ref }: { id: string }) {
           <p className="text-xs text-muted-foreground">
             {session.status === 'draft'
               ? 'Guests can join once you open the session. Print the cards meanwhile.'
-              : 'Show this on a screen or let guests scan any sample card. Staff marked as cuppers who join on their phone while signed in cup as the Wolthers reference.'}
+              : 'Show this on a screen or let guests scan any sample card. Q graders who join on their phone while signed in cup as the Wolthers reference.'}
           </p>
         </div>
         <div className="flex gap-2 max-sm:w-full max-sm:[&>*]:flex-1 coarse:[&>*]:h-10">
@@ -472,7 +472,7 @@ export function SessionDetailView({ id: ref }: { id: string }) {
               </table>
             </div>
           )}
-          <p className="text-xs text-muted-foreground">The Wolthers reference is the yardstick on every chart. Staff marked as cuppers who join while signed in become references; you can switch anyone here.</p>
+          <p className="text-xs text-muted-foreground">The Wolthers reference is the yardstick on every chart. Q graders who join while signed in become references; you can switch anyone here.</p>
         </TabsContent>
 
         <TabsContent value="results">
