@@ -1,7 +1,7 @@
 export type SsTab = 'ask' | 'waiting' | 'check' | 'pickups' | 'send' | 'done'
 export type RequestKind = 'stuffing' | 'send_ss'
 export type NextStep = 'collect' | 'send'
-export type FinishReason = 'received' | 'closed' | 'contract_cancelled' | 'sailed_without_ss' | 'no_ss_received'
+export type FinishReason = 'received' | 'closed' | 'contract_cancelled' | 'leg_cancelled' | 'sailed_without_ss' | 'no_ss_received'
 export interface PssHistoryItem { certificateNumber: string | null; rejected: boolean; cuppedOn: string | null; decidedOn: string | null; reason: string | null }
 export interface RequestLogItem { kind: RequestKind; nth: number; sentAt: string; sentByName: string | null; to: string[]; viaPssEmail: boolean }
 export type EventKind = 'stuffing_set' | 'next_set' | 'closed' | 'reopened' | 'ss_matched'

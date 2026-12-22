@@ -5,12 +5,14 @@
 import { MILESTONE_LABEL, normalizeContainerNr } from '@/lib/portal/portal-containers'
 import { addDays, daysBetween, monthEnd, monthKey, toBrazilDate } from './dates'
 import type { ContractIn, LegIn, PssIn, SsIn, StateIn, TrackerInput } from './input'
-import { contractKeyOf, normalizeContractNr, pickShipperId, rowKeyOf } from './keys'
+import {
+  contractKeyOf, earlierRowKeysByGroup, normalizeContractNr, numberForms, pickShipperId, rowKeyOf, stateOfKeys, type Numbered,
+} from './keys'
 import { LAUNCH_DATE, LOGISTICS_ASK_DAYS, NO_LEG_GRACE_DAYS, type FinishReason, type PssHistoryItem, type SsRow } from './types'
 
 export interface BaseRow extends Omit<SsRow, 'requests' | 'nextNth' | 'tab' | 'stuffing' | 'nextStep' | 'closedReason' | 'stateKey' | 'events'> {
   firstLeg: boolean
-  /** Keys this row had before (no legs yet, or known by number only); on leg 1 / the single row, else []. */
+  /** Keys this row had before (keys.ts earlierRowKeysByGroup); on leg 1 / the single row, else []. */
   legacyRowKeys: string[]
 }
 
@@ -20,11 +22,12 @@ type Shared = Pick<BaseRow,
   | 'clientRef' | 'sellerRef' | 'quality' | 'shipperId' | 'shipperName' | 'bags' | 'pss' | 'approvedOnNth'>
 /** One row of a contract: its sys leg (none for a contract without legs), its containers, the SS it expects. */
 interface Slot { leg: LegIn | null; containers: string[]; expected: number }
-type Numbered = Pick<PssIn, 'client_id' | 'buyer_contract_nr' | 'qc_client_contract_nr' | 'wolthers_contract_nr'>
 
 const OPEN: Finish = { finished: null, finishedOn: null }
 const SAILED_MILESTONES = new Set(['loaded_on_vessel', 'departed_awaiting_docs'])
 const SAILED_LOAD_STATUSES = new Set(['loaded', 'arrived', 'delivered'])
+/** sys `shipments_load_status_check` (mig 0618): a cancelled or washed-out leg; every sys rollup leaves it out. */
+const CANCELLED_LOAD_STATUS = 'cancelled'
 
 const nonEmpty = (v: string | null | undefined): string | null => (v?.trim() ? v.trim() : null)
 /** The Brazil day of a date or timestamp column. */
@@ -39,17 +42,11 @@ export function buildBaseRows(input: TrackerInput): BaseRow[] {
   const aliases = contractAliases(input.pss)
   const groups = groupByContract(input.pss, aliases, input.contracts)
   const ssByGroup = matchSs(input.ss, groups, aliases, input.contracts)
+  const earlier = earlierRowKeysByGroup(groups)
   const legsByContract = new Map<string, LegIn[]>()
   for (const leg of input.legs) legsByContract.set(leg.contract_id, [...(legsByContract.get(leg.contract_id) ?? []), leg])
   return [...groups].flatMap(([key, members]) =>
-    contractRows(input, key, members, ssByGroup.get(key) ?? [], legsByContract))
-}
-
-/** `n:<client>:<NR>` for every contract number a sample carries. */
-export function numberForms(s: Numbered): string[] {
-  if (!s.client_id) return []
-  const nrs = [s.buyer_contract_nr, s.qc_client_contract_nr, s.wolthers_contract_nr].map(normalizeContractNr)
-  return [...new Set(nrs.filter((nr): nr is string => nr != null).map(nr => `n:${s.client_id}:${nr}`))]
+    contractRows(input, key, members, ssByGroup.get(key) ?? [], legsByContract, earlier.get(key) ?? []))
 }
 
 /**
@@ -132,7 +129,7 @@ function approvedOf(members: PssIn[], certs: TrackerInput['certs']): PssIn | nul
 }
 
 function contractRows(
-  input: TrackerInput, key: string, members: PssIn[], ssList: SsIn[], legsByContract: Map<string, LegIn[]>,
+  input: TrackerInput, key: string, members: PssIn[], ssList: SsIn[], legsByContract: Map<string, LegIn[]>, earlierKeys: string[],
 ): BaseRow[] {
   const pss = approvedOf(members, input.certs)
   const approvedOn = pss ? day(input.certs.get(pss.id)!.issued_at) : null
@@ -140,13 +137,15 @@ function contractRows(
   // The group's sys contract: the approved PSS may be one that joined it by number, without the link.
   const contractId = key.startsWith('c:') ? key.slice(2) : null
   const contract = contractId ? input.contracts.get(contractId) ?? null : null
-  const legs = contract ? sortLegs(legsByContract.get(contract.id) ?? []) : []
+  // A cancelled leg is no leg: no row, no SS, not counted in "2/3". Every leg cancelled finishes the contract.
+  const sysLegs = contract ? legsByContract.get(contract.id) ?? [] : []
+  const legs = sortLegs(sysLegs.filter(l => l.load_status !== CANCELLED_LOAD_STATUS))
+  const legsCancelled = sysLegs.length > 0 && legs.length === 0
   const tracked = input.trackedClientLabs.has(`${pss.client_id}|${pss.laboratory_id}`)
   if (!tracked && !legs.some(l => l.ss_required)) return []
 
   const slots = legs.length > 0 ? legs.map(leg => slotOf(leg, pss)) : [slotOf(null, pss)]
   const buckets = assignSs(distinctByContainer(ssList), slots, input.today)
-  const firstRowLegacy = legacyKeysOf(key, members, legs.length > 0)
   const shared = sharedFields(input, key, pss, contract, members)
   const periodMonth = monthKey(day(contract?.shipment_period_start))
   const noLegMonth = periodMonth ?? monthKey(pss.shipment_month) ?? nonEmpty(pss.shipment_month)
@@ -155,8 +154,8 @@ function contractRows(
     const { leg } = slot
     const received = buckets[i]
     const rowKey = rowKeyOf(key, leg?.id ?? null)
-    const legacyRowKeys = i === 0 ? firstRowLegacy.filter(k => k !== rowKey) : []
-    const state = input.state.get(rowKey) ?? legacyRowKeys.map(k => input.state.get(k)).find(st => st != null)
+    const legacyRowKeys = i === 0 ? earlierKeys.filter(k => k !== rowKey) : []
+    const state = stateOfKeys([rowKey, ...legacyRowKeys], input.state)
     const shipMonth = leg ? periodMonth ?? monthKey(day(leg.etd ?? leg.etd_actual)) : noLegMonth
     return {
       ...shared,
@@ -173,7 +172,7 @@ function contractRows(
       otherLegs: [],
       firstLeg: false,
       legacyRowKeys,
-      ...finishOf(input, slot, received, contract, shipMonth, state),
+      ...finishOf(input, slot, received, state, { contract, legsCancelled, shipMonth, approvedOn }),
     }
   })
   for (const row of rows) {
@@ -184,20 +183,6 @@ function contractRows(
   // The first open leg carries what belongs to the contract once (the PSS email's request credit).
   ;(rows.find(r => !r.finished) ?? rows[0]).firstLeg = true
   return rows
-}
-
-/**
- * Keys the contract's first row had before: `<contract>|none` before sys had legs, and the number key
- * of each PSS that joined the sys contract by number. Its close, reopen and requests stay with it.
- */
-function legacyKeysOf(key: string, members: PssIn[], hasLegs: boolean): string[] {
-  const keys = new Set<string>()
-  if (hasLegs) keys.add(rowKeyOf(key, null))
-  for (const p of members) {
-    const own = p.contract_id ? null : contractKeyOf(p)
-    if (own && own !== key) keys.add(rowKeyOf(own, null))
-  }
-  return [...keys]
 }
 
 /** Legs by ETD (no ETD last), then id. */
@@ -287,7 +272,8 @@ function historyItem(input: TrackerInput, sampleId: string): PssHistoryItem {
     rejected: c?.is_rejected ?? false,
     cuppedOn: input.cuppedOn.get(sampleId) ?? null,
     decidedOn: c?.issued_at ?? null,
-    reason: c?.violations[0] ?? null,
+    // Every reason the certificate prints, not only the first.
+    reason: c?.violations.length ? c.violations.join('; ') : null,
   }
 }
 
@@ -314,24 +300,37 @@ function latestLogisticsAsk(input: TrackerInput, legId: string): string | null {
   return latest
 }
 
-/** The first that applies: SS received, contract cancelled, closed by hand, then (unless kept open) sailed / no SS. */
-function finishOf(
-  input: TrackerInput, slot: Slot, received: SsIn[], contract: ContractIn | null, shipMonth: string | null, state: StateIn | undefined,
-): Finish {
+/** What a row's finish is read from besides its slot, its SS and its state. */
+interface FinishFacts { contract: ContractIn | null; legsCancelled: boolean; shipMonth: string | null; approvedOn: string }
+
+/** A day that does not move, for a finish with no date of its own: the end of the ship month, else the approval. */
+function fixedDayOf({ shipMonth, approvedOn }: FinishFacts): string {
+  const month = monthKey(shipMonth)
+  return month ? monthEnd(month) : approvedOn
+}
+
+/**
+ * The first that applies: SS received, contract cancelled, every sys leg cancelled, closed by hand, then
+ * (unless kept open) sailed / no SS.
+ */
+function finishOf(input: TrackerInput, slot: Slot, received: SsIn[], state: StateIn | undefined, facts: FinishFacts): Finish {
   const { today } = input
+  const { contract } = facts
   if (received.length >= slot.expected) {
     const latest = [...received].sort((a, b) => byTime(b.created_at, a.created_at))[0]
     return done('received', day(latest.created_at) ?? today)
   }
   if (contract?.cancelled_at) return done('contract_cancelled', day(contract.cancelled_at) ?? today)
+  if (facts.legsCancelled) return done('leg_cancelled', fixedDayOf(facts))
   if (state?.closed_at) return done('closed', day(state.closed_at) ?? today)
   if (state?.kept_open_at) return OPEN
   const { leg } = slot
   if (leg) {
-    const sailedOn = day(leg.etd_actual ?? leg.transport_milestone_at ?? leg.etd) ?? today
+    // Never today: a date that moves with today would keep the row in Done for ever.
+    const sailedOn = day(leg.etd_actual ?? leg.transport_milestone_at ?? leg.etd) ?? fixedDayOf(facts)
     return sailed(leg, today) ? done('sailed_without_ss', sailedOn) : OPEN
   }
-  const month = monthKey(shipMonth)
+  const month = monthKey(facts.shipMonth)
   if (!month) return OPEN
   const graceEnd = addDays(monthEnd(month), NO_LEG_GRACE_DAYS)
   return today > graceEnd ? done('no_ss_received', graceEnd) : OPEN

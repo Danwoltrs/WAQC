@@ -155,6 +155,18 @@ describe('applyRowAction', () => {
     expect(db.rows.ss_tracker_rows.find(r => r.row_key === 'c:k1|none')).toEqual(legacy)
   })
 
+  it('carries a state saved under an earlier number key (before the PSS was linked to sys) the same way', async () => {
+    const legacy = stored('n:cl1:PO-7|none', {
+      contract_key: 'n:cl1:PO-7', stuffing_date: '2026-12-28', stuffing_source: 'typed', confirmed_by: 'user-2', confirmed_at: '2026-12-18T12:00:00Z',
+    })
+    const db = fakeDb({ ss_tracker_rows: [legacy] })
+    await act(db, { action: 'set_next', rowKey: KEY, next: 'send' }, ssRow({ stateKey: 'n:cl1:PO-7|none' }))
+    expect(db.rows.ss_tracker_rows.find(r => r.row_key === KEY)).toMatchObject({
+      ...ROW_COLUMNS, stuffing_date: '2026-12-28', confirmed_by: 'user-2', next_step: 'send',
+    })
+    expect(db.rows.ss_tracker_rows.find(r => r.row_key === 'n:cl1:PO-7|none')).toEqual(legacy)
+  })
+
   it('never copies the earlier state over a row saved under the own key since the row was loaded', async () => {
     // Loaded while the state was still under 'c:k1|none'; the stuffing date typed since went to the own key.
     const legacy = stored('c:k1|none', { stuffing_date: '2026-12-20', stuffing_source: 'reply', confirmed_at: '2026-12-18T12:00:00Z' })

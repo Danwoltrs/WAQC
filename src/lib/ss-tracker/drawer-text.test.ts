@@ -40,6 +40,7 @@ describe('row facts', () => {
     expect(finishedText(ssRow({ finished: 'sailed_without_ss' }))).toEqual({ text: 'Sailed without SS', alarm: true })
     expect(finishedText(ssRow({ finished: 'no_ss_received' }))).toEqual({ text: 'No SS received', alarm: true })
     expect(finishedText(ssRow({ finished: 'received' }))).toEqual({ text: 'SS received', alarm: false })
+    expect(finishedText(ssRow({ finished: 'leg_cancelled' }))).toEqual({ text: 'Leg cancelled on sys', alarm: false })
   })
   it('etdText, containerStepText and legLine', () => {
     expect(etdText(ssRow({ etd: '2027-01-03', etdActual: true }))).toBe('03/01 actual')
@@ -61,7 +62,7 @@ describe('menuActionsOf', () => {
     for (const finished of ['closed', 'sailed_without_ss', 'no_ss_received'] as const) {
       expect(menuActionsOf(ssRow({ finished }))).toEqual({ close: false, reopen: true, match: false })
     }
-    for (const finished of ['received', 'contract_cancelled'] as const) {
+    for (const finished of ['received', 'contract_cancelled', 'leg_cancelled'] as const) {
       expect(menuActionsOf(ssRow({ finished }))).toEqual({ close: false, reopen: false, match: false })
     }
   })

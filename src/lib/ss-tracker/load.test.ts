@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  certMapOf, contractNumbersOf, eventRowKeysOf, lastCuppedOf, legContainersOf, loadTrackerInput, loadTrackerRows, numberFilterOf,
+  certMapOf, contractNumbersOf, lastCuppedOf, legContainersOf, loadTrackerInput, loadTrackerRows, numberFilterOf,
   priorSellerEmailsOf, toLegIn, toPssIn, type RawCert, type RawEmail, type RawLeg,
 } from './load'
 
@@ -248,10 +248,75 @@ describe('the change history', () => {
     // Another contract's changers are not looked up.
     expect(JSON.stringify(rows)).not.toContain('Nobody Here')
   })
+})
 
-  it('looks up the changes by every key a row of these contracts can have had', () => {
-    expect(eventRowKeysOf(['c:k1', 'n:cl1:4500012345'], [{ id: 'leg1', contract_id: 'k1' }, { id: 'leg2', contract_id: 'k1' }]).sort())
-      .toEqual(['c:k1|leg1', 'c:k1|leg2', 'c:k1|none', 'n:cl1:4500012345|none'])
+// One approved Santos PSS whose stuffing date, two requests and one change were saved under `saved`, a key
+// its contract had before: the PSS now carries other numbers, or is linked to sys.
+function identityTables(pss: Row, saved: string): Record<string, Row[]> {
+  const contractKey = saved.slice(0, saved.lastIndexOf('|'))
+  const request = (nth: number, sent_at: string): Row => ({
+    row_key: saved, contract_key: contractKey, kind: 'stuffing', nth, sent_at, sent_by: 'u1',
+    to_recipients: ['shipper@example.com'], sandbox: false,
+  })
+  return {
+    certificates: [certRow('p1')],
+    samples: [pss],
+    contracts: tables().contracts,
+    shipments: tables().shipments,
+    qc_client_settings: [{ company_id: 'cl1', laboratory_id: 'lab-santos', track_ss: true }],
+    ss_tracker_rows: [{
+      row_key: saved, contract_key: contractKey, stuffing_date: '2026-12-28', stuffing_time: null, stuffing_place: null,
+      stuffing_source: 'typed', confirmed_by: 'u1', confirmed_at: '2026-12-18T12:00:00Z', next_step: null,
+      closed_reason: null, closed_at: null, kept_open_at: null,
+    }],
+    ss_requests: [request(1, '2026-12-10T12:00:00Z'), request(2, '2026-12-15T12:00:00Z')],
+    ss_events: [
+      { id: 'e1', row_key: saved, kind: 'stuffing_set', payload: { date: '2026-12-28' }, actor: 'u1', at: '2026-12-18T12:00:00Z' },
+    ],
+    profiles: [{ id: 'u1', full_name: 'Anderson Silva' }],
+  }
+}
+
+describe('row identity', () => {
+  const opts = { labId: 'lab-santos', confined: false, today: '2026-12-21' }
+  const expectKept = (row: any, saved: string) => {
+    expect(row).toMatchObject({ stateKey: saved, stuffing: { date: '2026-12-28', confirmedByName: 'Anderson Silva' } })
+    expect(row.requests.map((r: { nth: number }) => r.nth)).toEqual([2, 1])
+    expect(row.nextNth.stuffing).toBe(3)
+    expect(row.events).toEqual([{ kind: 'stuffing_set', date: '2026-12-28', time: null, place: null, at: '2026-12-18T12:00:00Z', byName: 'Anderson Silva' }])
+  }
+
+  it('reads what a contract-less PSS saved under its Wolthers nr after a buyer nr was added', async () => {
+    const pss = pssRow('p1', { contract_id: null, buyer_contract_nr: 'PO-9', qc_client_contract_nr: null, wolthers_contract_nr: 'W-55' })
+    const rows = await loadTrackerRows(fakeDb(identityTables(pss, 'n:cl1:W-55|none')), opts)
+    expect(rows.map(r => r.rowKey)).toEqual(['n:cl1:PO-9|none'])
+    expectKept(rows[0], 'n:cl1:W-55|none')
+  })
+
+  it('reads what a PSS saved under its buyer nr before it was linked to its sys contract', async () => {
+    const pss = pssRow('p1', { buyer_contract_nr: 'PO-7', qc_client_contract_nr: null })
+    const db = fakeDb(identityTables(pss, 'n:cl1:PO-7|none'))
+    const rows = await loadTrackerRows(db, opts)
+    expect(rows.map(r => r.rowKey)).toEqual(['c:k1|leg1'])
+    expectKept(rows[0], 'n:cl1:PO-7|none')
+    expect(JSON.stringify(rows)).not.toMatch(/SAN-\d/)
+  })
+})
+
+describe('the cupped date', () => {
+  it('is read from the lab unit for a sibling contract row', async () => {
+    const t = tables()
+    t.samples = t.samples.map(r => (r.id === 'p1' ? { ...r, lab_source_sample_id: 'p1-lab' } : r))
+    t.cupping_scores = [
+      { sample_id: 'p1-lab', created_at: '2026-11-08T12:00:00Z' },
+      { sample_id: 'p1-lab', created_at: '2026-11-09T18:00:00Z' },
+      { sample_id: 'p1', created_at: '2026-11-01T12:00:00Z' }, // never on a sibling: not read
+    ]
+    const db = fakeDb(t)
+    const input = await loadTrackerInput(db, { labId: 'lab-santos', confined: false, today: '2026-12-21' })
+    expect(input.cuppedOn.get('p1')).toBe('2026-11-09T18:00:00Z')
+    const rows = await loadTrackerRows(fakeDb(t), { labId: 'lab-santos', confined: false, today: '2026-12-21' })
+    expect(rows[0].pss.find(p => p.certificateNumber === 'SAG-p1/26')?.cuppedOn).toBe('2026-11-09T18:00:00Z')
   })
 })
 

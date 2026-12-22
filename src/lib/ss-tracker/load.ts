@@ -14,9 +14,8 @@ import { chunkIds, selectInChunks } from '@/lib/supabase-in-chunks'
 import { selectAllPages } from '@/lib/supabase-paged'
 import { addDays } from './dates'
 import { buildTrackerRows } from './derive'
-import { numberForms } from './derive-rows'
 import type { CertIn, ContractIn, EventIn, LegIn, PriorSellerEmailIn, PssIn, RequestIn, SsIn, StateIn, TrackerInput } from './input'
-import { contractKeyOf, normalizeContractNr, rowKeyOf } from './keys'
+import { eventRowKeysOf, normalizeContractNr, numberForms, storedContractKeysOf, type Numbered } from './keys'
 import { LAUNCH_DATE, LOGISTICS_ASK_DAYS, type SsRow } from './types'
 
 export interface LoadOpts {
@@ -28,7 +27,8 @@ export interface LoadOpts {
 }
 
 const PSS_COLS = `id, contract_id, client_id, laboratory_id, seller_id, exporter_id, buyer_contract_nr, qc_client_contract_nr,
-  wolthers_contract_nr, seller_contract_nr, quality_description, bag_count, container_count, shipment_month, created_at, seller_requests`
+  wolthers_contract_nr, seller_contract_nr, quality_description, bag_count, container_count, shipment_month, created_at, seller_requests,
+  lab_source_sample_id`
 const SS_COLS = `id, contract_id, client_id, linked_pss_sample_id, buyer_contract_nr, qc_client_contract_nr, wolthers_contract_nr,
   container_nr, created_at`
 const CERT_COLS = 'sample_id, certificate_number, is_rejected, issued_at, compliance_violations, override_comment'
@@ -45,7 +45,6 @@ const NR_COLUMNS = ['buyer_contract_nr', 'qc_client_contract_nr', 'wolthers_cont
 /** Contract numbers per `.or()` read: three columns each, quoted and URL-encoded, well inside the URI limit. */
 const NUMBER_CHUNK = 50
 
-type Numbered = Pick<PssIn, 'client_id' | 'buyer_contract_nr' | 'qc_client_contract_nr' | 'wolthers_contract_nr'>
 type RawPss = Omit<PssIn, 'seller_requests'> & { seller_requests: unknown }
 export interface RawCert {
   sample_id: string | null; certificate_number: string | null; is_rejected: boolean | null; issued_at: string | null
@@ -128,18 +127,6 @@ export function numberFilterOf(numbers: string[]): string {
   return NR_COLUMNS.map(col => `${col}.in.${list}`).join(',')
 }
 
-/**
- * Every row key a row of these contracts can have had: `<contract>|none` for each contract key (a row
- * before sys had legs, or known by number only) and `c:<contract>|<leg>` for each leg. ss_events carries
- * the row key only; derive keeps each row's own and earlier keys out of these.
- */
-export function eventRowKeysOf(contractKeys: string[], legs: Pick<LegIn, 'id' | 'contract_id'>[]): string[] {
-  return distinct([
-    ...contractKeys.map(key => rowKeyOf(key, null)),
-    ...legs.map(leg => rowKeyOf(`c:${leg.contract_id}`, leg.id)),
-  ])
-}
-
 /** samples.seller_requests is snake_case jsonb; the tracker reads the two ticks it credits. */
 export function toPssIn(raw: RawPss): PssIn {
   const asked = sellerRequestsFromDb(raw.seller_requests)
@@ -164,6 +151,9 @@ export function certMapOf(rows: RawCert[]): Map<string, CertIn> {
   }
   return out
 }
+
+/** The row a sample's cupping lives on: its lab unit (one sample per contract), as labSourceId in sample-group reads it. */
+export const labUnitOf = (s: Pick<PssIn, 'id' | 'lab_source_sample_id'>): string => s.lab_source_sample_id ?? s.id
 
 /** Sample id → its last cupping score's time. */
 export function lastCuppedOf(rows: { sample_id: string | null; created_at: string | null }[]): Map<string, string> {
@@ -273,15 +263,17 @@ export async function loadTrackerInput(db: SupabaseClient, opts: LoadOpts): Prom
 
   const pssIds = pss.map(p => p.id)
   const contractIds = distinct(pss.map(p => p.contract_id))
-  // State and requests stay under the keys a row had before (number keys, `|none` before sys had legs).
-  const contractKeys = distinct([...pss.map(contractKeyOf), ...contractIds.map(id => `c:${id}`)])
+  // State, requests and changes stay under the keys a row had before (keys.ts): every contract key form of
+  // every PSS, so a PSS linked to sys later, or given a buyer nr later, keeps them.
+  const contractKeys = storedContractKeysOf(pss)
 
   const [certRows, cuppingRows, contractRows, legRows, trackedRows, stateRows, requestRows] = await Promise.all([
     // The certificate of each sample, any decision: the current version, not revoked, not a standby draft.
     readIn<RawCert>('certificates', [...pssIds, ...ss.map(s => s.id)], chunk =>
       q.from('certificates').select(CERT_COLS).in('sample_id', chunk)
         .eq('is_latest', true).eq('status', 'issued').is('voided_at', null)),
-    readIn<{ sample_id: string | null; created_at: string | null }>('cupping scores', pssIds, chunk =>
+    // A sibling contract row is cupped on its lab unit.
+    readIn<{ sample_id: string | null; created_at: string | null }>('cupping scores', pss.map(labUnitOf), chunk =>
       q.from('cupping_scores').select('sample_id, created_at').in('sample_id', chunk)),
     readIn<ContractIn>('sys contracts', contractIds, chunk =>
       q.from('contracts').select(CONTRACT_COLS).in('id', chunk)),
@@ -295,6 +287,11 @@ export async function loadTrackerInput(db: SupabaseClient, opts: LoadOpts): Prom
       q.from('ss_requests').select(REQUEST_COLS).in('contract_key', chunk)),
   ])
   const certs = certMapOf(certRows)
+  const cuppedByUnit = lastCuppedOf(cuppingRows)
+  const cuppedOn = new Map(pss.flatMap(p => {
+    const at = cuppedByUnit.get(labUnitOf(p))
+    return at ? [[p.id, at] as const] : []
+  }))
   const contracts = new Map(contractRows.map(c => [c.id, c]))
   const legs = legRows.map(toLegIn)
   const approvedPssIds = pssIds.filter(id => certs.has(id) && !certs.get(id)!.is_rejected)
@@ -332,7 +329,7 @@ export async function loadTrackerInput(db: SupabaseClient, opts: LoadOpts): Prom
     pss,
     ss,
     certs,
-    cuppedOn: lastCuppedOf(cuppingRows),
+    cuppedOn,
     contracts,
     legs,
     trackedClientLabs: new Set(trackedRows.map(t => `${t.company_id}|${t.laboratory_id}`)),

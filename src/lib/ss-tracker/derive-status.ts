@@ -5,6 +5,7 @@ import { MILESTONE_LABEL } from '@/lib/portal/portal-containers'
 import { daysBetween, formatDayMonth, toBrazilDate } from './dates'
 import type { BaseRow } from './derive-rows'
 import type { EventIn, PriorSellerEmailIn, PssIn, RequestIn, StateIn } from './input'
+import { rowKeysOf, stateOfKeys } from './keys'
 import type { EventLogItem, NextStep, RequestKind, RequestLogItem, SsRow, SsTab, StuffingFact } from './types'
 
 export function ordinal(n: number): string {
@@ -29,9 +30,9 @@ export function stuffingFactOf(state: StateIn | undefined): StuffingFact | null 
   }
 }
 
-/** The state of a row: under its own key, else under the first earlier key that has one. */
+/** The state of a row: under its own key, else under the first earlier key that has one (as derive-rows finishes it). */
 export function stateOfRow(row: BaseRow, state: Map<string, StateIn>): StateIn | undefined {
-  return state.get(row.rowKey) ?? row.legacyRowKeys.map(k => state.get(k)).find(st => st != null)
+  return stateOfKeys(rowKeysOf(row), state)
 }
 
 /**
@@ -41,7 +42,7 @@ export function stateOfRow(row: BaseRow, state: Map<string, StateIn>): StateIn |
 export function requestLogOf(
   row: BaseRow, requests: RequestIn[], priorEmails: PriorSellerEmailIn[], approvedPss: PssIn | undefined,
 ): RequestLogItem[] {
-  const keys = new Set([row.rowKey, ...row.legacyRowKeys])
+  const keys = new Set(rowKeysOf(row))
   const items: RequestLogItem[] = requests
     .filter(r => !r.sandbox && keys.has(r.row_key))
     .map(r => ({ kind: r.kind, nth: r.nth, sentAt: r.sent_at, sentByName: r.sent_by_name, to: r.to_recipients, viaPssEmail: false }))
@@ -85,7 +86,7 @@ function eventItemOf(e: EventIn): EventLogItem | null {
 
 /** The changes made by hand on the row, under its own key or an earlier one, newest first. */
 export function eventLogOf(row: BaseRow, events: EventIn[]): EventLogItem[] {
-  const keys = new Set([row.rowKey, ...row.legacyRowKeys])
+  const keys = new Set(rowKeysOf(row))
   return events
     .filter(e => keys.has(e.row_key))
     .map(eventItemOf)

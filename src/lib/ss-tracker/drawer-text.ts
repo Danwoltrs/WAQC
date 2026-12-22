@@ -64,6 +64,7 @@ export function finishedText(row: Pick<SsRow, 'finished' | 'closedReason'>): { t
     case 'received': return { text: 'SS received', alarm: false }
     case 'closed': return { text: row.closedReason ? `Closed · ${row.closedReason}` : 'Closed', alarm: false }
     case 'contract_cancelled': return { text: 'Contract cancelled', alarm: false }
+    case 'leg_cancelled': return { text: 'Leg cancelled on sys', alarm: false }
     case 'sailed_without_ss': return { text: 'Sailed without SS', alarm: true }
     case 'no_ss_received': return { text: 'No SS received', alarm: true }
   }
@@ -93,7 +94,7 @@ export function legLine(leg: SsRow['otherLegs'][number], legCount: number | null
 
 /**
  * The drawer's menu: Close an open row; Reopen a row closed by hand or finished for a missed SS (a received
- * SS or a cancelled contract stays finished); Match an SS while the row still misses one.
+ * SS, a cancelled contract or a leg cancelled on sys stays finished); Match an SS while the row still misses one.
  */
 export function menuActionsOf(row: Pick<SsRow, 'finished' | 'ssReceived' | 'containersExpected'>) {
   const open = row.finished === null

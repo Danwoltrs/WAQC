@@ -11,9 +11,9 @@
 **Spec:** `docs/superpowers/specs/2026-12-21-ss-tracker-stuffing-requests-design.md` (approved 2026-12-21). Mockup: `docs/superpowers/specs/prototypes/ss-tracker/Main.dc.html` (page, drawer, hover card) and `Ask.dc.html` (request email).
 
 **Refinements found while planning (read with the spec):**
-- sys has no cancelled state on a leg. "The sys leg is cancelled" is implemented as **the sys contract is cancelled** (`contracts.cancelled_at` not null).
+- A sys leg is cancelled when **`shipments.load_status = 'cancelled'`** (sys `shipments_load_status_check`, mig 0618: `pending`, `loaded`, `arrived`, `cancelled`, `delivered`; every sys rollup and commission query leaves cancelled legs out). The tracker drops a cancelled leg before rows, SS assignment and other legs; a contract whose every leg is cancelled finishes as `leg_cancelled` (Done: "Leg cancelled on sys"). A cancelled sys contract (`contracts.cancelled_at` not null) finishes as `contract_cancelled`. (Corrected in the final-review fix wave: this line first said sys had no cancelled state on a leg.)
 - `shipments.shipment_month` is not a live column. Ship month for a sys row is the contract's `shipment_period_start` month, else the leg's ETD month; for a row with no leg, the PSS row's `shipment_month` text.
-- **Reopen** sets `kept_open_at`; a kept-open row is never finished automatically again (except by SS received or contract cancelled).
+- **Reopen** sets `kept_open_at`; a kept-open row is never finished automatically again (except by SS received, contract cancelled or every sys leg cancelled).
 - **Sandbox sends** (`MICROSOFT_GRAPH_TEST_RECIPIENT` set) are logged with `sandbox = true` and do **not** count towards 1st/2nd/3rd.
 
 ## Global Constraints

@@ -238,3 +238,58 @@ describe('window and order', () => {
     expect(rows.map(r => r.contractLabel)).toEqual(['9000/26', '50000/26', '43163/26', '100/26'])
   })
 })
+
+describe('row identity: a row keeps what was saved under a key it had before', () => {
+  // Two stuffing requests, a confirmed stuffing date and its change, all saved under `old`.
+  const savedUnder = (old: string): Partial<TrackerInput> => ({
+    state: stateMap(confirmed(old, { stuffing_date: '2026-12-28', confirmed_by_name: 'Anderson' })),
+    requests: [
+      request({ row_key: old, nth: 1, sent_at: '2026-12-10T15:00:00Z' }),
+      request({ row_key: old, nth: 2, sent_at: '2026-12-15T15:00:00Z' }),
+    ],
+    events: [event({ row_key: old, kind: 'stuffing_set', payload: { date: '2026-12-28' }, at: '2026-12-18T12:00:00Z' })],
+  })
+  const kept = (row: ReturnType<typeof only>, old: string) => {
+    expect(row.stuffing).toMatchObject({ date: '2026-12-28', confirmedByName: 'Anderson' })
+    expect(row.stateKey).toBe(old)
+    expect(row.requests.map(r => r.nth)).toEqual([2, 1])
+    // The next request is the 3rd: URGENT.
+    expect(row.nextNth.stuffing).toBe(3)
+    expect(row.events.map(e => e.kind)).toEqual(['stuffing_set'])
+  }
+
+  it('a contract-less PSS that gains a buyer nr keeps its stuffing date, history and request count', () => {
+    // Registered with the Wolthers nr only (key n:cl1:W-55), the buyer nr PO-9 typed in later.
+    const dunkin = pss({ contract_id: null, buyer_contract_nr: 'PO-9', qc_client_contract_nr: null, wolthers_contract_nr: 'W-55' })
+    const row = only(fixture({ pss: [dunkin], contracts: new Map(), ...savedUnder('n:cl1:W-55|none') }))
+    expect(row.rowKey).toBe('n:cl1:PO-9|none')
+    kept(row, 'n:cl1:W-55|none')
+    expect(row.tab).toBe('check')
+  })
+
+  it('a PSS linked to its sys contract later keeps the same, on its first leg', () => {
+    // Known by its buyer nr until the editor linked it to sys contract k1, which has a leg now.
+    const linked = pss({ buyer_contract_nr: 'PO-1', qc_client_contract_nr: null })
+    const rows = buildTrackerRows(fixture({
+      pss: [linked], legs: [leg('l1', { etd: '2027-01-05' }), leg('l2', { etd: '2027-01-12' })], ...savedUnder('n:cl1:PO-1|none'),
+    }))
+    expect(rows.map(r => r.rowKey)).toEqual(['c:k1|l1', 'c:k1|l2'])
+    kept(rows[0], 'n:cl1:PO-1|none')
+    expect(rows[1]).toMatchObject({ stuffing: null, stateKey: null, requests: [], events: [] })
+  })
+
+  it('a key two contracts could claim is inherited by neither', () => {
+    // Two sys contracts of one client both carry QC-client nr 4500012345 (the fixture's default).
+    const rows = buildTrackerRows(fixture({
+      pss: [pss({ id: 'p1' }), pss({ id: 'p2', contract_id: 'k2', wolthers_contract_nr: '43164/26' })],
+      certs: new Map([['p1', cert('p1')], ['p2', cert('p2')]]),
+      contracts: new Map([['k1', contract()], ['k2', contract({ id: 'k2', contract_number: '43164/26' })]]),
+      ...savedUnder('n:cl1:4500012345|none'),
+    }))
+    expect(rows.map(r => r.rowKey)).toEqual(['c:k1|none', 'c:k2|none'])
+    for (const row of rows) {
+      expect(row).toMatchObject({ stuffing: null, stateKey: null, requests: [], events: [], tab: 'ask' })
+      expect(row.nextNth.stuffing).toBe(1)
+    }
+  })
+})

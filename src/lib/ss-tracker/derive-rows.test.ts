@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { buildTrackerRows } from './derive'
 import { buildBaseRows } from './derive-rows'
 import type { CertIn, ContractIn, LegIn, PssIn, SsIn, StateIn, TrackerInput } from './input'
 
@@ -163,7 +164,7 @@ describe('buildBaseRows', () => {
     expect(rows.map(r => [r.rowKey, r.pss.length, r.ssReceived])).toEqual([['c:k1|none', 1, 0], ['n:cl1:PO-1|none', 1, 2]])
   })
 
-  it('history lists rejected PSS first and says approved on the 3rd sample', () => {
+  it('history lists rejected PSS first, with every reason they were rejected for, and says approved on the 3rd sample', () => {
     const list = [
       pss({ id: 'p3', created_at: '2026-11-20T12:00:00Z' }),
       pss({ id: 'p1', created_at: '2026-11-02T12:00:00Z' }),
@@ -178,7 +179,11 @@ describe('buildBaseRows', () => {
     const [row] = buildBaseRows(fixture({ pss: list, certs, cuppedOn: new Map([['p1', '2026-11-03T18:00:00Z']]) }))
     expect(row.approvedOnNth).toBe(3)
     expect(row.pssSampleId).toBe('p3')
-    expect(row.pss[0]).toEqual({ certificateNumber: 'R-SAG-011986/26', rejected: true, cuppedOn: '2026-11-03T18:00:00Z', decidedOn: '2026-11-04T15:00:00Z', reason: 'Moisture 12.9% (max 12.5%)' })
+    expect(row.pss[0]).toEqual({
+      certificateNumber: 'R-SAG-011986/26', rejected: true, cuppedOn: '2026-11-03T18:00:00Z', decidedOn: '2026-11-04T15:00:00Z',
+      reason: 'Moisture 12.9% (max 12.5%); Screen 17/18 below 80%',
+    })
+    expect(row.pss[1].reason).toBe('Phenolic cup')
     expect(row.pss.map(p => [p.certificateNumber, p.rejected])).toEqual([
       ['R-SAG-011986/26', true], ['R-SAG-011990/26', true], ['SAG-011995/26', false], [null, false],
     ])
@@ -272,22 +277,32 @@ describe('buildBaseRows', () => {
     ])
   })
 
-  it('dates a loaded leg without actual dates on its planned ETD', () => {
+  it('dates a loaded leg without actual dates on its planned ETD, and one without any date on a day that does not move', () => {
     const rows = buildBaseRows(fixture({ legs: [
       leg('l1', { etd: '2026-12-10', load_status: 'loaded' }),
-      leg('l2', { load_status: 'loaded' }), // no date at all: today
+      leg('l2', { load_status: 'loaded' }), // no date at all: the end of the ship month (Dec 26)
     ] }))
     expect(rows.map(r => [r.finished, r.finishedOn])).toEqual([
       ['sailed_without_ss', '2026-12-10'],
-      ['sailed_without_ss', '2026-12-21'],
+      ['sailed_without_ss', '2026-12-31'],
     ])
+    // No ship month either: the day the PSS was approved, never today.
+    const noMonth = fixture({ contracts: byId(contract({ shipment_period_start: null })), legs: [leg('l2', { load_status: 'loaded' })] })
+    expect(buildBaseRows(noMonth).map(r => [r.shipMonth, r.finished, r.finishedOn])).toEqual([[null, 'sailed_without_ss', '2026-11-10']])
+    expect(buildBaseRows({ ...noMonth, today: '2027-03-01' })[0].finishedOn).toBe('2026-11-10')
+  })
+
+  it('a leg sailed without any date leaves Done 30 days after the end of its ship month', () => {
+    const undated = { legs: [leg('l1', { load_status: 'loaded' })] }
+    expect(buildTrackerRows(fixture({ ...undated, today: '2027-01-30' })).map(r => [r.tab, r.finishedOn])).toEqual([['done', '2026-12-31']])
+    expect(buildTrackerRows(fixture({ ...undated, today: '2027-01-31' }))).toEqual([])
   })
 
   it('keeps a close made before the contract had legs on leg 1', () => {
     const closed = new Map([['c:k1|none', state('c:k1|none', { closed_reason: 'No SS needed', closed_at: '2026-12-20T01:00:00Z' })]])
     const rows = buildBaseRows(fixture({ state: closed, legs: [leg('l1', { etd: '2027-01-05' }), leg('l2', { etd: '2027-01-12' })] }))
     expect(rows.map(r => [r.rowKey, r.finished, r.finishedOn])).toEqual([['c:k1|l1', 'closed', '2026-12-19'], ['c:k1|l2', null, null]])
-    expect(rows.map(r => r.legacyRowKeys)).toEqual([['c:k1|none'], []])
+    expect(rows.map(r => r.legacyRowKeys)).toEqual([['c:k1|none', 'n:cl1:4500012345|none', 'n:cl1:43163/26|none'], []])
   })
 
   it('keeps a reopen made while the contract was known by number only', () => {
@@ -295,7 +310,9 @@ describe('buildBaseRows', () => {
     const early = pss({ id: 'p0', contract_id: null, qc_client_contract_nr: null, buyer_contract_nr: 'PO-1', created_at: '2026-11-02T12:00:00Z' })
     const base = { pss: [early, linked], certs: certMap(cert('p0')), legs: [leg('l1', { etd_actual: '2026-12-12' })] }
     const [sailedRow] = buildBaseRows(fixture(base))
-    expect(sailedRow).toMatchObject({ rowKey: 'c:k1|l1', finished: 'sailed_without_ss', legacyRowKeys: ['c:k1|none', 'n:cl1:PO-1|none'] })
+    expect(sailedRow).toMatchObject({
+      rowKey: 'c:k1|l1', finished: 'sailed_without_ss', legacyRowKeys: ['c:k1|none', 'n:cl1:PO-1|none', 'n:cl1:43163/26|none'],
+    })
     const kept = new Map([['n:cl1:PO-1|none', state('n:cl1:PO-1|none', { kept_open_at: '2026-12-15T12:00:00Z' })]])
     expect(buildBaseRows(fixture({ ...base, state: kept }))[0].finished).toBeNull()
   })
@@ -332,6 +349,39 @@ describe('buildBaseRows', () => {
     }))
     expect(row.finished).toBe('contract_cancelled')
     expect(row.finishedOn).toBe('2026-12-10')
+  })
+
+  it('drops a cancelled sys leg: no row, not in the leg count, and an SS without a container goes to the live leg', () => {
+    const legs = [
+      leg('l1', { etd: '2026-12-20', load_status: 'cancelled', container_numbers: ['MSKU1111111'] }), // washed out
+      leg('l2', { etd: '2027-01-05', vessel_name: 'MSC Anna' }),
+      leg('l3', { etd: '2027-01-12' }),
+    ]
+    const rows = buildBaseRows(fixture({ legs, ss: [ss('s1', { container_nr: null })] }))
+    expect(rows.map(r => [r.rowKey, r.legIndex, r.legCount, r.ssReceived, r.finished])).toEqual([
+      ['c:k1|l2', 1, 2, 1, 'received'],
+      ['c:k1|l3', 2, 2, 0, null],
+    ])
+    expect(rows[1].otherLegs).toEqual([{ rowKey: 'c:k1|l2', legIndex: 1, etd: '2027-01-05', vessel: 'MSC Anna' }])
+    // The earlier keys go to the first live leg.
+    expect(rows[0].legacyRowKeys[0]).toBe('c:k1|none')
+  })
+
+  it('finishes as leg_cancelled when every sys leg is cancelled, on a day that does not move', () => {
+    const legs = [leg('l1', { etd: '2026-12-20', load_status: 'cancelled' }), leg('l2', { load_status: 'cancelled' })]
+    const kept = new Map([['c:k1|none', state('c:k1|none', { kept_open_at: '2026-12-18T12:00:00Z' })]])
+    for (const today of ['2026-12-21', '2027-01-15']) {
+      const rows = buildBaseRows(fixture({ legs, state: kept, today }))
+      expect(rows.map(r => [r.rowKey, r.legIndex, r.finished, r.finishedOn])).toEqual([['c:k1|none', null, 'leg_cancelled', '2026-12-31']])
+    }
+    // An SS that came in still counts first; a cancelled contract says so first.
+    expect(buildBaseRows(fixture({ legs, ss: [ss('s1')] }))[0].finished).toBe('received')
+    const cancelled = byId(contract({ cancelled_at: '2026-12-10T15:00:00Z' }))
+    expect(buildBaseRows(fixture({ legs, contracts: cancelled }))[0].finished).toBe('contract_cancelled')
+    // An untracked client's ss_required leg that was cancelled brings no row.
+    expect(buildBaseRows(fixture({
+      trackedClientLabs: new Set(), legs: [leg('l1', { ss_required: true, load_status: 'cancelled' })],
+    }))).toEqual([])
   })
 
   it('puts firstLeg on the first leg that is still open', () => {
