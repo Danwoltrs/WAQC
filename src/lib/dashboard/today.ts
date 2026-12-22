@@ -136,10 +136,11 @@ async function countSyncIssues(db: SupabaseClient, labId: string): Promise<numbe
   const issues = await readAll((from, to) =>
     (db as any).from('qc_sys_sync_issues').select('id, sample_id').is('resolved_at', null).order('id').range(from, to))
   const ids = issues.map((i) => i.sample_id).filter((id): id is string => !!id)
-  const own = new Set((await readByIds(ids, (chunk, from, to) =>
-    (db as any).from('samples').select('id').in('id', chunk).eq('laboratory_id', labId).order('id').range(from, to))).map((s) => s.id))
-  // One lot can carry more than one open issue; the page counts lots.
-  return own.size
+  const samples = await readByIds(ids, (chunk, from, to) =>
+    (db as any).from('samples').select('id, lab_source_sample_id').in('id', chunk)
+      .eq('laboratory_id', labId).is('deleted_at', null).order('id').range(from, to))
+  // Every contract of a lot can carry its own open issues; the page counts lots.
+  return new Set(samples.map((s) => s.lab_source_sample_id ?? s.id)).size
 }
 
 async function countStandby(db: SupabaseClient, labId: string): Promise<number> {

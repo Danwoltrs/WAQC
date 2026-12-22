@@ -89,6 +89,8 @@ interface CertRow {
   certificate_number: string | null
   is_rejected: boolean | null
   created_at: string | null
+  /** Set when a pre-certificate leaves standby; that day it is really issued. */
+  finalized_at?: string | null
   sample_id: string | null
   sample: (SampleCounterparties & {
     id: string
@@ -238,7 +240,7 @@ export async function loadSendQueue(supabase: SupabaseClient<any>, opts: SendQue
   let q = supabase
     .from('certificates')
     .select(
-      `id, certificate_number, is_rejected, created_at, sample_id,
+      `id, certificate_number, is_rejected, created_at, finalized_at, sample_id,
        sample:samples(id, deleted_at, tracking_number, container_nr, sample_type, wolthers_contract_nr, contract_id, status, lab_source_sample_id, laboratory_id,
          client_id, importer_id, roaster_id, seller_id, exporter_id, buyer_contract_nr, seller_contract_nr)`,
     )
@@ -460,7 +462,7 @@ export async function loadSendQueue(supabase: SupabaseClient<any>, opts: SendQue
     const unsentIds = new Set(units.flatMap((u) => u.samples.map((s) => s.sampleId)))
     const unsent = certs
       .filter((c) => unsentIds.has(c.sample!.id))
-      .map((c) => ({ sampleId: c.sample!.id, issuedAt: c.created_at ?? null }))
+      .map((c) => ({ sampleId: c.sample!.id, issuedAt: c.finalized_at ?? c.created_at ?? null }))
     return { status: 200, body: { clients: summarizeQcClients(units, clientBySample, companyNameById), unsent } }
   }
 

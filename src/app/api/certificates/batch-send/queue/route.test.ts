@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const h = vi.hoisted(() => {
   type Row = Record<string, unknown>
   type Filter = { op: 'eq' | 'in' | 'gte' | 'lte' | 'not' | 'is'; column: string; value: unknown }
-  const queries: Array<{ table: string; filters: Filter[] }> = []
+  const queries: Array<{ table: string; select?: string; filters: Filter[] }> = []
   const tables: Record<string, Row[]> = {}
   // Tables whose reads fail the way a statement timeout does.
   const failing = new Set<string>()
@@ -25,14 +25,14 @@ const h = vi.hoisted(() => {
   }
   const fakeDb = () => ({
     from(table: string) {
-      const record = { table, filters: [] as Filter[] }
+      const record: (typeof queries)[number] = { table, filters: [] }
       queries.push(record)
       const q: Record<string, unknown> = {}
       const filter = (op: Filter['op']) => (column: string, value: unknown) => {
         record.filters.push({ op, column, value })
         return q
       }
-      q.select = () => q
+      q.select = (columns: string) => { record.select = columns; return q }
       q.order = () => q
       q.eq = filter('eq')
       q.in = filter('in')
@@ -360,6 +360,13 @@ describe('GET /api/certificates/batch-send/queue — period and QC clients', () 
       { sampleId: 'san-921', issuedAt: '2026-09-14T15:00:00+00:00' },
       { sampleId: 'san-d1', issuedAt: '2026-09-14T16:00:00+00:00' },
     ])
+  })
+
+  it('a finalized pre-certificate waits from the day it was finalized, not from its standby', async () => {
+    h.tables.certificates = [{ ...aholdCert, finalized_at: '2026-09-18T12:00:00+00:00' }]
+    const { body } = await get('from=2026-09-14&to=2026-09-14&view=clients')
+    expect(body.unsent).toEqual([{ sampleId: 'san-921', issuedAt: '2026-09-18T12:00:00+00:00' }])
+    expect(h.queries.find((q) => q.table === 'certificates')!.select).toContain('finalized_at')
   })
 
   it('an empty queue has no clients and nothing unsent', async () => {

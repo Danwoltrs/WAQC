@@ -153,6 +153,12 @@ describe('GET /api/dashboard/today', () => {
     expect(body.decidedToday.ok && body.toSend.ok && body.tins.ok && body.syncIssues.ok && body.weeks.ok).toBe(true)
   })
 
+  it('sync issues count lots: contracts of one lot once, deleted samples never', async () => {
+    tables.qc_sys_sync_issues.push({ id: 'i4', sample_id: 'sibling', resolved_at: null }, { id: 'i5', sample_id: 'gone', resolved_at: null }, { id: 'i6', sample_id: 'grade', resolved_at: null })
+    setup(santosStaff)
+    expect((await get()).body.syncIssues.data).toBe(2)
+  })
+
   it('a send queue error is an error, never an empty queue', async () => {
     h.sendQueue.mockResolvedValue({ status: 500, body: { error: 'no' } })
     setup(santosStaff)
