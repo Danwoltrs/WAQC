@@ -31,7 +31,7 @@ import { createEmptyAssessment } from '@/types/cva'
 const SESSION_ID = '11111111-1111-4111-8111-111111111111'
 
 /** Every chain resolves to the table's rows; single() to the first. */
-function fakeDb(tables: Record<string, any[]>) {
+function fakeDb(tables: Record<string, any[]>, failTables: string[] = []) {
   const read: string[] = []
   const writes: string[] = []
   return {
@@ -43,7 +43,8 @@ function fakeDb(tables: Record<string, any[]>) {
       const rows = tables[table] ?? []
       const chain: any = {
         then(resolve: (v: any) => void) { resolve({ data: rows, error: null }) },
-        single: async () => ({ data: rows[0] ?? null, error: rows[0] ? null : { message: 'none' } }),
+        maybeSingle: async () => failTables.includes(table) ? { data: null, error: { message: 'boom' } } : { data: rows[0] ?? null, error: null },
+        single: async () => failTables.includes(table) ? { data: null, error: { message: 'boom' } } : ({ data: rows[0] ?? null, error: rows[0] ? null : { message: 'none' } }),
       }
       for (const op of ['select', 'eq', 'in', 'or', 'contains', 'order', 'limit']) chain[op] = () => chain
       for (const op of ['update', 'insert', 'delete']) chain[op] = () => { writes.push(`${table}.${op}`); return chain }
@@ -184,6 +185,24 @@ describe('cva route: score lock', () => {
     const res = await put()
     expect(res.status).toBe(423)
     expect((await res.json()).error).toBe(`${SCORE_LOCK_PREFIX} A pre-certificate exists.`)
+    expect(state.db.writes).toEqual([])
+  })
+
+  it('PUT answers 500 and writes nothing when the lock read fails', async () => {
+    state.db = fakeDb(tables(), ['samples'])
+    const res = await put()
+    expect(res.status).toBe(500)
+    expect((await res.json()).error).toBe('Could not check the lot lock')
+    expect(state.db.writes).toEqual([])
+  })
+
+  it('PUT answers 404 and writes nothing when the lot has no row', async () => {
+    const t = tables()
+    t.samples = []
+    state.db = fakeDb(t)
+    const res = await put()
+    expect(res.status).toBe(404)
+    expect((await res.json()).error).toBe('Sample not found')
     expect(state.db.writes).toEqual([])
   })
 

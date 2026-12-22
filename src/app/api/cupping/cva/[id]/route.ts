@@ -231,16 +231,17 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 
     // Same lock the commodity save enforces: a lot certified over a week ago,
     // scan-locked, or under a pre-certificate takes no more cupping scores.
-    const { data: lockRow } = await admin
+    const { data: lockRow, error: lockErr } = await admin
       .from('samples')
       .select('id, locked, scanned_at, certificate_generated_at')
       .eq('id', sampleId)
-      .single()
-    if (lockRow) {
-      const scoreLock = await withPreCertificateLock(admin as any, [sampleId], computeContentLock(lockRow as any))
-      if (scoreLock.contentLocked) {
-        return NextResponse.json({ error: `${SCORE_LOCK_PREFIX} ${scoreLock.message}` }, { status: 423 })
-      }
+      .maybeSingle()
+    // Fail closed: a lot whose lock cannot be read takes no score.
+    if (lockErr) return NextResponse.json({ error: 'Could not check the lot lock' }, { status: 500 })
+    if (!lockRow) return NextResponse.json({ error: 'Sample not found' }, { status: 404 })
+    const scoreLock = await withPreCertificateLock(admin as any, [sampleId], computeContentLock(lockRow as any))
+    if (scoreLock.contentLocked) {
+      return NextResponse.json({ error: `${SCORE_LOCK_PREFIX} ${scoreLock.message}` }, { status: 423 })
     }
 
     // Re-verify the score server-side — never trust the client's number.

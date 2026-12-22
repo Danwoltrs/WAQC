@@ -460,7 +460,9 @@ describe('CvaJourney score lock', () => {
     const msg = 'Cupping scores are locked and cannot be edited. Locked 7 days after the certificate.'
     await renderReady([{ ...reqSample('s1', 'BR-1/26'), score_lock: { locked: true, message: msg } }])
     expect(screen.getByText(msg)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Cups' }))
+    // A real edit on the roast step (the first screen), then wait past the 700 ms debounce.
+    fireEvent.click(screen.getByRole('button', { name: /^Light/ }))
+    await new Promise((r) => setTimeout(r, 1000))
     const puts = (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([, init]) => init?.method === 'PUT')
     expect(puts).toHaveLength(0)
   })
