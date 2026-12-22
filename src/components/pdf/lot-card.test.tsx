@@ -100,4 +100,22 @@ describe('slim lot card', () => {
     expect(markup(<LotCardThermalDocument cards={[card({})]} {...off} />)).not.toContain('Blaser Trading')
     expect(markup(<LotCardA4Document cards={[card({})]} {...off} />)).not.toContain('Blaser Trading')
   })
+  it('keeps 200-character names on one page per sheet and per label', async () => {
+    const long = 'Cooperativa Regional de Cafeicultores '.repeat(6).slice(0, 200)
+    const c = (i: number) =>
+      card({
+        sample_id: `s${i}`,
+        lot_number: i + 1,
+        is_cva: i % 3 === 0,
+        buyer_name: long,
+        exporter_name: long,
+        quality_name: long,
+        exporter_sample_number: long,
+        wolthers_contract_nr: long,
+        sibling_contract_nrs: [long, long],
+      })
+    const cards = Array.from({ length: LOT_CARDS_PER_A4 }, (_, i) => c(i))
+    expect(await pageCount(<LotCardA4Document cards={cards} {...common} />)).toBe(1)
+    expect(await pageCount(<LotCardThermalDocument cards={cards.slice(0, 3)} {...common} />)).toBe(3)
+  })
 })

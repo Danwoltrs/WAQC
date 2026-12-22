@@ -41,8 +41,8 @@ const styles = StyleSheet.create({
     padding: PAGE_MARGIN,
   },
   a4Cell: { width: `${100 / A4_COLUMNS}%`, height: A4_CARD_HEIGHT },
-  card: { border: CUT_BORDER, flexDirection: 'row', height: '100%' },
-  info: { flex: 1, flexDirection: 'column' },
+  card: { border: CUT_BORDER, flexDirection: 'row', height: '100%', overflow: 'hidden' },
+  info: { flex: 1, flexDirection: 'column', minWidth: 0 },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   right: { alignItems: 'flex-end' },
   bold: { fontWeight: 'bold' },
@@ -73,6 +73,8 @@ function LotCardFace({
   const s = SIZES[variant]
   const contracts = contractLines(card)
   const type = card.sample_type ? card.sample_type.toUpperCase() : 'TYPE'
+  const lines = variant === 'a6' ? 2 : 1
+  const clip = { textOverflow: 'ellipsis' as const }
   return (
     <View style={[styles.card, { padding: s.pad }]}>
       <View style={{ width: s.qr, marginRight: s.pad }}>
@@ -84,29 +86,29 @@ function LotCardFace({
         )}
       </View>
       <View style={styles.info}>
+        <Text style={[styles.bold, clip, { maxLines: 1, fontSize: s.house }]}>WOLTHERS & ASSOCIATES</Text>
         <View style={styles.topRow}>
-          <Text style={[styles.bold, { fontSize: s.house }]}>WOLTHERS & ASSOCIATES</Text>
-          <View style={styles.right}>
-            {contracts.map((line, i) => (
-              <Text key={i} style={[styles.bold, { fontSize: s.contract }]}>{line}</Text>
-            ))}
-            {card.print_date ? <Text style={[styles.bold, { fontSize: s.date }]}>{card.print_date}</Text> : null}
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[styles.bold, clip, { maxLines: 2, fontSize: s.contract }]}>{contracts.join('\n')}</Text>
           </View>
+          {card.print_date ? (
+            <Text style={[styles.bold, { maxLines: 1, fontSize: s.date, marginLeft: 4, flexShrink: 0 }]}>{card.print_date}</Text>
+          ) : null}
         </View>
-        <Text style={[styles.bold, { fontSize: s.id, marginTop: 2, marginBottom: 2 }]}>{type}: {cardSampleIdentifier(card)}</Text>
+        <Text style={[styles.bold, clip, { maxLines: 2, fontSize: s.id, marginTop: 2, marginBottom: 2 }]}>{type}: {cardSampleIdentifier(card)}</Text>
         {show_buyer && card.buyer_name ? (
-          <Text style={[styles.muted, { fontSize: s.info }]}>Importer: {card.buyer_name}</Text>
+          <Text style={[styles.muted, clip, { maxLines: lines, fontSize: s.info }]}>Importer: {card.buyer_name}</Text>
         ) : null}
         {show_exporter && card.exporter_name ? (
-          <Text style={[styles.muted, { fontSize: s.info }]}>Exporter: {card.exporter_name}</Text>
+          <Text style={[styles.muted, clip, { maxLines: lines, fontSize: s.info }]}>Exporter: {card.exporter_name}</Text>
         ) : null}
         {card.sample_type === 'ss' && card.exporter_sample_number ? (
-          <Text style={[styles.muted, { fontSize: s.info }]}>Exp. Sample #: {card.exporter_sample_number}</Text>
+          <Text style={[styles.muted, clip, { maxLines: 1, fontSize: s.info }]}>Exp. Sample #: {card.exporter_sample_number}</Text>
         ) : null}
         <View style={{ marginTop: 'auto' }}>
           {card.is_cva ? <Text style={[styles.bold, { fontSize: s.quality }]}>SCA CVA</Text> : null}
           {show_quality && card.quality_name ? (
-            <Text style={[styles.bold, { fontSize: s.quality }]}>{card.quality_name}</Text>
+            <Text style={[styles.bold, clip, { maxLines: lines, fontSize: s.quality }]}>{card.quality_name}</Text>
           ) : null}
         </View>
       </View>
