@@ -139,15 +139,34 @@ describe('applyRowAction', () => {
     })
     const db = fakeDb({ ss_tracker_rows: [legacy] })
     await act(db, { action: 'set_next', rowKey: KEY, next: 'collect' }, ssRow({ stateKey: 'c:k1|none' }))
-    expect(db.upserts[0].rows).toEqual([{
+    // The earlier state seeds the own key only if it has no row; the action then writes its own columns only.
+    expect(db.upserts).toEqual([
+      { table: 'ss_tracker_rows', ignoreDuplicates: true, rows: [{ ...legacy, ...ROW_COLUMNS }] },
+      { table: 'ss_tracker_rows', rows: [{ ...ROW_COLUMNS, next_step: 'collect', next_step_by: 'user-1', next_step_at: NOW }] },
+    ])
+    expect(db.rows.ss_tracker_rows.find(r => r.row_key === KEY)).toEqual({
       ...ROW_COLUMNS,
       stuffing_date: '2026-12-20', stuffing_time: '08:00', stuffing_place: null, stuffing_source: 'reply',
       confirmed_by: 'user-2', confirmed_at: '2026-12-18T12:00:00Z',
       next_step: 'collect', next_step_by: 'user-1', next_step_at: NOW,
       closed_reason: null, closed_by: null, closed_at: null, kept_open_at: '2026-12-17T12:00:00Z',
-    }])
+    })
     // The earlier row stays as it was.
     expect(db.rows.ss_tracker_rows.find(r => r.row_key === 'c:k1|none')).toEqual(legacy)
+  })
+
+  it('never copies the earlier state over a row saved under the own key since the row was loaded', async () => {
+    // Loaded while the state was still under 'c:k1|none'; the stuffing date typed since went to the own key.
+    const legacy = stored('c:k1|none', { stuffing_date: '2026-12-20', stuffing_source: 'reply', confirmed_at: '2026-12-18T12:00:00Z' })
+    const typed = stored(KEY, {
+      shipment_id: 'l1', stuffing_date: '2026-12-23', stuffing_source: 'typed', confirmed_by: 'user-1', confirmed_at: '2026-12-21T12:59:00Z',
+    })
+    const db = fakeDb({ ss_tracker_rows: [legacy, { ...typed }] })
+    await act(db, { action: 'set_next', rowKey: KEY, next: 'collect' }, ssRow({ stateKey: 'c:k1|none' }))
+    expect(db.rows.ss_tracker_rows).toHaveLength(2)
+    expect(db.rows.ss_tracker_rows.find(r => r.row_key === KEY)).toEqual({
+      ...typed, updated_at: NOW, next_step: 'collect', next_step_by: 'user-1', next_step_at: NOW,
+    })
   })
 
   it('reads no earlier state when the row\'s state is its own or there is none', async () => {

@@ -110,17 +110,17 @@ function changeOf(action: RowChange, userId: string, now: string): Change {
 }
 
 /**
- * A row whose state was read under an earlier key (no legs yet, or known by number only) has no row
- * under its own key: its first write there carries that state over, so the change does not drop it.
+ * The state a row read under an earlier key (no legs yet, or known by number only) holds there; null when
+ * the row's state is its own, or there is none.
  */
-async function inheritedState(q: Query, row: SsRow): Promise<Record<string, unknown>> {
-  if (!row.stateKey || row.stateKey === row.rowKey) return {}
+async function inheritedState(q: Query, row: SsRow): Promise<Record<string, unknown> | null> {
+  if (!row.stateKey || row.stateKey === row.rowKey) return null
   const { data, error } = await q.from('ss_tracker_rows')
     .select(INHERITED_COLUMNS.join(', '))
     .eq('row_key', row.stateKey)
     .maybeSingle()
   if (error) throw failed('read the earlier tracker row', error)
-  if (!data) return {}
+  if (!data) return null
   return Object.fromEntries(INHERITED_COLUMNS.map((c) => [c, data[c] ?? null]))
 }
 
@@ -168,16 +168,24 @@ export async function applyRowAction(db: SupabaseClient, row: SsRow, action: Row
 
   const now = new Date().toISOString()
   const { columns, kind, payload } = changeOf(action, userId, now)
-  const inherited = await inheritedState(q, row)
-  const { error } = await q.from('ss_tracker_rows').upsert({
-    ...inherited,
-    ...columns,
+  const own = {
     row_key: row.rowKey,
     contract_key: row.contractKey,
     shipment_id: row.shipmentId,
     laboratory_id: row.laboratoryId,
     updated_at: now,
-  }, { onConflict: 'row_key' })
+  }
+  const inherited = await inheritedState(q, row)
+  if (inherited) {
+    // The first write under the row's own key carries the earlier state over, so the change does not drop
+    // it. Only while the own key has no row (ON CONFLICT DO NOTHING): a change saved there since this row
+    // was loaded is never overwritten with the older state.
+    const { error } = await q.from('ss_tracker_rows')
+      .upsert({ ...inherited, ...own }, { onConflict: 'row_key', ignoreDuplicates: true })
+    if (error) throw failed('carry the earlier tracker row over', error)
+  }
+  // The action's own columns only: whatever else the row holds stays as it is.
+  const { error } = await q.from('ss_tracker_rows').upsert({ ...columns, ...own }, { onConflict: 'row_key' })
   if (error) throw failed('save the tracker row', error)
   await logEvent(q, row.rowKey, kind, payload, userId)
 }

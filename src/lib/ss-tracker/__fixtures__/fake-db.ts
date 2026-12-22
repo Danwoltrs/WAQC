@@ -2,8 +2,9 @@
  * Test-only PostgREST stand-in for the tracker's writes: seeded rows per table,
  * .eq/.is/.not(col, 'is', null)/.in filters, .maybeSingle/.single, inserts
  * that append to the seed (with an id) and are recorded in `inserts`, upserts
- * that merge the given columns into the row with the same `onConflict` value
- * (else append it; recorded in `upserts`), and updates of the filtered rows
+ * that merge the given columns into the row with the same `onConflict` value,
+ * or leave that row as it is with `ignoreDuplicates` (ON CONFLICT DO NOTHING),
+ * else append it (recorded in `upserts`), and updates of the filtered rows
  * (recorded in `updates`). An upsert or update answers with rows only when
  * `.select()` follows it, as supabase-js does.
  * `failInsert(table)` answers an insert with `{ error }`, as supabase-js does,
@@ -18,7 +19,7 @@ export function fakeDb(
   opts: { failInsert?: (table: string) => boolean; failWrite?: (table: string) => boolean } = {},
 ) {
   const inserts: Array<{ table: string; rows: Row[] }> = []
-  const upserts: Array<{ table: string; rows: Row[] }> = []
+  const upserts: Array<{ table: string; rows: Row[]; ignoreDuplicates?: true }> = []
   const updates: Array<{ table: string; values: Row; ids: unknown[] }> = []
   const selects: Array<{ table: string; columns: string }> = []
   let nextId = 1
@@ -27,7 +28,7 @@ export function fakeDb(
     from(table: string) {
       const filters: Array<(r: Row) => boolean> = []
       let pending: Row[] | null = null
-      let upsert: { rows: Row[]; key: string } | null = null
+      let upsert: { rows: Row[]; key: string; ignoreDuplicates: boolean } | null = null
       let patch: Row | null = null
       let returning = false
       const writeFailed = () => ({ data: null, error: { message: `${table} write failed`, code: 'XX000' } })
@@ -43,15 +44,20 @@ export function fakeDb(
         if (upsert) {
           if (opts.failWrite?.(table)) return writeFailed()
           const target = (rows[table] ??= [])
-          const { key } = upsert
-          const saved = upsert.rows.map((r) => {
+          const { key, ignoreDuplicates } = upsert
+          const saved: Row[] = []
+          for (const r of upsert.rows) {
             const found = r[key] == null ? undefined : target.find((t) => t[key] === r[key])
-            if (found) return Object.assign(found, r)
-            const added = { ...r }
-            target.push(added)
-            return added
-          })
-          upserts.push({ table, rows: upsert.rows.map((r) => ({ ...r })) })
+            // DO NOTHING on a conflict: the row stays and is not returned.
+            if (found && ignoreDuplicates) continue
+            if (found) saved.push(Object.assign(found, r))
+            else {
+              const added = { ...r }
+              target.push(added)
+              saved.push(added)
+            }
+          }
+          upserts.push({ table, rows: upsert.rows.map((r) => ({ ...r })), ...(ignoreDuplicates ? { ignoreDuplicates: true as const } : {}) })
           return answer(saved)
         }
         if (patch) {
@@ -71,8 +77,8 @@ export function fakeDb(
           return chain
         },
         insert(v: Row | Row[]) { pending = Array.isArray(v) ? v : [v]; return chain },
-        upsert(v: Row | Row[], o?: { onConflict?: string }) {
-          upsert = { rows: Array.isArray(v) ? v : [v], key: o?.onConflict ?? 'id' }
+        upsert(v: Row | Row[], o?: { onConflict?: string; ignoreDuplicates?: boolean }) {
+          upsert = { rows: Array.isArray(v) ? v : [v], key: o?.onConflict ?? 'id', ignoreDuplicates: o?.ignoreDuplicates === true }
           return chain
         },
         update(v: Row) { patch = v; return chain },
