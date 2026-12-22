@@ -89,7 +89,7 @@ interface Sample {
       id: string
       name: string
       parameters?: any
-      methodology?: string // 'cva' = specialty CVA — prints on the SCA Affective card face
+      methodology?: string // 'cva' = specialty CVA — with Paper forms, prints on the SCA Affective card face
     }
   }
 }
@@ -314,7 +314,6 @@ export function PrintCuppingCardsDialog({
           const customParams = sample.quality_spec?.custom_parameters || {}
           const templateParams = template?.parameters || {}
 
-
           // Extract cupping attributes with abbreviations from template
           let cuppingAttributes = []
 
@@ -367,7 +366,6 @@ export function PrintCuppingCardsDialog({
               abbreviation: attr.abbreviation || undefined
             }
           })
-
 
           // The QR opens the lot on a phone; the scanner reads the same link.
           const templateId = template?.id || ''
@@ -478,8 +476,9 @@ export function PrintCuppingCardsDialog({
     generateCards()
   }
 
-  // Whether the selection contains CVA (specialty) samples — they print as SCA
-  // Affective cards, one per cupper, inside the same document as the rest.
+  // Whether the selection contains CVA (specialty) samples. By default each
+  // prints one slim card like any lot; with Paper forms, one SCA Affective card
+  // per cupper, inside the same document as the rest.
   const cvaSampleCount = useMemo(
     () => fullSamples.filter(s => s.quality_spec?.template?.methodology === 'cva').length,
     [fullSamples]
@@ -496,8 +495,9 @@ export function PrintCuppingCardsDialog({
       return []
     }
 
-    // One document: specialty lots ride inside the commodity documents as
-    // Affective card faces, so a mixed batch prints and cuts as one stack.
+    // One document, so a mixed batch prints and cuts as one stack: slim cards,
+    // one per lot, by default; with Paper forms the full cards, where each
+    // specialty lot rides inside as Affective card faces, one per cupper.
     const dateStamp = new Date().toISOString().split('T')[0]
     const docs: { key: string; fileName: string; count: number; label: string; document: React.ReactElement<any> }[] = [
       {
@@ -602,7 +602,8 @@ export function PrintCuppingCardsDialog({
       cardData.length > 0
     ) {
       stageCommitInFlightRef.current = true
-      // Per sample, not per card: a specialty lot now yields one card per cupper.
+      // Per sample, not per card: with Paper forms a specialty lot yields one
+      // card per cupper.
       const ids = uniqueSampleIds(cardData)
       updateSampleStatuses(ids)
         .then(ok => {
