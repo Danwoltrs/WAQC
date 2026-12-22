@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
- * GET /api/ss-tracker/ss-candidates: staff only, the caller's lab view, the row re-read on the
+ * GET /api/ss-tracker/ss-candidates: internal lab users with view_samples only, the caller's lab view, the row re-read on the
  * server. Lists the live SS samples of the row's client with no PSS link, newest first, each named
  * by its certificate number, else its container, else the exporter's sample number. The loader is
  * mocked; the samples and certificates are read from the in-memory database stand-in.
@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({
   user: { id: 'user-1' } as { id: string } | null,
-  staff: true,
+  profile: { qc_role: 'lab_personnel', is_global_admin: false } as Record<string, unknown> | null,
   scope: { ownLabId: 'lab-santos' as string | null, isGlobal: false, isHq: true },
   rows: [] as unknown[],
   db: null as any,
@@ -17,9 +17,14 @@ const state = vi.hoisted(() => ({
 
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => state.db }))
 vi.mock('@/lib/supabase-server', () => ({
-  createClient: async () => ({ auth: { getUser: async () => ({ data: { user: state.user }, error: null }) } }),
+  createClient: async () => ({
+    auth: { getUser: async () => ({ data: { user: state.user }, error: null }) },
+    // The caller's own profile, as canViewSamples reads it.
+    from: (table: string) => ({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: table === 'profiles' ? state.profile : null, error: null }) }) }),
+    }),
+  }),
 }))
-vi.mock('@/lib/auth/sample-access', () => ({ isInternalStaff: async () => state.staff }))
 vi.mock('@/lib/auth/lab-scope', async (orig) => ({
   ...(await orig<typeof import('@/lib/auth/lab-scope')>()),
   loadLabScope: async () => state.scope,
@@ -46,7 +51,7 @@ const cert = (sampleId: string, number: string, over: Row = {}): Row => ({
 
 beforeEach(() => {
   state.user = { id: 'user-1' }
-  state.staff = true
+  state.profile = { qc_role: 'lab_personnel', is_global_admin: false }
   state.scope = { ownLabId: 'lab-santos', isGlobal: false, isHq: true }
   state.rows = [ssRow({ rowKey: KEY, clientId: 'cl1' })]
   state.db = fakeDb({
@@ -82,9 +87,17 @@ describe('GET /api/ss-tracker/ss-candidates', () => {
   })
 
   it('403 for a portal client account', async () => {
-    state.staff = false
+    state.profile = { qc_role: 'client', is_global_admin: false }
     const res = await get(url())
     expect(res.status).toBe(403)
+    expect(loadTrackerRows).not.toHaveBeenCalled()
+  })
+
+  it('403 for an internal account without view_samples, before anything is read', async () => {
+    for (const profile of [{ qc_role: 'logistics_staff', is_global_admin: false }, { qc_role: null, is_global_admin: true }]) {
+      state.profile = profile
+      expect((await get(url())).status).toBe(403)
+    }
     expect(loadTrackerRows).not.toHaveBeenCalled()
   })
 

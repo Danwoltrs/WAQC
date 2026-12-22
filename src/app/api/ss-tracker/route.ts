@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase-server'
-import { isInternalStaff } from '@/lib/auth/sample-access'
+import { canViewSamples } from '@/lib/auth/sample-access'
 import { loadLabScope, readsAllLabs, resolveLabView } from '@/lib/auth/lab-scope'
 import { todayInBrazil } from '@/lib/ss-tracker/dates'
 import { loadTrackerRows } from '@/lib/ss-tracker/load'
@@ -25,7 +25,8 @@ export async function GET(request: NextRequest) {
     const supabase = await createClient()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
     if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if (!(await isInternalStaff(supabase as any, user.id))) {
+    // Spec §9: internal lab users with view_samples, as the menu shows the page.
+    if (!(await canViewSamples(supabase as any, user.id))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 

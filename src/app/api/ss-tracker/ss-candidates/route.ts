@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase-server'
-import { isInternalStaff } from '@/lib/auth/sample-access'
+import { canViewSamples } from '@/lib/auth/sample-access'
 import { loadLabScope, readsAllLabs, resolveLabView } from '@/lib/auth/lab-scope'
 import { todayInBrazil } from '@/lib/ss-tracker/dates'
 import { loadTrackerRows } from '@/lib/ss-tracker/load'
@@ -18,7 +18,7 @@ const admin = () =>
  * GET /api/ss-tracker/ss-candidates?rowKey=<key>&lab=<id>
  * The SS samples "Match an SS" offers for one tracker row: live SS of the row's client with no PSS
  * link, in the caller's lab view, newest first, at most 50, each named by certificate number, else
- * container, else the exporter's sample number. Staff only; the row is re-read on the server, so a
+ * container, else the exporter's sample number. Internal lab users with view_samples only; the row is re-read on the server, so a
  * row key of a lab the caller cannot see is unknown. Matching itself is PATCH /api/ss-tracker/row.
  */
 export async function GET(request: NextRequest) {
@@ -26,7 +26,8 @@ export async function GET(request: NextRequest) {
     const supabase = await createClient()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
     if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if (!(await isInternalStaff(supabase as any, user.id))) {
+    // Spec §9: internal lab users with view_samples, as the menu shows the page.
+    if (!(await canViewSamples(supabase as any, user.id))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
