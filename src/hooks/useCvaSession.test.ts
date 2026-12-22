@@ -175,7 +175,16 @@ describe('useCvaSession score lock', () => {
     const { result } = renderHook(() => useCvaSession('sess-1'))
     await waitFor(() => expect(result.current.ready).toBe(true))
     expect(result.current.lockOf('s1')).toBeNull()
-    act(() => { result.current.setRoast({ level: 5 } as any) })
+    // Run the 700 ms autosave debounce on fake time: on real time it ate most
+    // of waitFor's 1000 ms budget and the test flaked under load.
+    vi.useFakeTimers()
+    try {
+      act(() => { result.current.setRoast({ level: 5 } as any) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(puts()).toHaveLength(1)
     await waitFor(() => expect(result.current.lockOf('s1')).toEqual({ locked: true, message: lockedMsg }))
   })
 })
