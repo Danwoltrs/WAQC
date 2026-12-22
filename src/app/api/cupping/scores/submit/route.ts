@@ -5,6 +5,7 @@ import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { getPendingSamplesForCupper } from '@/lib/queries/cupping-assignments'
 import { invalidateCertificatePdf } from '@/lib/certificate-storage'
 import { pinLotSpec } from '@/lib/quality-spec/lot-spec'
+import { cvaSampleIds } from '@/lib/cupping-protocol-scope'
 
 // Create admin client with service role key (bypasses RLS)
 const supabaseAdmin = createSupabaseClient(
@@ -64,10 +65,31 @@ export async function POST(request: NextRequest) {
 
     console.log(`Submitting ${scores.length} validated cupping cards from user ${user.id} via ${entryMethod}`)
 
+    // A specialty lot is scored on the CVA screen only: commodity rows, a
+    // handwritten session or the OCR lock on it would shut that screen. One
+    // check for the whole batch, before any write; it fails closed.
+    let specialty: Set<string>
+    try {
+      const sampleIds = [...new Set(scores.map((card) => card.sample_id).filter((id) => typeof id === 'string' && id))]
+      specialty = await cvaSampleIds(supabaseAdmin, sampleIds)
+    } catch (error) {
+      console.error('Specialty check failed:', error)
+      return NextResponse.json({ error: 'Could not check the lots' }, { status: 500 })
+    }
+
     // Process each validated card
     const results = []
 
     for (const card of scores) {
+      if (specialty.has(card.sample_id)) {
+        results.push({
+          sample_id: card.sample_id,
+          success: false,
+          error: 'Specialty lot: score it on the CVA screen.',
+        })
+        continue
+      }
+
       // Verify sample exists and is not deleted
       const { data: sample, error: sampleError } = await supabase
         .from('samples')

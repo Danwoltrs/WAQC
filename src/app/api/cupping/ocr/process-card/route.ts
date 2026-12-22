@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase-server'
-import { excludeCvaSessions } from '@/lib/cupping-protocol-scope'
+import { createClient as createServiceClient } from '@supabase/supabase-js'
+import { cvaSampleIds, excludeCvaSessions } from '@/lib/cupping-protocol-scope'
 import { generateWithFallback } from '@/lib/gemini'
 import jsQR from 'jsqr'
 import sharp from 'sharp'
@@ -9,6 +10,14 @@ import { resolveSampleSpecs } from '@/lib/quality-spec/resolve'
 
 // Allow up to 60 seconds for Gemini processing
 export const maxDuration = 60
+
+// The specialty check walks sample -> quality -> template. Under RLS a hidden
+// quality or template row reads as "not specialty", so it runs as service role.
+const admin = createServiceClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  { auth: { autoRefreshToken: false, persistSession: false } }
+)
 
 /**
  * POST /api/cupping/ocr/process-card
@@ -106,6 +115,21 @@ export async function POST(request: NextRequest) {
         error: 'Sample not found',
         message: 'The sample on this card was not found.'
       }, { status: 404 })
+    }
+
+    // A specialty lot is scored on the CVA screen only. Its Affective paper
+    // forms carry the lot link QR, so the lot is identified here (by QR or by
+    // the header-text fallback above); refuse it before any score is read.
+    // Fails closed: a check that cannot be read refuses too.
+    let specialty: Set<string>
+    try {
+      specialty = await cvaSampleIds(admin, [sample.id])
+    } catch (error) {
+      console.error('[OCR] Specialty check failed:', error)
+      return NextResponse.json({ error: 'Could not check the lot' }, { status: 503 })
+    }
+    if (specialty.has(sample.id)) {
+      return NextResponse.json({ error: 'Specialty lot: score it on the CVA screen.' }, { status: 422 })
     }
 
     // Step 3: Fetch assigned cuppers
