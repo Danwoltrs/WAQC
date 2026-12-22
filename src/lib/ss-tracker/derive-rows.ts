@@ -5,7 +5,7 @@
 import { MILESTONE_LABEL, normalizeContainerNr } from '@/lib/portal/portal-containers'
 import { addDays, daysBetween, monthEnd, monthKey, toBrazilDate } from './dates'
 import type { ContractIn, LegIn, PssIn, SsIn, StateIn, TrackerInput } from './input'
-import { contractKeyOf, pickShipperId, rowKeyOf } from './keys'
+import { contractKeyOf, normalizeContractNr, pickShipperId, rowKeyOf } from './keys'
 import { LAUNCH_DATE, LOGISTICS_ASK_DAYS, NO_LEG_GRACE_DAYS, type FinishReason, type PssHistoryItem, type SsRow } from './types'
 
 export interface BaseRow extends Omit<SsRow, 'requests' | 'nextNth' | 'tab' | 'stuffing' | 'nextStep' | 'closedReason'> {
@@ -18,6 +18,7 @@ type Shared = Pick<BaseRow,
   | 'clientRef' | 'sellerRef' | 'quality' | 'shipperId' | 'shipperName' | 'bags' | 'pss' | 'approvedOnNth'>
 /** One row of a contract: its sys leg (none for a contract without legs), its containers, the SS it expects. */
 interface Slot { leg: LegIn | null; containers: string[]; expected: number }
+type Numbered = Pick<PssIn, 'client_id' | 'buyer_contract_nr' | 'qc_client_contract_nr' | 'wolthers_contract_nr'>
 
 const OPEN: Finish = { finished: null, finishedOn: null }
 const SAILED_MILESTONES = new Set(['loaded_on_vessel', 'departed_awaiting_docs'])
@@ -33,38 +34,79 @@ const done = (finished: FinishReason, finishedOn: string): Finish => ({ finished
 const containerParts = (v: string | null): string[] => (v ?? '').split('/').map(normalizeContainerNr).filter(Boolean)
 
 export function buildBaseRows(input: TrackerInput): BaseRow[] {
-  const groups = groupByContract(input.pss)
-  const ssByGroup = matchSs(input.ss, groups)
+  const aliases = contractAliases(input.pss)
+  const groups = groupByContract(input.pss, aliases)
+  const ssByGroup = matchSs(input.ss, groups, aliases)
   const legsByContract = new Map<string, LegIn[]>()
   for (const leg of input.legs) legsByContract.set(leg.contract_id, [...(legsByContract.get(leg.contract_id) ?? []), leg])
   return [...groups].flatMap(([key, members]) =>
     contractRows(input, key, members, ssByGroup.get(key) ?? [], legsByContract))
 }
 
-/** Live PSS rows per contract key, oldest first. Rows without a key belong to no contract. */
-function groupByContract(pss: PssIn[]): Map<string, PssIn[]> {
+/** `n:<client>:<NR>` for every contract number a sample carries. */
+function numberForms(s: Numbered): string[] {
+  if (!s.client_id) return []
+  const nrs = [s.buyer_contract_nr, s.qc_client_contract_nr, s.wolthers_contract_nr].map(normalizeContractNr)
+  return [...new Set(nrs.filter((nr): nr is string => nr != null).map(nr => `n:${s.client_id}:${nr}`))]
+}
+
+/**
+ * Client + number → the sys contract (`c:<id>`) a PSS with that number is linked to. A number two sys
+ * contracts share is left out: it cannot say which contract a sample without the link belongs to.
+ */
+function contractAliases(pss: PssIn[]): Map<string, string> {
+  const seen = new Map<string, string | null>()
+  for (const p of pss) {
+    if (!p.contract_id) continue
+    const target = `c:${p.contract_id}`
+    for (const form of numberForms(p)) {
+      const prev = seen.get(form)
+      seen.set(form, prev === undefined || prev === target ? target : null)
+    }
+  }
+  return new Map([...seen].filter((e): e is [string, string] => e[1] != null))
+}
+
+/** The first of a sample's number keys (its own key first) that names a sys contract. */
+function aliasOf(own: string, s: Numbered, aliases: Map<string, string>): string | undefined {
+  for (const form of [own, ...numberForms(s)]) {
+    const target = aliases.get(form)
+    if (target) return target
+  }
+  return undefined
+}
+
+/** Live PSS rows per contract, oldest first. A PSS without a sys contract joins the one carrying its number. */
+function groupByContract(pss: PssIn[], aliases: Map<string, string>): Map<string, PssIn[]> {
   const groups = new Map<string, PssIn[]>()
   for (const p of pss) {
-    const key = contractKeyOf(p)
-    if (key) groups.set(key, [...(groups.get(key) ?? []), p])
+    const own = contractKeyOf(p)
+    if (!own) continue
+    const key = p.contract_id ? own : aliasOf(own, p, aliases) ?? own
+    groups.set(key, [...(groups.get(key) ?? []), p])
   }
   for (const members of groups.values()) members.sort((a, b) => byTime(a.created_at, b.created_at))
   return groups
 }
 
 /** Each SS counts for one contract at most: its PSS link, else its sys contract, else client + contract number. */
-function matchSs(ss: SsIn[], groups: Map<string, PssIn[]>): Map<string, SsIn[]> {
+function matchSs(ss: SsIn[], groups: Map<string, PssIn[]>, aliases: Map<string, string>): Map<string, SsIn[]> {
   const groupOfPss = new Map<string, string>()
   for (const [key, members] of groups) for (const p of members) groupOfPss.set(p.id, key)
   const out = new Map<string, SsIn[]>()
   for (const s of ss) {
-    const viaLink = s.linked_pss_sample_id ? groupOfPss.get(s.linked_pss_sample_id) : undefined
-    // contractKeyOf is the sys contract when the SS has one, else the client + contract number.
-    const own = contractKeyOf(s)
-    const key = viaLink ?? (own && groups.has(own) ? own : undefined)
+    const key = (s.linked_pss_sample_id ? groupOfPss.get(s.linked_pss_sample_id) : undefined) ?? ssGroupByContract(s, groups, aliases)
     if (key) out.set(key, [...(out.get(key) ?? []), s])
   }
   return out
+}
+
+function ssGroupByContract(s: SsIn, groups: Map<string, PssIn[]>, aliases: Map<string, string>): string | undefined {
+  // contractKeyOf is the sys contract when the SS has one, else the client + contract number.
+  const own = contractKeyOf(s)
+  if (!own) return undefined
+  if (groups.has(own)) return own
+  return s.contract_id ? undefined : aliasOf(own, s, aliases)
 }
 
 /** The approved PSS: certified, not rejected, the latest decision. */
@@ -84,7 +126,9 @@ function contractRows(
   const pss = approvedOf(members, input.certs)
   const approvedOn = pss ? day(input.certs.get(pss.id)!.issued_at) : null
   if (!pss || !approvedOn || approvedOn < LAUNCH_DATE) return []
-  const contract = pss.contract_id ? input.contracts.get(pss.contract_id) ?? null : null
+  // The group's sys contract: the approved PSS may be one that joined it by number, without the link.
+  const contractId = key.startsWith('c:') ? key.slice(2) : null
+  const contract = contractId ? input.contracts.get(contractId) ?? null : null
   const legs = contract ? sortLegs(legsByContract.get(contract.id) ?? []) : []
   const tracked = input.trackedClientLabs.has(`${pss.client_id}|${pss.laboratory_id}`)
   if (!tracked && !legs.some(l => l.ss_required)) return []
@@ -250,7 +294,8 @@ function finishOf(
   if (state?.kept_open_at) return OPEN
   const { leg } = slot
   if (leg) {
-    return sailed(leg, today) ? done('sailed_without_ss', day(leg.etd_actual ?? leg.transport_milestone_at) ?? today) : OPEN
+    const sailedOn = day(leg.etd_actual ?? leg.transport_milestone_at ?? leg.etd) ?? today
+    return sailed(leg, today) ? done('sailed_without_ss', sailedOn) : OPEN
   }
   const month = monthKey(shipMonth)
   if (!month) return OPEN

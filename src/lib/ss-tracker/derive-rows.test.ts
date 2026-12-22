@@ -92,6 +92,47 @@ describe('buildBaseRows', () => {
     expect(rows[0].pss).toHaveLength(2)
   })
 
+  it('joins a PSS without a sys contract to the sys contract carrying its number', () => {
+    const rejectedFirst = pss({ id: 'p1', contract_id: null, qc_client_contract_nr: null, created_at: '2026-11-02T12:00:00Z' })
+    const approvedOnSys = pss({ id: 'p2', qc_client_contract_nr: null, created_at: '2026-11-09T12:00:00Z' })
+    const certs = certMap(cert('p1', { is_rejected: true, certificate_number: 'R-SAG-011986/26' }), cert('p2'))
+    const rows = buildBaseRows(fixture({ pss: [rejectedFirst, approvedOnSys], certs }))
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ rowKey: 'c:k1|none', approvedOnNth: 2, pssSampleId: 'p2', linkedToSys: true })
+    expect(rows[0].pss.map(p => p.certificateNumber)).toEqual(['R-SAG-011986/26', 'SAG-011995/26'])
+
+    // the approved one without the link still shows the sys contract
+    const flipped = certMap(cert('p1'), cert('p2', { is_rejected: true, certificate_number: 'R-SAG-011990/26' }))
+    const [row] = buildBaseRows(fixture({ pss: [rejectedFirst, approvedOnSys], certs: flipped, legs: [leg('l1')] }))
+    expect(row).toMatchObject({ rowKey: 'c:k1|l1', pssSampleId: 'p1', approvedOnNth: 1, linkedToSys: true })
+  })
+
+  it('counts an SS carrying only the buyer number of a sys contract', () => {
+    const onSys = pss({ buyer_contract_nr: 'PO-4711', qc_client_contract_nr: null })
+    const loose = ss('s1', { linked_pss_sample_id: null, contract_id: null, buyer_contract_nr: 'po-4711 ' })
+    const [row] = buildBaseRows(fixture({ pss: [onSys], ss: [loose] }))
+    expect(row.ssReceived).toBe(1)
+    expect(row.finished).toBe('received')
+  })
+
+  it('does not join on a number that two sys contracts share', () => {
+    const shared = { qc_client_contract_nr: null, wolthers_contract_nr: '43163/26' }
+    const list = [
+      pss({ id: 'p1', contract_id: 'k1', ...shared }),
+      pss({ id: 'p2', contract_id: 'k2', ...shared }),
+      pss({ id: 'p3', contract_id: null, ...shared }),
+    ]
+    const rows = buildBaseRows(fixture({
+      pss: list,
+      certs: certMap(cert('p1'), cert('p2'), cert('p3')),
+      contracts: byId(contract(), contract({ id: 'k2' })),
+      ss: [ss('s1', { linked_pss_sample_id: null, wolthers_contract_nr: '43163/26' })],
+    }))
+    expect(rows.map(r => [r.rowKey, r.pss.length, r.ssReceived])).toEqual([
+      ['c:k1|none', 1, 0], ['c:k2|none', 1, 0], ['n:cl1:43163/26|none', 1, 1],
+    ])
+  })
+
   it('history lists rejected PSS first and says approved on the 3rd sample', () => {
     const list = [
       pss({ id: 'p3', created_at: '2026-11-20T12:00:00Z' }),
@@ -147,7 +188,7 @@ describe('buildBaseRows', () => {
 
   it('matches each SS to one contract only, by its PSS link first', () => {
     const a = pss({ container_count: 5 })
-    const b = pss({ id: 'p2', contract_id: null, buyer_contract_nr: '4500099999', wolthers_contract_nr: null, container_count: 5 })
+    const b = pss({ id: 'p2', contract_id: null, buyer_contract_nr: '4500099999', qc_client_contract_nr: null, wolthers_contract_nr: null, container_count: 5 })
     const list = [
       ss('s1', { linked_pss_sample_id: 'p1', buyer_contract_nr: '4500099999' }), // link wins: A
       ss('s2', { linked_pss_sample_id: null, contract_id: 'k1' }),                // contract: A
@@ -190,8 +231,19 @@ describe('buildBaseRows', () => {
     expect(rows.map(r => [r.finished, r.finishedOn])).toEqual([
       ['sailed_without_ss', '2026-12-12'],
       ['sailed_without_ss', '2026-12-15'],
-      ['sailed_without_ss', '2026-12-21'],
+      ['sailed_without_ss', '2026-12-18'],
       [null, null],
+    ])
+  })
+
+  it('dates a loaded leg without actual dates on its planned ETD', () => {
+    const rows = buildBaseRows(fixture({ legs: [
+      leg('l1', { etd: '2026-12-10', load_status: 'loaded' }),
+      leg('l2', { load_status: 'loaded' }), // no date at all: today
+    ] }))
+    expect(rows.map(r => [r.finished, r.finishedOn])).toEqual([
+      ['sailed_without_ss', '2026-12-10'],
+      ['sailed_without_ss', '2026-12-21'],
     ])
   })
 
