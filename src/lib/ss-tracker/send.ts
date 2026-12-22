@@ -28,7 +28,7 @@ export interface RequestDraft {
   noTaggedContacts: boolean; rowKeys: string[]
 }
 
-export type PickError = 'unknown_row' | 'finished_row' | 'no_shipper' | 'mixed_shippers'
+export type PickError = 'unknown_row' | 'finished_row' | 'no_shipper' | 'mixed_shippers' | 'mixed_labs'
 
 export type RecipientCheck =
   | { to: string[]; cc: string[] }
@@ -70,7 +70,8 @@ function dedupeEmails(list: string[]): string[] {
 
 /**
  * The posted rows, in the tracker's order. Every key must be one of the caller's loaded rows (a key from
- * another lab, or made up, is unknown), still open, and of one shipper.
+ * another lab, or made up, is unknown), still open, of one shipper and of one laboratory: the email's lab
+ * address and the contacts it goes to are the first row's lab's, so two labs never share an email.
  */
 export function pickRows(rows: SsRow[], rowKeys: string[]): { rows: SsRow[] } | { error: PickError } {
   const wanted = new Set(rowKeys)
@@ -80,6 +81,7 @@ export function pickRows(rows: SsRow[], rowKeys: string[]): { rows: SsRow[] } | 
   if (picked.some((r) => r.finished != null)) return { error: 'finished_row' }
   if (picked.some((r) => !r.shipperId)) return { error: 'no_shipper' }
   if (new Set(picked.map((r) => r.shipperId)).size > 1) return { error: 'mixed_shippers' }
+  if (new Set(picked.map((r) => r.laboratoryId)).size > 1) return { error: 'mixed_labs' }
   return { rows: picked }
 }
 

@@ -187,6 +187,29 @@ describe('SsAskDialog', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
+  it('one shipper with rows in two labs gets one email per lab, in the order first ticked', async () => {
+    const rows = [
+      ssRow({ rowKey: 'a', shipperId: 'sh1', shipperName: 'Eisa', laboratoryId: 'lab-santos', contractLabel: '43163/26', clientRef: 'IR1' }),
+      ssRow({ rowKey: 'b', shipperId: 'sh1', shipperName: 'Eisa', laboratoryId: 'lab-bue', contractLabel: '42977/26', clientRef: 'IR2' }),
+      ssRow({ rowKey: 'c', shipperId: 'sh1', shipperName: 'Eisa', laboratoryId: 'lab-santos', contractLabel: '43170/26', clientRef: 'IR3' }),
+    ]
+    const { user, onSent } = setup({ kind: 'send_ss', rowKeys: ['a', 'b', 'c'], rows })
+    await ready()
+    // The row has no lab name, so the title stays the shipper's.
+    expect(screen.getByRole('heading', { name: 'Ask Eisa to send the SS · 1 of 2' })).toBeInTheDocument()
+    expect(posted('preview').map(c => c.body.rowKeys)).toEqual([['a', 'c']])
+
+    await user.click(sendButton())
+    expect(await screen.findByRole('heading', { name: 'Ask Eisa to send the SS · 2 of 2' })).toBeInTheDocument()
+    await ready()
+    // A new composer for the second lab: its own preview and To, not the first one's.
+    expect(posted('preview').map(c => c.body.rowKeys)).toEqual([['a', 'c'], ['b']])
+    expect(posted('preview')[1].body).toEqual({ action: 'preview', kind: 'send_ss', rowKeys: ['b'] })
+    await user.click(sendButton())
+    await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1))
+    expect(posted('send').map(c => c.body.rowKeys)).toEqual([['a', 'c'], ['b']])
+  })
+
   it('switching to PT asks for a new preview with lang pt', async () => {
     const { user } = setup()
     await ready()
@@ -274,6 +297,13 @@ describe('SsAskDialog', () => {
     await user.click(sendButton())
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('The list changed. Close and try again.'))
 
+    fetchMock.mockImplementationOnce(async () => json({ error: 'Graph answered 503' }, 502))
+    await user.click(sendButton())
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Email not sent: Graph answered 503'))
+    fetchMock.mockImplementationOnce(async () => json({ error: 'mixed_labs' }, 400))
+    await user.click(sendButton())
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('The list changed. Close and try again.'))
+
     fetchMock.mockImplementationOnce(async () => json({ error: 'invalid_address', addresses: ['x@y', 'z'] }, 400))
     await user.click(sendButton())
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Check the addresses: x@y, z'))
@@ -281,7 +311,7 @@ describe('SsAskDialog', () => {
     fetchMock.mockImplementationOnce(async () => json({ error: 'This laboratory can be viewed from here, not changed' }, 403))
     await user.click(sendButton())
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('This laboratory can be viewed from here, not changed'))
-    expect(posted('send')).toHaveLength(4)
+    expect(posted('send')).toHaveLength(6)
   })
 
   it('a preview that fails says why, keeps Send off, and is asked again only on Try again', async () => {

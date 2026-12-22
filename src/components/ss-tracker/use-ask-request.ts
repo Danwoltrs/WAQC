@@ -12,7 +12,7 @@ export type AskLang = 'en' | 'pt'
 export const REPREVIEW_MS = 400
 
 const LIST_CHANGED = 'The list changed. Close and try again.'
-const PICK_ERRORS = new Set(['mixed_shippers', 'unknown_row', 'finished_row', 'no_shipper'])
+const PICK_ERRORS = new Set(['mixed_shippers', 'mixed_labs', 'unknown_row', 'finished_row', 'no_shipper'])
 
 /** What the sender reads when POST /api/ss-tracker/requests says no. */
 export function requestErrorText(status: number, body: unknown, fallback: string): string {

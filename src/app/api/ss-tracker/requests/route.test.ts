@@ -129,6 +129,16 @@ describe('POST /api/ss-tracker/requests', () => {
     expect(sendMail).not.toHaveBeenCalled()
   })
 
+  it('400 mixed_labs when rows of two laboratories are posted, before anything is drafted or sent', async () => {
+    state.scope = { ownLabId: null, isGlobal: true, isHq: true }
+    state.rows = [row('r1'), row('r2', { laboratoryId: 'lab-bue', pssSampleId: 'p-bue' })]
+    const res = await post(sendBody({ kind: 'send_ss', rowKeys: ['r1', 'r2'] }))
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'mixed_labs' })
+    expect(sendMail).not.toHaveBeenCalled()
+    expect(state.db.inserts).toEqual([])
+  })
+
   it('a confined lab reads its own rows only: another lab\'s row key is unknown to it', async () => {
     state.scope = { ownLabId: 'lab-bue', isGlobal: false, isHq: false }
     state.rows = [row('c:k7|leg-7', { laboratoryId: 'lab-bue', pssSampleId: 'p-bue' })]

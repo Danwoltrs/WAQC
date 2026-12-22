@@ -92,6 +92,13 @@ describe('pickRows', () => {
   it('refuses rows of two shippers', () => {
     expect(pickRows(rows, ['r1', 'r3'])).toEqual({ error: 'mixed_shippers' })
   })
+
+  it('refuses rows of two laboratories: the lab address and contacts are one lab\'s', () => {
+    const bue = ssRow('r6', { laboratoryId: 'lab-bue', pssSampleId: 'p-bue' })
+    expect(pickRows([...rows, bue], ['r1', 'r6'])).toEqual({ error: 'mixed_labs' })
+    expect(pickRows([...rows, ssRow('r7', { laboratoryId: null })], ['r1', 'r7'])).toEqual({ error: 'mixed_labs' })
+    expect(pickRows([...rows, bue], ['r6'])).toEqual({ rows: [bue] })
+  })
 })
 
 describe('cleanRecipients', () => {

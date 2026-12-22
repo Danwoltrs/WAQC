@@ -27,7 +27,8 @@ interface Props {
   onSent: () => void
 }
 
-interface AskGroup { shipperId: string; shipperName: string; rows: SsRow[] }
+/** One email: one shipper's rows of one laboratory (the server refuses two labs in one email). */
+interface AskGroup { key: string; shipperId: string; shipperName: string; rows: SsRow[] }
 interface AskPlan { groups: AskGroup[]; finishedLeftOut: number; noShipperLeftOut: number }
 
 const LANGS: { value: AskLang; label: string }[] = [{ value: 'en', label: 'EN' }, { value: 'pt', label: 'PT' }]
@@ -36,22 +37,24 @@ const MUTED_CHIP = `${CHIP} bg-muted text-muted-foreground`
 const URGENT_CHIP = `${CHIP} border border-red-200 bg-red-100 text-red-700 dark:border-red-900/60 dark:bg-red-900/30 dark:text-red-300`
 
 /**
- * One email per shipper: the ticked rows that are still open, grouped by shipper in the order first
- * ticked. A finished row, or one no longer on the page, is left out, as is a row with no shipper.
+ * One email per shipper and laboratory: the ticked rows that are still open, grouped by shipper and lab
+ * in the order first ticked. A finished row, or one no longer on the page, is left out, as is a row with
+ * no shipper. The title names the shipper only: a row carries no lab name.
  */
 function planAsk(rowKeys: string[], rows: SsRow[]): AskPlan {
   const byKey = new Map(rows.map((r) => [r.rowKey, r]))
   const groups = new Map<string, AskGroup>()
   let finishedLeftOut = 0
   let noShipperLeftOut = 0
-  for (const key of new Set(rowKeys)) {
-    const row = byKey.get(key)
+  for (const rowKey of new Set(rowKeys)) {
+    const row = byKey.get(rowKey)
     if (!row || row.finished != null) finishedLeftOut++
     else if (!row.shipperId) noShipperLeftOut++
     else {
-      const group = groups.get(row.shipperId) ?? { shipperId: row.shipperId, shipperName: row.shipperName, rows: [] }
+      const key = `${row.shipperId}|${row.laboratoryId ?? ''}`
+      const group = groups.get(key) ?? { key, shipperId: row.shipperId, shipperName: row.shipperName, rows: [] }
       group.rows.push(row)
-      groups.set(row.shipperId, group)
+      groups.set(key, group)
     }
   }
   return { groups: [...groups.values()], finishedLeftOut, noShipperLeftOut }
@@ -84,8 +87,8 @@ const inList = (list: string[], email: string) => list.some((e) => e.toLowerCase
 
 /**
  * The request composer: asks a shipper for the stuffing date, or to send the SS, for the ticked rows.
- * Rows of several shippers are asked one shipper after the other (`1 of 2`). Each email is previewed
- * by the server, which also sends it from the QC mailbox, head office copied.
+ * Rows of several shippers (or of one shipper in two labs) are asked one email after the other (`1 of 2`).
+ * Each email is previewed by the server, which also sends it from the QC mailbox, head office copied.
  */
 export function SsAskDialog({ open, ...rest }: Props) {
   // Mounted on open: every opening starts a new walk from the rows ticked now.
@@ -118,7 +121,7 @@ function AskWalk({ kind, rowKeys, rows, lab, onClose, onSent }: Omit<Props, 'ope
       >
         {group ? (
           <AskShipper
-            key={group.shipperId}
+            key={group.key}
             group={group}
             kind={kind}
             lab={lab}
