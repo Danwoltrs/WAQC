@@ -78,6 +78,8 @@ export interface DecidedLot {
   rejected: boolean
   /** The worst reason, on a rejected lot. */
   reason: RejectionReasonKey | null
+  /** Every reason the lot failed, worst first; empty when approved. */
+  reasons: RejectionReasonKey[]
   bags: number
   contracts: string[]
 }
@@ -107,6 +109,7 @@ export function buildDecidedLots(members: LotMember[], certificates: LotCertific
     if (certs.length === 0) continue
     // The newest certificate of the lab unit carries the lot's verdict.
     const verdict = certs.filter((c) => c.sampleId === unit.id).at(-1) ?? certs[0]
+    const reasons = verdict.isRejected ? classifyRejection(verdict.violations).reasons : []
     out.push({
       lotId,
       certificateSampleId: verdict.sampleId,
@@ -120,7 +123,8 @@ export function buildDecidedLots(members: LotMember[], certificates: LotCertific
       receivedAt: unit.createdAt,
       decidedAt: certs[0].createdAt,
       rejected: verdict.isRejected,
-      reason: verdict.isRejected ? classifyRejection(verdict.violations).worst : null,
+      reason: reasons[0] ?? null,
+      reasons,
       bags: rows.reduce((n, r) => n + (r.bags60 ?? 0), 0),
       contracts: [...new Set(rows.map((r) => r.wolthersNr?.trim()).filter((v): v is string => !!v))],
     })

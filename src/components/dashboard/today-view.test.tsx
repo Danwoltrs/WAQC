@@ -12,13 +12,21 @@ import { TodayView } from './today-view'
 const lot = (i: number, over: Partial<OpenLotRow> = {}): OpenLotRow => ({
   id: `id-${i}`, label: `SMP ${i}`, sampleType: 'pss', client: 'Ahold', quality: 'NY 2/3', seller: 'Eisa', stage: 'cup', nextStep: 'Cupping, 1 of 3 done', waitingDays: 1, ...over,
 })
+const outcome = (decided: number, rejected: number) => ({ decided, rejected, approved: decided - rejected, approvalRate: decided ? Math.round(((decided - rejected) / decided) * 100) : null, medianDays: 1.2 })
+const decidedLot = (id: string, onDay: string, rejected = false) => ({ lotId: id, certificateSampleId: id, label: id, sampleType: 'pss', client: 'Ahold', quality: 'NY 2/3', seller: 'Eisa', rejected, reason: rejected ? 'Moisture' : null, day: onDay })
+const recent = {
+  decided: [decidedLot('W1', '2026-12-18'), decidedLot('W2', '2026-12-15', true), decidedLot('M1', '2026-12-14'), decidedLot('M2', '2026-11-22')],
+  week: { days: [{ week: '2026-12-15', approved: 0, rejected: 1 }, { week: '2026-12-21', approved: 0, rejected: 0 }], now: outcome(2, 1), before: outcome(5, 0) },
+  month: { days: [{ week: '2026-11-22', approved: 1, rejected: 0 }, { week: '2026-12-21', approved: 0, rejected: 0 }], now: outcome(4, 1), before: outcome(0, 0) },
+}
 const day = (over: Partial<TodayData> = {}): TodayData => ({
   lab: { id: 'santos', city: 'Santos' }, date: '2026-12-21', readOnly: false, canSeeAllLabs: true,
   open: { ok: true, data: [lot(1, { stage: 'assign', nextStep: 'Assign cuppers', waitingDays: 6 }), ...Array.from({ length: 22 }, (_, i) => lot(i + 2))] },
   decidedToday: { ok: true, data: [
-    { lotId: 'd1', certificateSampleId: 'd1', label: 'BR-037789/26', sampleType: 'pss', client: 'Dunkin', quality: 'Fine Cup', seller: 'Cooxupé', rejected: false, reason: null },
-    { lotId: 'd2', certificateSampleId: 'd2', label: 'R-SAK-012047/26', sampleType: 'pss', client: 'Ahold', quality: 'NY 2/3', seller: 'Eisa', rejected: true, reason: 'Quakers' },
+    { lotId: 'd1', certificateSampleId: 'd1', label: 'BR-037789/26', sampleType: 'pss', client: 'Dunkin', quality: 'Fine Cup', seller: 'Cooxupé', rejected: false, reason: null, day: '2026-12-21' },
+    { lotId: 'd2', certificateSampleId: 'd2', label: 'R-SAK-012047/26', sampleType: 'pss', client: 'Ahold', quality: 'NY 2/3', seller: 'Eisa', rejected: true, reason: 'Quakers', day: '2026-12-21' },
   ] },
+  recent: { ok: true, data: recent },
   toSend: { ok: true, data: { waitingDays: [3, 0] } }, tins: { ok: true, data: 0 }, syncIssues: { ok: true, data: 0 }, rejectedPss: { ok: true, data: [] }, standby: null,
   weeks: { ok: true, data: { weeks: [{ week: '2026-12-14', approved: 30, rejected: 2 }, { week: '2026-12-21', approved: 6, rejected: 1 }], outcome: { decided: 39, approved: 36, rejected: 3, approvalRate: 92, medianDays: 1.6 }, lotsAWeek: 32 } },
   ...over,
@@ -90,6 +98,51 @@ describe('TodayView', () => {
     expect(within(lots()).queryByText('BR-037789/26')).toBeNull()
     fireEvent.click(stage)
     expect(within(lots()).getByText('SMP 2')).toBeInTheDocument()
+  })
+
+  it('Week and Month change what was decided, and leave the open lots alone', async () => {
+    render(<TodayView labId={null} />)
+    await screen.findByText('SMP 1')
+    fireEvent.click(screen.getByRole('radio', { name: 'Week' }))
+    expect(within(lots()).getByText('Decided in the last 7 days')).toBeInTheDocument()
+    expect(within(lots()).getByText('W1')).toBeInTheDocument()
+    expect(within(lots()).getByText('15 Dec')).toBeInTheDocument()
+    expect(within(lots()).queryByText('M1')).toBeNull()
+    expect(within(lots()).queryByText('BR-037789/26')).toBeNull()
+    expect(within(lots()).getByText('SMP 1')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Decided in 7 days/ })).toHaveTextContent('1 approved, 1 rejected')
+    const card = within(screen.getByRole('region', { name: 'Last 7 days' }))
+    expect(card.getByText('50%')).toBeInTheDocument()
+    expect(card.getByText('The 7 days before: 5 lots, 100% approved')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Month' }))
+    expect(within(lots()).getByText('M2')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Last 30 days' })).getByText('The 30 days before: nothing decided')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Today' }))
+    expect(within(lots()).getByText('BR-037789/26')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Last 12 weeks' })).toBeInTheDocument()
+    expect(calls()).toHaveLength(1)
+  })
+
+  it('a long month shows nine decided lots, then all of them', async () => {
+    const many = Array.from({ length: 30 }, (_, i) => decidedLot(`D${i + 1}`, '2026-12-01'))
+    answer = () => day({ recent: { ok: true, data: { ...recent, decided: many } } })
+    render(<TodayView labId={null} />)
+    await screen.findByText('SMP 1')
+    fireEvent.click(screen.getByRole('radio', { name: 'Month' }))
+    expect(screen.queryByText('D10')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 30' }))
+    expect(screen.getByText('D30')).toBeInTheDocument()
+  })
+
+  it('Week works on another laboratory too, and says when it could not load', async () => {
+    answer = () => day({ readOnly: true, lab: { id: 'bun', city: 'Buenaventura' }, recent: { ok: false } })
+    render(<TodayView labId="bun" />)
+    await screen.findByText('View only')
+    fireEvent.click(screen.getByRole('radio', { name: 'Week' }))
+    expect(within(lots()).getByText('Could not load the decided lots.')).toBeInTheDocument()
+    expect(screen.getByText('Could not load the last 7 days.')).toBeInTheDocument()
   })
 
   it('leaves zero rows out of the closing list, and names a single rejected PSS', async () => {

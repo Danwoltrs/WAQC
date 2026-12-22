@@ -1,47 +1,55 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { PageHeader } from '@/components/layout/page-header'
 import { Segmented } from '@/components/ui/segmented'
-import type { AllLabsData } from '@/lib/dashboard/all-labs'
+import type { AllLabsData, ClientResult } from '@/lib/dashboard/all-labs'
 import type { AllLabsPeriod } from '@/lib/dashboard/periods'
 import { cn } from '@/lib/utils'
+import { ClientPanel } from './client-panel'
 import { CouldNotLoad, durationText, FirstLoad, PANEL, percentText } from './parts'
+import { ApprovalBar, count, HEAD, NUMBER, Reasons, TITLE, TotalsStrip } from './result-parts'
 import { useDashboardData } from './use-dashboard-data'
-import { REJECTED_FILL, WeeksChart } from './weeks-chart'
+import { WeeksChart } from './weeks-chart'
 
 const PERIODS: Array<{ value: AllLabsPeriod; label: string }> = [
   { value: '4w', label: '4 weeks' },
   { value: '12w', label: '12 weeks' },
   { value: 'year', label: 'Year' },
 ]
+const PERIOD_TEXT: Record<AllLabsPeriod, string> = { '4w': 'Last 4 weeks', '12w': 'Last 12 weeks', year: 'This year' }
 const BEFORE: Record<AllLabsPeriod, string> = {
   '4w': 'in the 4 weeks before',
   '12w': 'in the 12 weeks before',
   year: 'by this day last year',
 }
 
-/** Approval under this is worth a look. */
-const LOW_APPROVAL = 80
 /** A middle value over this many days, received to certificate, is slow. */
 const SLOW_DAYS = 3
 
-const TITLE = 'text-sm font-semibold'
-const HEAD = 'h-[30px] px-2 font-medium text-muted-foreground'
-const NUMBER = 'px-2 text-right tabular-nums'
-const count = (n: number) => n.toLocaleString('en-US')
+/** Lots without a client share one row. */
+const keyOf = (c: { id: string | null }) => c.id ?? 'none'
 
 export function AllLabsView({ ownLabId }: { ownLabId: string }) {
-  const [period, setPeriod] = useState<AllLabsPeriod>('12w')
+  // In the address, so that coming back from a certificate lands on the same view.
+  const params = useSearchParams()
+  const [period, setPeriod] = useState<AllLabsPeriod>(() => PERIODS.find((p) => p.value === params?.get('period'))?.value ?? '12w')
+  const [clientKey, setClientKey] = useState<string | null>(() => params?.get('client') ?? null)
+  useEffect(() => {
+    const query = new URLSearchParams({ period, ...(clientKey && { client: clientKey }) })
+    window.history.replaceState(null, '', `?${query}`)
+  }, [period, clientKey])
   const { data, error, reload } = useDashboardData<AllLabsData>(`/api/dashboard/all-labs?period=${period}`)
+  const client = clientKey && data?.clients.find((c) => keyOf(c) === clientKey)
 
   return (
     <>
       <PageHeader
         back={{ label: 'Back to the dashboard', href: '/' }}
         crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'All labs' }]}
-        actions={<Segmented value={period} onValueChange={setPeriod} options={PERIODS} aria-label="Period" />}
+        actions={<Segmented value={period} onValueChange={(next) => { setPeriod(next); setClientKey(null) }} options={PERIODS} aria-label="Period" />}
       />
       <div className="space-y-4 p-4 sm:px-6">
         {!data ? (
@@ -50,15 +58,21 @@ export function AllLabsView({ ownLabId }: { ownLabId: string }) {
           <>
             {error && <CouldNotLoad what="Could not refresh. These numbers may be out of date." onRetry={reload} className={PANEL} />}
             <Totals data={data} />
-            <div className="grid items-start gap-4 xl:grid-cols-[3fr_2fr]">
-              <section aria-label="Lots decided per week" className={cn(PANEL, 'min-w-0 px-4 pb-3.5 pt-3')}>
-                <h2 className={cn(TITLE, 'mb-1')}>Lots decided per week</h2>
-                <WeeksChart key={data.period} weeks={data.weeks} size="large" />
-              </section>
-              <Laboratories labs={data.labs} ownLabId={ownLabId} />
-              <Clients clients={data.clients} />
-              <Reasons reasons={data.reasons} />
+            {/* Two columns side by side; below that, one column in the order given. */}
+            <div className="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start">
+              <div className="contents xl:flex xl:flex-col xl:gap-4">
+                <section aria-label="Lots decided per week" className={cn(PANEL, 'order-1 min-w-0 px-4 pb-3.5 pt-3')}>
+                  <h2 className={cn(TITLE, 'mb-1')}>Lots decided per week</h2>
+                  <WeeksChart key={data.period} weeks={data.weeks} size="large" />
+                </section>
+                <div className="order-3 min-w-0"><Clients clients={data.clients} onOpen={(c) => setClientKey(keyOf(c))} /></div>
+              </div>
+              <div className="contents xl:flex xl:flex-col xl:gap-4">
+                <div className="order-2 min-w-0"><Laboratories labs={data.labs} ownLabId={ownLabId} /></div>
+                <div className="order-4 min-w-0"><Reasons reasons={data.reasons} /></div>
+              </div>
             </div>
+            {client && <ClientPanel client={client} period={PERIOD_TEXT[data.period]} before={BEFORE[data.period]} onClose={() => setClientKey(null)} />}
           </>
         )}
       </div>
@@ -74,19 +88,7 @@ function Totals({ data }: { data: AllLabsData }) {
     { name: 'Approved', value: percentText(now.approvalRate), note: before.approvalRate === null ? 'none before' : `${before.approvalRate}% before` },
     { name: 'Received to certificate', value: durationText(now.medianDays), note: before.medianDays === null ? 'none before' : `${durationText(before.medianDays)} before` },
   ]
-  return (
-    <section aria-label="Totals" className={cn(PANEL, 'grid grid-cols-2 lg:grid-cols-4')}>
-      {totals.map((t) => (
-        <div key={t.name} className="min-w-0 px-4 py-3 shadow-[1px_0_0_hsl(var(--border)),0_1px_0_hsl(var(--border))]">
-          <div className="text-xs font-medium text-muted-foreground">{t.name}</div>
-          <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
-            <span className="text-2xl font-semibold leading-[30px] tabular-nums">{t.value}</span>
-            <span className="text-xs text-muted-foreground">{t.note}</span>
-          </div>
-        </div>
-      ))}
-    </section>
-  )
+  return <TotalsStrip totals={totals} />
 }
 
 function Laboratories({ labs, ownLabId }: { labs: AllLabsData['labs']; ownLabId: string }) {
@@ -122,12 +124,12 @@ function Laboratories({ labs, ownLabId }: { labs: AllLabsData['labs']; ownLabId:
   )
 }
 
-function Clients({ clients }: { clients: AllLabsData['clients'] }) {
+function Clients({ clients, onOpen }: { clients: ClientResult[]; onOpen: (client: ClientResult) => void }) {
   return (
     <section aria-label="Clients" className={cn(PANEL, 'min-w-0')}>
       <div className="flex flex-wrap items-baseline gap-2 border-b px-4 py-2.5">
         <h2 className={TITLE}>Clients</h2>
-        {clients.length > 0 && <span className="text-xs text-muted-foreground">lowest approval first</span>}
+        {clients.length > 0 && <span className="text-xs text-muted-foreground">lowest approval first, click one for its suppliers and rejections</span>}
       </div>
       {clients.length === 0 ? (
         <p className="p-4 text-xs text-muted-foreground">Nothing decided in this period</p>
@@ -144,55 +146,21 @@ function Clients({ clients }: { clients: AllLabsData['clients'] }) {
           </thead>
           <tbody>
             {clients.map((c) => (
-              <tr key={c.id ?? 'none'} className="h-[33px] border-b last:border-b-0 hover:bg-accent">
-                <td className="truncate px-2 pl-4 font-semibold" title={c.name}>{c.name}</td>
+              <tr key={keyOf(c)} onClick={() => onOpen(c)} className="h-[33px] cursor-pointer border-b last:border-b-0 hover:bg-accent">
+                <td className="truncate px-2 pl-4 font-semibold" title={c.name}>
+                  {/* The row takes the click; the button is there for the keyboard. */}
+                  <button type="button" className="rounded-sm hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{c.name}</button>
+                </td>
                 <td className={NUMBER}>{count(c.lots)}</td>
                 <td className={cn(NUMBER, 'max-sm:hidden')}>{count(c.bags)}</td>
                 <td className="px-2 pr-4 sm:pl-5">
-                  <span className="flex items-center gap-2">
-                    <span aria-hidden className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                      <span
-                        data-low={c.approvalRate < LOW_APPROVAL || undefined}
-                        className={cn('block h-full rounded-full', c.approvalRate < LOW_APPROVAL ? REJECTED_FILL : 'bg-muted-foreground/40')}
-                        style={{ width: `${c.approvalRate}%` }}
-                      />
-                    </span>
-                    <span className="w-9 text-right tabular-nums">{c.approvalRate}%</span>
-                  </span>
+                  <ApprovalBar rate={c.approvalRate} />
                 </td>
                 <td className="truncate px-2 text-muted-foreground max-sm:hidden sm:pl-5" title={c.mainReason ?? undefined}>{c.mainReason}</td>
               </tr>
             ))}
           </tbody>
         </table>
-      )}
-    </section>
-  )
-}
-
-function Reasons({ reasons }: { reasons: AllLabsData['reasons'] }) {
-  const total = reasons.reduce((n, r) => n + r.count, 0)
-  const most = Math.max(1, ...reasons.map((r) => r.count))
-  return (
-    <section aria-label="Why lots were rejected" className={cn(PANEL, 'min-w-0 px-4 pb-3.5 pt-3')}>
-      <div className="flex flex-wrap items-baseline gap-2">
-        <h2 className={TITLE}>Why lots were rejected</h2>
-        {total > 0 && <span className="text-xs text-muted-foreground">{count(total)} {total === 1 ? 'lot' : 'lots'}, by worst reason</span>}
-      </div>
-      {total === 0 ? (
-        <p className="mt-2 text-xs text-muted-foreground">No lot was rejected in this period</p>
-      ) : (
-        <ul className="mt-3 space-y-2.5 text-[13px]">
-          {reasons.map((r) => (
-            <li key={r.label} className="grid grid-cols-[120px_minmax(0,1fr)] items-center gap-2.5">
-              <span className="truncate" title={r.label}>{r.label}</span>
-              <span className="flex items-center gap-2 pr-8">
-                <span aria-hidden className="h-3.5 min-w-[3px] rounded-r-[4px] bg-muted-foreground/40" style={{ width: `${(r.count / most) * 100}%` }} />
-                <span className="text-xs tabular-nums">{count(r.count)}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
       )}
     </section>
   )

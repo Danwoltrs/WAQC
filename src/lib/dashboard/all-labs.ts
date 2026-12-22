@@ -4,11 +4,41 @@
  * database rules already let Santos staff see every laboratory.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { reportDay } from '@/lib/reports/periods'
 import { REJECTION_REASONS, reasonLabel, type RejectionReasonKey } from '@/lib/reports/rejection-reasons'
 import { loadDecidedLots, loadUndecidedSamples } from './load-lots'
 import { openStage, outcomeOfLots, type DecidedLot, type Outcome } from './lots'
 import { countByWeek, periodWindows, type AllLabsPeriod, type WeekCount } from './periods'
 import { labCity, type LabRow } from './viewer'
+
+interface Result {
+  name: string
+  lots: number
+  bags: number
+  approvalRate: number
+  mainReason: string | null
+}
+
+export interface ClientResult extends Result {
+  id: string | null
+  before: { lots: number; approvalRate: number | null }
+  /** Lowest approval first. */
+  suppliers: Array<Result & { rejected: number }>
+  reasons: Array<{ label: string; count: number }>
+  /** Newest first. */
+  rejections: Array<{
+    certificateSampleId: string
+    label: string
+    sampleType: string | null
+    seller: string | null
+    quality: string | null
+    lab: string | null
+    /** The Santos day it was decided, YYYY-MM-DD. */
+    day: string
+    /** Every reason, worst first. */
+    reasons: string[]
+  }>
+}
 
 export interface AllLabsData {
   period: AllLabsPeriod
@@ -19,7 +49,7 @@ export interface AllLabsData {
   /** Most decided first. `id` is null for lots without a laboratory. */
   labs: Array<{ id: string | null; city: string; open: number } & Outcome>
   /** Lowest approval first. */
-  clients: Array<{ id: string | null; name: string; lots: number; bags: number; approvalRate: number; mainReason: string | null }>
+  clients: ClientResult[]
   /** Each rejected lot once, under its worst reason; most frequent first. */
   reasons: Array<{ label: string; count: number }>
 }
@@ -42,6 +72,20 @@ function countReasons(lots: DecidedLot[]): Array<{ key: RejectionReasonKey; coun
     .filter((r) => r.count > 0)
     .sort((a, b) => b.count - a.count)
 }
+
+const labelled = (lots: DecidedLot[]) => countReasons(lots).map(({ key, count }) => ({ label: reasonLabel(key), count }))
+
+function resultOf(name: string, lots: DecidedLot[]): Result {
+  return {
+    name,
+    lots: lots.length,
+    bags: Math.round(lots.reduce((n, l) => n + l.bags, 0)),
+    approvalRate: outcomeOfLots(lots).approvalRate ?? 0,
+    mainReason: labelled(lots)[0]?.label ?? null,
+  }
+}
+
+const worstFirst = (a: Result, b: Result) => a.approvalRate - b.approvalRate || b.lots - a.lots || a.name.localeCompare(b.name)
 
 async function countReceived(db: SupabaseClient, start: string, end: string): Promise<number> {
   const { count, error } = await (db as any)
@@ -86,19 +130,35 @@ export async function loadAllLabs(db: SupabaseClient, period: AllLabsPeriod, now
     .map(({ listed: _listed, ...lab }) => lab)
     .sort((a, b) => b.decided - a.decided || b.open - a.open || a.city.localeCompare(b.city))
 
+  const cityOf = new Map(laboratories.map((lab) => [lab.id, labCity(lab)]))
+  const beforeByClient = groupBy(before, (l) => l.clientId)
   const clients = [...groupBy(lots, (l) => l.clientId)]
-    .map(([id, own]) => {
-      const main = countReasons(own)[0]
+    .map(([id, own]): ClientResult => {
+      const earlier = beforeByClient.get(id) ?? []
       return {
         id,
-        name: own.find((l) => l.clientName)?.clientName ?? 'No client',
-        lots: own.length,
-        bags: Math.round(own.reduce((n, l) => n + l.bags, 0)),
-        approvalRate: outcomeOfLots(own).approvalRate ?? 0,
-        mainReason: main ? reasonLabel(main.key) : null,
+        ...resultOf(own.find((l) => l.clientName)?.clientName ?? 'No client', own),
+        before: { lots: earlier.length, approvalRate: outcomeOfLots(earlier).approvalRate },
+        suppliers: [...groupBy(own, (l) => l.sellerName)]
+          .map(([name, theirs]) => ({ ...resultOf(name ?? 'No seller', theirs), rejected: theirs.filter((l) => l.rejected).length }))
+          .sort(worstFirst),
+        reasons: labelled(own),
+        rejections: own
+          .filter((l) => l.rejected)
+          .sort((a, b) => Date.parse(b.decidedAt) - Date.parse(a.decidedAt))
+          .map((l) => ({
+            certificateSampleId: l.certificateSampleId,
+            label: l.label,
+            sampleType: l.sampleType,
+            seller: l.sellerName,
+            quality: l.quality,
+            lab: (l.laboratoryId && cityOf.get(l.laboratoryId)) || null,
+            day: reportDay(l.decidedAt),
+            reasons: l.reasons.map(reasonLabel),
+          })),
       }
     })
-    .sort((a, b) => a.approvalRate - b.approvalRate || b.lots - a.lots || a.name.localeCompare(b.name))
+    .sort(worstFirst)
 
   return {
     period,
@@ -107,6 +167,6 @@ export async function loadAllLabs(db: SupabaseClient, period: AllLabsPeriod, now
     weeks: countByWeek(lots, weeks),
     labs,
     clients,
-    reasons: countReasons(lots).map(({ key, count }) => ({ label: reasonLabel(key), count })),
+    reasons: labelled(lots),
   }
 }

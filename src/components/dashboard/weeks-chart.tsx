@@ -8,10 +8,10 @@ import { shortDate } from './parts'
 export const REJECTED_FILL = 'bg-[#ef4444]'
 
 /**
- * Lots decided per week, approved with rejected on top. Hover, or the arrow
+ * Lots decided per week (or per day), approved with rejected on top. Hover, or the arrow
  * keys, read one week out; a hidden table carries the same numbers.
  */
-export function WeeksChart({ weeks, size }: { weeks: WeekCount[]; size: 'small' | 'large' }) {
+export function WeeksChart({ weeks, size, unit = 'week' }: { weeks: WeekCount[]; size: 'small' | 'large'; unit?: 'week' | 'day' }) {
   const [picked, setPicked] = useState<number | null>(null)
   const large = size === 'large'
   const height = large ? 170 : 100
@@ -21,7 +21,8 @@ export function WeeksChart({ weeks, size }: { weeks: WeekCount[]; size: 'small' 
   const every = Math.ceil(weeks.length / 12)
   const numbered = large && weeks.length <= 20
   // The large chart sits under a title that already says what it counts.
-  const idle = !large ? 'Lots decided per week' : numbered ? 'Number on top = rejected' : 'Hover a week to read it'
+  const title = `Lots decided per ${unit}`
+  const idle = !large ? title : numbered ? 'Number on top = rejected' : 'Hover a week to read it'
   const week = picked === null ? undefined : weeks[picked]
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -35,7 +36,7 @@ export function WeeksChart({ weeks, size }: { weeks: WeekCount[]; size: 'small' 
     <div className="relative">
       <div className="flex min-h-4 flex-wrap items-center justify-between gap-x-3 text-xs text-muted-foreground">
         <span aria-live="polite">
-          {week ? `Week of ${shortDate(week.week)}: ${week.approved} approved, ${week.rejected} rejected` : idle}
+          {week ? `${unit === 'week' ? 'Week of ' : ''}${shortDate(week.week)}: ${week.approved} approved, ${week.rejected} rejected` : idle}
         </span>
         <span className="flex gap-3">
           <span><span aria-hidden className="mr-1 inline-block h-2 w-2 rounded-[2px] bg-primary" />Approved</span>
@@ -44,7 +45,7 @@ export function WeeksChart({ weeks, size }: { weeks: WeekCount[]; size: 'small' 
       </div>
       <div
         role="group"
-        aria-label="Lots decided per week. Use the left and right arrow keys to read each week."
+        aria-label={`${title}. Use the left and right arrow keys to read each ${unit}.`}
         tabIndex={0}
         onKeyDown={onKeyDown}
         onMouseLeave={() => setPicked(null)}
@@ -76,14 +77,14 @@ export function WeeksChart({ weeks, size }: { weeks: WeekCount[]; size: 'small' 
             ))}
           </div>
         ) : (
-          weeks.length > 0 && <div className="flex justify-between"><span>{shortDate(weeks[0].week)}</span><span>This week</span></div>
+          weeks.length > 0 && <div className="flex justify-between"><span>{shortDate(weeks[0].week)}</span><span>{unit === 'week' ? 'This week' : 'Today'}</span></div>
         )}
       </div>
       {/* The wrapper hides it: a table ignores the 1px height and would stretch the page. */}
       <div className="sr-only">
         <table>
-          <caption>Lots decided per week</caption>
-          <thead><tr><th scope="col">Week of</th><th scope="col">Approved</th><th scope="col">Rejected</th></tr></thead>
+          <caption>{title}</caption>
+          <thead><tr><th scope="col">{unit === 'week' ? 'Week of' : 'Day'}</th><th scope="col">Approved</th><th scope="col">Rejected</th></tr></thead>
           <tbody>{weeks.map((w) => <tr key={w.week}><th scope="row">{shortDate(w.week)}</th><td>{w.approved}</td><td>{w.rejected}</td></tr>)}</tbody>
         </table>
       </div>
