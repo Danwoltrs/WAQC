@@ -46,7 +46,7 @@ export function buildBaseRows(input: TrackerInput): BaseRow[] {
 }
 
 /** `n:<client>:<NR>` for every contract number a sample carries. */
-function numberForms(s: Numbered): string[] {
+export function numberForms(s: Numbered): string[] {
   if (!s.client_id) return []
   const nrs = [s.buyer_contract_nr, s.qc_client_contract_nr, s.wolthers_contract_nr].map(normalizeContractNr)
   return [...new Set(nrs.filter((nr): nr is string => nr != null).map(nr => `n:${s.client_id}:${nr}`))]
