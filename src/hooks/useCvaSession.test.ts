@@ -144,3 +144,38 @@ describe('useCvaSession step-major navigation (SCA-102 §7; locked decision 2)',
     })
   })
 })
+
+describe('useCvaSession score lock', () => {
+  const lockedMsg = 'Cupping scores are locked and cannot be edited. Locked 7 days after the certificate.'
+  const fetchCalls = () => (fetch as ReturnType<typeof vi.fn>).mock.calls as Array<[string, RequestInit | undefined]>
+  const puts = () => fetchCalls().filter(([, init]) => init?.method === 'PUT')
+
+  it('does not send edits for a locked lot', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ samples: [{ ...sample, score_lock: { locked: true, message: lockedMsg } }], assessments: {} }),
+    })))
+    const { result } = renderHook(() => useCvaSession('sess-1'))
+    await waitFor(() => expect(result.current.ready).toBe(true))
+    expect(result.current.lockOf('s1')?.message).toBe(lockedMsg)
+    vi.useFakeTimers()
+    act(() => { result.current.setRoast({ level: 5 } as any) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    vi.useRealTimers()
+    expect(fetchCalls()).toHaveLength(1)
+    expect(puts()).toHaveLength(0)
+  })
+
+  it('a 423 locks the lot with the server message', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) =>
+      init?.method === 'PUT'
+        ? { ok: false, status: 423, json: async () => ({ error: lockedMsg }) }
+        : { ok: true, json: async () => ({ samples: [sample], assessments: {} }) },
+    ))
+    const { result } = renderHook(() => useCvaSession('sess-1'))
+    await waitFor(() => expect(result.current.ready).toBe(true))
+    expect(result.current.lockOf('s1')).toBeNull()
+    act(() => { result.current.setRoast({ level: 5 } as any) })
+    await waitFor(() => expect(result.current.lockOf('s1')).toEqual({ locked: true, message: lockedMsg }))
+  })
+})

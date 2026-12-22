@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createEmptyAssessment, normalizeAssessment, type CvaAssessment, type CvaCups, CvaDescribe, type CvaSectionScore } from '@/types/cva'
 import { computeAssessmentScore, type LiveScore } from '@/lib/cva/scoring'
 import type { CvaSectionKey } from '@/lib/cva/sections'
+import type { ScoreLock } from '@/lib/cupping/score-lock'
 
 export interface CvaSampleMeta {
   id: string
@@ -25,6 +26,8 @@ export interface CvaSampleMeta {
   cup_passed?: boolean | null
   /** True until green-bean grading is saved for the lot — the certificate waits on it. */
   grading_pending?: boolean
+  /** Whether the save route would refuse this lot, and why. */
+  score_lock?: ScoreLock | null
 }
 
 const empty = createEmptyAssessment()
@@ -61,6 +64,10 @@ export function useCvaSession(sessionId: string, opts?: { initialLotId?: string 
   const inFlight = useRef<Set<string>>(new Set())
   const queued = useRef<Set<string>>(new Set())
   const mounted = useRef(true)
+  /** Locks learned from a 423; the roster's own score_lock covers the rest. */
+  const [refused, setRefused] = useState<Record<string, ScoreLock>>({})
+  const refusedRef = useRef<Record<string, ScoreLock>>({})
+  const samplesRef = useRef<CvaSampleMeta[]>([])
   const activeRef = useRef('')
 
   useEffect(() => {
@@ -82,6 +89,7 @@ export function useCvaSession(sessionId: string, opts?: { initialLotId?: string 
           Object.entries(raw).map(([id, a]) => [id, normalizeAssessment(a)]),
         )
         setSamples(roster)
+        samplesRef.current = roster
         setAssessments(loaded)
         setCanFinalize(data.can_finalize ?? false)
         setResolvedSessionId(data.session_id ?? null)
@@ -110,6 +118,12 @@ export function useCvaSession(sessionId: string, opts?: { initialLotId?: string 
         body: JSON.stringify({ sample_id: sampleId, assessment: latest.current[sampleId] }),
       })
       if (res.ok && mounted.current) setSavedAt(Date.now())
+      if (res.status === 423) {
+        const body = await res.json().catch(() => null)
+        const message = typeof body?.error === 'string' ? body.error : null
+        refusedRef.current = { ...refusedRef.current, [sampleId]: { locked: true, message } }
+        if (mounted.current) setRefused(refusedRef.current)
+      }
     } finally {
       inFlight.current.delete(sampleId)
       if (mounted.current) setSaving(inFlight.current.size > 0)
@@ -122,7 +136,15 @@ export function useCvaSession(sessionId: string, opts?: { initialLotId?: string 
     timers.current.clear()
   }, [persist])
 
+  /** The server's lock for a lot, or the one a 423 taught us; null when open. */
+  const lockOf = useCallback((id: string): ScoreLock | null => {
+    const own = refused[id] ?? samplesRef.current.find((s) => s.id === id)?.score_lock
+    return own?.locked ? own : null
+  }, [refused, samples])
+
   const update = useCallback((sampleId: string, mutator: (draft: CvaAssessment) => CvaAssessment) => {
+    // A locked lot takes no edits: nothing to save, and the server would refuse it.
+    if (refusedRef.current[sampleId]?.locked || samplesRef.current.find((s) => s.id === sampleId)?.score_lock?.locked) return
     setAssessments((prev) => {
       const nextA = mutator(prev[sampleId] ?? createEmptyAssessment())
       const next = { ...prev, [sampleId]: nextA }
@@ -195,6 +217,7 @@ export function useCvaSession(sessionId: string, opts?: { initialLotId?: string 
     savedAt,
     scoreOf,
     canFinalize,
+    lockOf,
     /** Resolved database session id — see the field's own comment above. */
     resolvedSessionId,
   }

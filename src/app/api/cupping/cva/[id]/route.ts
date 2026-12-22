@@ -10,6 +10,9 @@ import { buildOrEq } from '@/lib/search/or-filter'
 import { canActorFinalize, type FinalizeActor, type FinalizeSession } from '@/lib/cupping/finalize-gate'
 import { gradingStateFor } from '@/lib/cupping/awaiting-grading'
 import { resolveSampleSpecs } from '@/lib/quality-spec/resolve'
+import { SCORE_LOCK_PREFIX, scoreLockFor } from '@/lib/cupping/score-lock'
+import { computeContentLock } from '@/lib/sample-edit-permissions'
+import { preCertificateLockedIds, withPreCertificateLock } from '@/lib/pre-certificate-lock'
 
 const admin = createServiceClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -125,9 +128,10 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     const { data: sampleRows } = await admin
       .from('samples')
       .select(
-        'id, tracking_number, sample_type, exporter_sample_number, container_nr, ico_number, status, quality_spec_id, lab_source_sample_id'
+        'id, tracking_number, sample_type, exporter_sample_number, container_nr, ico_number, status, quality_spec_id, lab_source_sample_id, locked, scanned_at, certificate_generated_at'
       )
       .in('id', ctx.sampleIds)
+    const preCertificate = await preCertificateLockedIds(admin as any, ctx.sampleIds)
 
     // The grading half of each lot, so the Certify step can still say "cup
     // approved, awaiting grading" after a reload: cva/finalize persists the cup
@@ -179,6 +183,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         reference_secondary: ref.secondary,
         reference_slug: trackingNumberToSlug(ref.primary || ''),
         status: s?.status ?? null,
+        score_lock: scoreLockFor(s ?? {}, preCertificate.has(id)),
         min_score: pm?.min_score ?? null,
         requires_descriptors: pm?.requires_descriptors ?? false,
         ...gradingStateFor(s ? assessmentByLab.get(labIdOf(s)) : null),
@@ -222,6 +227,20 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     }
     if (!ctx.sampleIds.includes(sampleId)) {
       return NextResponse.json({ error: 'Sample not in session' }, { status: 400 })
+    }
+
+    // Same lock the commodity save enforces: a lot certified over a week ago,
+    // scan-locked, or under a pre-certificate takes no more cupping scores.
+    const { data: lockRow } = await admin
+      .from('samples')
+      .select('id, locked, scanned_at, certificate_generated_at')
+      .eq('id', sampleId)
+      .single()
+    if (lockRow) {
+      const scoreLock = await withPreCertificateLock(admin as any, [sampleId], computeContentLock(lockRow as any))
+      if (scoreLock.contentLocked) {
+        return NextResponse.json({ error: `${SCORE_LOCK_PREFIX} ${scoreLock.message}` }, { status: 423 })
+      }
     }
 
     // Re-verify the score server-side — never trust the client's number.

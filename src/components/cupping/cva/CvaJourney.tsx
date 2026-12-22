@@ -94,7 +94,7 @@ export function CvaJourney({ sessionId, initialLotId }: { sessionId: string; ini
   const session = useCvaSession(sessionId, { initialLotId })
   const {
     samples, ready, activeId, setActive, assessment, assessments, step, setStep, setSectionValue, setRoast, setDescribe, setCups,
-    saving, savedAt, scoreOf, canFinalize,
+    saving, savedAt, scoreOf, canFinalize, lockOf,
     // The resolved database session id — sessionId (the prop/param above) is
     // usually a slug of the lot's own reference, which the finalize route does
     // not resolve. See the hook's own comment on this field.
@@ -527,6 +527,12 @@ export function CvaJourney({ sessionId, initialLotId }: { sessionId: string; ini
           <LiveScorePill live={live} onClick={() => goToStep(SCORE_STEP)} />
         </div>
       </CvaShellHeader>
+
+      {lockOf(activeId)?.message && (
+        <p className="mx-3 mt-3 rounded-[12px] bg-muted px-3 py-2 text-[13px] text-muted-foreground sm:mx-6">
+          {lockOf(activeId)?.message}
+        </p>
+      )}
 
       <div className="relative z-10 border-b border-border px-3 sm:px-6">
         <ProgressPath steps={steps} current={step} onJump={goToStep} />

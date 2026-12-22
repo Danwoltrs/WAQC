@@ -454,3 +454,14 @@ describe('CvaJourney lot tabs', () => {
     expect(tab.getAttribute('aria-label')?.startsWith('2 · EXP-2')).toBe(true)
   })
 })
+
+describe('CvaJourney score lock', () => {
+  it("shows a locked lot's reason and sends no save", async () => {
+    const msg = 'Cupping scores are locked and cannot be edited. Locked 7 days after the certificate.'
+    await renderReady([{ ...reqSample('s1', 'BR-1/26'), score_lock: { locked: true, message: msg } }])
+    expect(screen.getByText(msg)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Cups' }))
+    const puts = (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([, init]) => init?.method === 'PUT')
+    expect(puts).toHaveLength(0)
+  })
+})

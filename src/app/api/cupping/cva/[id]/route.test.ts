@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NextRequest } from 'next/server'
 
 /**
@@ -18,15 +18,25 @@ vi.mock('@supabase/supabase-js', () => ({
 const spec = vi.hoisted(() => ({ resolveSampleSpec: vi.fn(), resolveSampleSpecs: vi.fn() }))
 vi.mock('@/lib/quality-spec/resolve', () => spec)
 
-import { GET } from './route'
+const lock = vi.hoisted(() => ({
+  preCertificateLockedIds: vi.fn(async () => new Set<string>()),
+  withPreCertificateLock: vi.fn(async (_db: any, _ids: any, l: any) => l),
+}))
+vi.mock('@/lib/pre-certificate-lock', () => lock)
+
+import { GET, PUT } from './route'
+import { SCORE_LOCK_PREFIX } from '@/lib/cupping/score-lock'
+import { createEmptyAssessment } from '@/types/cva'
 
 const SESSION_ID = '11111111-1111-4111-8111-111111111111'
 
 /** Every chain resolves to the table's rows; single() to the first. */
 function fakeDb(tables: Record<string, any[]>) {
   const read: string[] = []
+  const writes: string[] = []
   return {
     read,
+    writes,
     auth: { getUser: async () => ({ data: { user: { id: 'me' } }, error: null }) },
     from(table: string) {
       read.push(table)
@@ -36,6 +46,7 @@ function fakeDb(tables: Record<string, any[]>) {
         single: async () => ({ data: rows[0] ?? null, error: rows[0] ? null : { message: 'none' } }),
       }
       for (const op of ['select', 'eq', 'in', 'or', 'contains', 'order', 'limit']) chain[op] = () => chain
+      for (const op of ['update', 'insert', 'delete']) chain[op] = () => { writes.push(`${table}.${op}`); return chain }
       return chain
     },
   }
@@ -43,6 +54,15 @@ function fakeDb(tables: Record<string, any[]>) {
 
 const get = () =>
   GET(new NextRequest(`http://localhost/api/cupping/cva/${SESSION_ID}`), { params: Promise.resolve({ id: SESSION_ID }) })
+
+const put = () =>
+  PUT(
+    new NextRequest(`http://localhost/api/cupping/cva/${SESSION_ID}`, {
+      method: 'PUT',
+      body: JSON.stringify({ sample_id: 'lot-1', assessment: createEmptyAssessment() }),
+    }),
+    { params: Promise.resolve({ id: SESSION_ID }) },
+  )
 
 const resolved = (template: Record<string, any> | null) => ({
   id: 'cq-1', custom_name: 'Specialty', quality_code: null, template_id: 'tpl-1',
@@ -116,5 +136,62 @@ describe('GET /api/cupping/cva/[id]: pass marks', () => {
     t.samples = t.samples.map((s) => ({ ...s, tracking_number: 'SAN-00001/26' }))
     state.db = fakeDb(t)
     expect(JSON.stringify(await (await get()).json())).not.toContain('SAN-')
+  })
+})
+
+describe('cva route: score lock', () => {
+  const NOW = new Date('2026-12-22T12:00:00Z')
+  const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOString()
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+    spec.resolveSampleSpecs.mockReset().mockResolvedValue(new Map())
+    lock.preCertificateLockedIds.mockReset().mockResolvedValue(new Set(['lot-2']))
+    // the real rule, passed through: a content lock stays, otherwise the pre-certificate answer
+    lock.withPreCertificateLock.mockReset().mockImplementation(async (_db: any, _ids: any, l: any) => l)
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  it("GET reports each lot's score lock", async () => {
+    const t = tables()
+    t.samples = [
+      { ...t.samples[0], certificate_generated_at: daysAgo(10) },
+      t.samples[1],
+      t.samples[2],
+    ] as any
+    state.db = fakeDb(t)
+    const body = await (await get()).json()
+    const byId = new Map<string, any>(body.samples.map((s: any) => [s.id, s]))
+    expect(byId.get('lot-1').score_lock.locked).toBe(true)
+    expect(byId.get('lot-1').score_lock.message.startsWith(SCORE_LOCK_PREFIX)).toBe(true)
+    expect(byId.get('lot-2').score_lock.locked).toBe(true)
+    expect(byId.get('lot-3').score_lock).toEqual({ locked: false, message: null })
+  })
+
+  it('PUT refuses a locked lot with 423 and writes nothing', async () => {
+    const t = tables()
+    t.samples = [{ ...t.samples[0], certificate_generated_at: daysAgo(10) }] as any
+    state.db = fakeDb(t)
+    const res = await put()
+    expect(res.status).toBe(423)
+    expect((await res.json()).error.startsWith(SCORE_LOCK_PREFIX)).toBe(true)
+    expect(state.db.writes).toEqual([])
+  })
+
+  it('PUT refuses a lot under a pre-certificate', async () => {
+    lock.withPreCertificateLock.mockResolvedValue({ contentLocked: true, reason: 'locked_pre_certificate', lockExpiresAt: null, message: 'A pre-certificate exists.' })
+    state.db = fakeDb(tables())
+    const res = await put()
+    expect(res.status).toBe(423)
+    expect((await res.json()).error).toBe(`${SCORE_LOCK_PREFIX} A pre-certificate exists.`)
+    expect(state.db.writes).toEqual([])
+  })
+
+  it('PUT saves an open lot as before', async () => {
+    state.db = fakeDb(tables())
+    const res = await put()
+    expect(res.status).toBe(200)
+    expect((await res.json()).ok).toBe(true)
+    expect(state.db.writes).toContain('cupping_scores.insert')
   })
 })
