@@ -60,10 +60,11 @@ interface HarnessProps {
   configs?: Map<string, TaintFaultDefect>
   onFullPage?: () => void
   page?: PageControl
+  specialtySessionId?: string | null
 }
 
 /** The page's state as plain Maps, and a store rebuilt over them on every render, as the page does. */
-function Harness({ samples = threeLots(), defects = {}, offered = [], configs = new Map(), onFullPage = () => {}, page }: HarnessProps) {
+function Harness({ samples = threeLots(), defects = {}, offered = [], configs = new Map(), onFullPage = () => {}, page, specialtySessionId }: HarnessProps) {
   const ids = samples.map((s) => s.id)
   const [lots, setLots] = useState(samples)
   const [phone, setPhone] = useState(true)
@@ -131,7 +132,7 @@ function Harness({ samples = threeLots(), defects = {}, offered = [], configs = 
     reconciledLots: reconciledLots.current,
     commentsTouched: commentsTouched.current,
   })
-  return phone ? <LabPhoneView store={store} onFullPage={onFullPage} /> : null
+  return phone ? <LabPhoneView store={store} onFullPage={onFullPage} specialtySessionId={specialtySessionId} /> : null
 }
 
 const fetchMock = vi.fn()
@@ -205,6 +206,23 @@ describe('LabPhoneView tables', () => {
   it('has no table picker when the cupper has one table', () => {
     render(<Harness />)
     expect(screen.queryByRole('combobox', { name: 'Table' })).toBeNull()
+  })
+})
+
+describe('LabPhoneView specialty link', () => {
+  it('shows Specialty lots when a specialty session waits', () => {
+    render(<Harness specialtySessionId="s1" />)
+    expect(screen.getByRole('link', { name: 'Specialty lots' }).getAttribute('href')).toBe('/cupping/cva/s1')
+  })
+
+  it('shows Specialty lots on an empty queue too', () => {
+    render(<Harness samples={[]} specialtySessionId="s1" />)
+    expect(screen.getByRole('link', { name: 'Specialty lots' }).getAttribute('href')).toBe('/cupping/cva/s1')
+  })
+
+  it('no Specialty lots button without a waiting session', () => {
+    render(<Harness specialtySessionId={null} />)
+    expect(screen.queryByRole('link', { name: 'Specialty lots' })).toBeNull()
   })
 })
 

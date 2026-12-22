@@ -6,6 +6,7 @@ import { selectInChunks } from '@/lib/supabase-in-chunks'
 import { isGradingFinalized } from '@/lib/cupping/awaiting-grading'
 import { preCertificateLockedIds } from '@/lib/pre-certificate-lock'
 import { loadCardTables, type CardTable } from '@/lib/cupping/card-table'
+import { loadWaitingCvaSessionId } from '@/lib/cupping/waiting-cva-session'
 import { scoreLockFor } from '@/lib/cupping/score-lock'
 import { resolveSampleSpecs } from '@/lib/quality-spec/resolve'
 import type { ResolvedSpec } from '@/lib/quality-spec/types'
@@ -98,6 +99,16 @@ export async function GET(request: NextRequest) {
                    profile.is_master_cupper ||
                    ['lab_personnel', 'lab_manager', 'lab_admin', 'cupper'].includes(profile.qc_role)
 
+    // The phone screen's "Specialty lots" link. Never fails the queue.
+    let specialtySessionId: string | null = null
+    if (!gradingSurface) {
+      try {
+        specialtySessionId = await loadWaitingCvaSessionId(supabaseAdmin, user.id, new Date())
+      } catch (err) {
+        console.error('Error finding waiting specialty session:', err)
+      }
+    }
+
     // For now, we don't restrict access based on cupper status
     // The key restriction is whether they are assigned to a cupping session
     // If someone is assigned to a session, they can see those samples regardless of role
@@ -166,6 +177,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         samples: [],
         sessions: [],
+        specialty_session_id: specialtySessionId,
         message: 'No active cupping sessions assigned'
       })
     }
@@ -190,6 +202,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         samples: [],
         sessions: allSessions,
+        specialty_session_id: specialtySessionId,
         message: 'No samples in assigned sessions'
       })
     }
@@ -340,6 +353,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       samples: filteredSamples,
       sessions: allSessions,
+      specialty_session_id: specialtySessionId,
       user_profile: {
         id: profile.id,
         is_cupper: canCup,

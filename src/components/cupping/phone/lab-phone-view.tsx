@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { AttributeInput } from '@/components/calibration/guest/attribute-input'
 import { Brand, Notice } from '@/components/calibration/guest/shell'
@@ -87,7 +88,15 @@ function SectionTitle({ children }: { children: ReactNode }) {
  * bottom. No Save button: every edit autosaves, and a card stays on this
  * phone until every attribute is scored.
  */
-export function LabPhoneView({ store, onFullPage }: { store: LabCardStore; onFullPage: () => void }) {
+export function LabPhoneView({
+  store,
+  onFullPage,
+  specialtySessionId,
+}: {
+  store: LabCardStore
+  onFullPage: () => void
+  specialtySessionId?: string | null
+}) {
   const i = useI18n()
   const rootRef = useRef<HTMLDivElement>(null)
   /** Lots whose comments this cupper has written on: only those send `cupping_comments`. The page keeps it per load. */
@@ -146,6 +155,14 @@ export function LabPhoneView({ store, onFullPage }: { store: LabCardStore; onFul
             {SAVE_TEXT[state]}
           </p>
         </div>
+        {specialtySessionId && (
+          <Link
+            href={`/cupping/cva/${specialtySessionId}`}
+            className="flex h-9 shrink-0 items-center rounded-full border-[0.5px] border-border px-3 text-[13px]"
+          >
+            Specialty lots
+          </Link>
+        )}
         <button type="button" onClick={onFullPage} className="h-9 shrink-0 rounded-full border-[0.5px] border-border px-3 text-[13px]">
           Full page
         </button>

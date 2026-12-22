@@ -12,6 +12,11 @@ const routerPush = vi.fn()
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: routerPush, replace: vi.fn(), refresh: vi.fn(), back: vi.fn() }),
 }))
+const wide = vi.hoisted(() => ({ value: false }))
+vi.mock('@/components/calibration/guest/shell', async (orig) => ({
+  ...(await orig<typeof import('@/components/calibration/guest/shell')>()),
+  useWide: () => wide.value,
+}))
 /**
  * The describe overlay is code-split behind next/dynamic and drags the whole
  * 110-node wheel with it. These tests only need to know WHETHER it was opened
@@ -465,5 +470,20 @@ describe('CvaJourney score lock', () => {
     await new Promise((r) => setTimeout(r, 1000))
     const puts = (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([, init]) => init?.method === 'PUT')
     expect(puts).toHaveLength(0)
+  })
+})
+
+describe('CvaJourney Commodity lots link', () => {
+  it('offers Commodity lots on a phone', async () => {
+    wide.value = false
+    await renderReady([reqSample('s1', 'BR-1/26')])
+    expect(screen.getByRole('link', { name: 'Commodity lots' }).getAttribute('href')).toBe('/cupping')
+  })
+
+  it('no Commodity lots button on a wide screen', async () => {
+    wide.value = true
+    await renderReady([reqSample('s1', 'BR-1/26')])
+    expect(screen.queryByRole('link', { name: 'Commodity lots' })).toBeNull()
+    wide.value = false
   })
 })

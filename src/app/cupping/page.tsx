@@ -149,6 +149,7 @@ function CuppingPageContent() {
     is_master_cupper: boolean
     laboratory_id: string
   } | null>(null)
+  const [specialtySessionId, setSpecialtySessionId] = useState<string | null>(null)
   const [assignmentStats, setAssignmentStats] = useState<{
     total_assigned: number
     pending: number
@@ -409,6 +410,7 @@ function CuppingPageContent() {
         if (data.user_profile) {
           setUserProfile(data.user_profile)
         }
+        setSpecialtySessionId(data.specialty_session_id ?? null)
         if (data.stats) {
           setAssignmentStats(data.stats)
         }
@@ -1108,6 +1110,7 @@ function CuppingPageContent() {
     return (
       <MainLayout>
         <LabPhoneView
+          specialtySessionId={specialtySessionId}
           store={buildLabCardStore({
             cupperId: userProfile?.id ?? '',
             samples,

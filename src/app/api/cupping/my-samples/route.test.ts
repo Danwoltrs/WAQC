@@ -22,6 +22,9 @@ vi.mock('@/lib/quality-spec/resolve', () => spec)
 const preCert = vi.hoisted(() => ({ preCertificateLockedIds: vi.fn(async (_db: unknown, _ids: string[]) => new Set<string>()) }))
 vi.mock('@/lib/pre-certificate-lock', () => preCert)
 
+const waiting = vi.hoisted(() => ({ loadWaitingCvaSessionId: vi.fn(async (..._a: any[]): Promise<string | null> => null) }))
+vi.mock('@/lib/cupping/waiting-cva-session', () => waiting)
+
 import { GET } from './route'
 
 type Row = Record<string, any>
@@ -99,6 +102,36 @@ describe('GET /api/cupping/my-samples', () => {
   beforeEach(() => {
     spec.resolveSampleSpecs.mockReset().mockResolvedValue(new Map())
     preCert.preCertificateLockedIds.mockReset().mockResolvedValue(new Set())
+    waiting.loadWaitingCvaSessionId.mockReset().mockResolvedValue(null)
+  })
+
+  describe('specialty_session_id', () => {
+    it('reports the waiting specialty session, even with no commodity sessions', async () => {
+      waiting.loadWaitingCvaSessionId.mockResolvedValue('s1')
+      state.db = fakeDb(seed([]), 'me')
+      const body = await (await get('?include_completed=true')).json()
+      expect(body.samples).toEqual([])
+      expect(body.specialty_session_id).toBe('s1')
+    })
+
+    it('skips the specialty read on the grading surface', async () => {
+      waiting.loadWaitingCvaSessionId.mockResolvedValue('s1')
+      state.db = fakeDb(seed([commoditySession]), 'me')
+      const body = await (await get('?include_completed=true&surface=grading')).json()
+      expect(waiting.loadWaitingCvaSessionId).not.toHaveBeenCalled()
+      expect(body.specialty_session_id).toBeNull()
+    })
+
+    it('a failed specialty read does not fail the queue', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      waiting.loadWaitingCvaSessionId.mockRejectedValue(new Error('boom'))
+      state.db = fakeDb(seed([commoditySession]), 'me')
+      const res = await get('?include_completed=true')
+      expect(res.status).toBe(200)
+      expect((await res.json()).specialty_session_id).toBeNull()
+      expect(log).toHaveBeenCalled()
+      log.mockRestore()
+    })
   })
 
   it('the grading surface lists a specialty lot that sits only on the caller\'s CVA roster', async () => {

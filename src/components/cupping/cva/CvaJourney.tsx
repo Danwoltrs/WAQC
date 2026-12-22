@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { useWide } from '@/components/calibration/guest/shell'
 import { CVA_SECTIONS, type CvaSectionKey } from '@/lib/cva/sections'
 import { cvaBand, effectiveImpression } from '@/lib/cva/scoring'
 import { BOX_CAP, TASTE_CAP, MOUTH_CAP, cataForPicks } from '@/lib/cva/flavor-wheel-data'
@@ -102,6 +104,7 @@ export function CvaJourney({ sessionId, initialLotId }: { sessionId: string; ini
   } = session
   const { toast } = useToast()
   const router = useRouter()
+  const wide = useWide()
 
   const [describeOpen, setDescribeOpen] = useState(false)
   const [describeGroup, setDescribeGroup] = useState<DescribeGroup>('aroma')
@@ -523,7 +526,12 @@ export function CvaJourney({ sessionId, initialLotId }: { sessionId: string; ini
           {' · '}
           {saving ? 'Saving…' : savedAt ? 'Saved' : 'Specialty · SCA CVA 2024'}
         </CvaTrail>
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
+          {!wide && (
+            <Link href="/cupping" className="flex h-9 shrink-0 items-center rounded-full border-[0.5px] border-border px-3 text-[13px]">
+              Commodity lots
+            </Link>
+          )}
           <LiveScorePill live={live} onClick={() => goToStep(SCORE_STEP)} />
         </div>
       </CvaShellHeader>
