@@ -1,5 +1,6 @@
 import React from 'react'
 import { Image, StyleSheet, Text, View } from '@react-pdf/renderer'
+import { QrWithNumber } from './qr-with-number'
 import { cardSampleIdentifier } from './card-identifier'
 import type { ThermalCuppingCardData } from './thermal-cupping-card'
 
@@ -136,7 +137,15 @@ export const CvaAffectiveCardFace: React.FC<CvaAffectiveCardFaceProps> = ({
   return (
     <View style={st.card}>
       <View style={st.header}>
-        {card.qr_code ? <Image src={card.qr_code} style={st.qr} /> : null}
+        {card.qr_code ? (
+          card.lot_number ? (
+            <View style={{ marginRight: st.qr.marginRight }}>
+              <QrWithNumber src={card.qr_code} position={card.lot_number} size={st.qr.width as number} />
+            </View>
+          ) : (
+            <Image src={card.qr_code} style={st.qr} />
+          )
+        ) : null}
         <View style={st.headerMain}>
           <Text style={st.company}>WOLTHERS & ASSOCIATES</Text>
           <Text style={st.sampleNumber}>

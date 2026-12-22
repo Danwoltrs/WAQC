@@ -6,33 +6,9 @@ export interface CardRoster {
   guests: GuestCupper[]
 }
 
-export interface ExpandedCard {
-  card: ThermalCuppingCardData
-  /** QR content to encode for this card; null when the card keeps (or lacks) a QR of its own. */
-  qr_payload: string | null
-}
-
-export const CVA_QR_PREFIX = 'WAQC-CVA'
 export const ANON_CUPPER_KEY = 'anon'
 
 export const guestKey = (guestId: string) => `g:${guestId}`
-
-/**
- * Payload of a specialty card's QR. The prefix is deliberately NOT `WAQC:`:
- * the commodity OCR scanner (`ocr/process-card`) parses only that prefix and
- * would take the trailing cupper uuid for a template id, mangle the tracking
- * number and write a COMMODITY score against a specialty lot. Nothing reads
- * this prefix yet; it is here so a scanned card attributes itself to sample
- * + cupper when something does.
- */
-export function cvaQrPayload(
-  card: Pick<ThermalCuppingCardData, 'sample_id' | 'template_id'>,
-  cupperKey: string,
-): string {
-  // The third slot once held the SAN lab number; it stays, empty, so the
-  // layout of the payload does not move. The sample id identifies the lot.
-  return `${CVA_QR_PREFIX}:${card.sample_id}::${card.template_id ?? ''}:${cupperKey}`
-}
 
 interface Recipient {
   key: string
@@ -53,22 +29,22 @@ function recipients(roster: CardRoster, blankCopies: number): Recipient[] {
  * Affective form is single-cupper by construction — with each cupper's stack
  * contiguous, staff in roster order then guests, so a printed pile can be
  * handed over per person. With nobody on the roster, `blankCopies` unnamed
- * sets print. `qr_code` is left empty here; the caller encodes `qr_payload`.
+ * sets print. Every copy keeps the lot's own `qr_code` (the lot link) and
+ * `lot_number`.
  */
 export function expandCvaCards(
   cards: ThermalCuppingCardData[],
   roster: CardRoster,
-  opts: { qr: boolean; blankCopies: number },
-): ExpandedCard[] {
-  const commodity: ExpandedCard[] = cards.filter((c) => !c.is_cva).map((card) => ({ card, qr_payload: null }))
+  opts: { blankCopies: number },
+): ThermalCuppingCardData[] {
+  const commodity = cards.filter((c) => !c.is_cva)
   const specialty = cards.filter((c) => c.is_cva)
   if (specialty.length === 0) return commodity
 
-  const expanded: ExpandedCard[] = []
+  const expanded: ThermalCuppingCardData[] = []
   for (const who of recipients(roster, opts.blankCopies)) {
     for (const base of specialty) {
-      const card: ThermalCuppingCardData = { ...base, cupper_key: who.key, cupper_name: who.name, qr_code: '' }
-      expanded.push({ card, qr_payload: opts.qr ? cvaQrPayload(base, who.key) : null })
+      expanded.push({ ...base, cupper_key: who.key, cupper_name: who.name })
     }
   }
   return [...commodity, ...expanded]

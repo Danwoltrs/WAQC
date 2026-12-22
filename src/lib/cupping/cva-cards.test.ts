@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { cvaQrPayload, expandCvaCards, guestKey, uniqueSampleIds } from './cva-cards'
+import { expandCvaCards, guestKey, uniqueSampleIds } from './cva-cards'
 import type { ThermalCuppingCardData } from '@/components/pdf/thermal-cupping-card'
 
 function card(id: string, is_cva: boolean): ThermalCuppingCardData {
@@ -28,44 +28,37 @@ const roster = {
 describe('expandCvaCards', () => {
   it('passes commodity cards through untouched, and first', () => {
     const commodity = card('b', false)
-    const out = expandCvaCards([card('a', true), commodity], roster, { qr: true, blankCopies: 5 })
-    expect(out[0].card).toBe(commodity)
-    expect(out[0].qr_payload).toBeNull()
+    const out = expandCvaCards([card('a', true), commodity], roster, { blankCopies: 5 })
+    expect(out[0]).toBe(commodity)
     expect(out).toHaveLength(1 + 3)
   })
 
   it('makes one specialty card per cupper per sample; stacks contiguous, staff then guests', () => {
-    const out = expandCvaCards([card('a', true), card('b', true)], roster, { qr: true, blankCopies: 5 })
-    expect(out.map((e) => [e.card.cupper_key, e.card.sample_id])).toEqual([
+    const out = expandCvaCards([card('a', true), card('b', true)], roster, { blankCopies: 5 })
+    expect(out.map((c) => [c.cupper_key, c.sample_id])).toEqual([
       ['u1', 'a'], ['u1', 'b'],
       ['u2', 'a'], ['u2', 'b'],
       ['g:g1', 'a'], ['g:g1', 'b'],
     ])
-    expect(out[0].card.cupper_name).toBe('Anderson Silva')
-    expect(out[4].card.cupper_name).toBe('Maria')
+    expect(out[0].cupper_name).toBe('Anderson Silva')
+    expect(out[4].cupper_name).toBe('Maria')
   })
 
-  it('encodes sample, template and cupper in the QR payload, never the lab number', () => {
-    const out = expandCvaCards([card('a', true)], roster, { qr: true, blankCopies: 5 })
-    expect(out[0].qr_payload).toBe('WAQC-CVA:a::tpl-a:u1')
-    expect(out[2].qr_payload).toBe('WAQC-CVA:a::tpl-a:g:g1')
-    expect(out.every((e) => e.card.qr_code === '')).toBe(true) // filled in by the caller
-  })
-
-  it('drops the QR when switched off', () => {
-    const out = expandCvaCards([card('a', true)], roster, { qr: false, blankCopies: 5 })
-    expect(out.every((e) => e.qr_payload === null && e.card.qr_code === '')).toBe(true)
+  it('every copy keeps the lot link QR and the lot number', () => {
+    const lot = { ...card('a', true), lot_number: 4 }
+    const out = expandCvaCards([lot], roster, { blankCopies: 5 })
+    expect(out.every((c) => c.qr_code === 'data:qr' && c.lot_number === 4)).toBe(true)
   })
 
   it('prints blank copies when nobody is on the roster', () => {
-    const out = expandCvaCards([card('a', true)], { cuppers: [], guests: [] }, { qr: true, blankCopies: 3 })
+    const out = expandCvaCards([card('a', true)], { cuppers: [], guests: [] }, { blankCopies: 3 })
     expect(out).toHaveLength(3)
-    expect(out.map((e) => e.card.cupper_name)).toEqual([undefined, undefined, undefined])
-    expect(out[0].qr_payload).toBe('WAQC-CVA:a::tpl-a:anon')
+    expect(out.map((c) => c.cupper_name)).toEqual([undefined, undefined, undefined])
+    expect(out[0].cupper_key).toBe('anon')
   })
 
   it('never prints zero copies', () => {
-    expect(expandCvaCards([card('a', true)], { cuppers: [], guests: [] }, { qr: false, blankCopies: 0 })).toHaveLength(1)
+    expect(expandCvaCards([card('a', true)], { cuppers: [], guests: [] }, { blankCopies: 0 })).toHaveLength(1)
   })
 })
 
@@ -74,10 +67,7 @@ describe('helpers', () => {
     expect(uniqueSampleIds([{ sample_id: 'a' }, { sample_id: 'a' }, { sample_id: 'b' }])).toEqual(['a', 'b'])
   })
 
-  it('guestKey and cvaQrPayload', () => {
+  it('guestKey', () => {
     expect(guestKey('g1')).toBe('g:g1')
-    // The lab-number slot stays, empty: the SAN never goes into a QR.
-    expect(cvaQrPayload({ sample_id: 's', template_id: undefined }, 'anon')).toBe('WAQC-CVA:s:::anon')
-    expect(cvaQrPayload({ sample_id: 's', template_id: 't' }, 'anon')).toBe('WAQC-CVA:s::t:anon')
   })
 })

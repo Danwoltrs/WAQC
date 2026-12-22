@@ -111,4 +111,11 @@ describe('specialty Affective cards inside the commodity documents', () => {
     const blank = { ...card(1, true, false), cupper_name: undefined }
     expect(pageCount(await render(<ThermalCuppingCardA4Document cards={[blank]} {...common} />))).toBe(1)
   })
+
+  it('draws the lot number in the QR when the card has one', () => {
+    const html = markup(<ThermalCuppingCardA4Document cards={[{ ...card(1, true), lot_number: 41 }]} {...common} />)
+    expect(html).toMatch(/>41</)
+    const without = markup(<ThermalCuppingCardA4Document cards={[card(1, true)]} {...common} />)
+    expect(without).not.toMatch(/>41</)
+  })
 })

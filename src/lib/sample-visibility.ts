@@ -10,8 +10,8 @@ export interface SampleVisibilitySettings {
   showBuyer: boolean
   showSupplier: boolean
   showExporter: boolean
-  // QR code on specialty (CVA) cupping cards
-  showCvaQr: boolean
+  // Print the full cupping cards (commodity grid, one Affective form per cupper) instead of one slim card per lot
+  paperForms: boolean
 }
 
 const DEFAULT_SETTINGS: SampleVisibilitySettings = {
@@ -19,7 +19,7 @@ const DEFAULT_SETTINGS: SampleVisibilitySettings = {
   showBuyer: true,
   showSupplier: true,
   showExporter: true,
-  showCvaQr: true,
+  paperForms: false,
 }
 
 /**

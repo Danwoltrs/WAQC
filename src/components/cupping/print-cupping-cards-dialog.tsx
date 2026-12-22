@@ -28,14 +28,16 @@ import {
   ThermalCuppingCardData,
 } from '@/components/pdf/thermal-cupping-card'
 import { ThermalCuppingCardA4Document } from '@/components/pdf/thermal-cupping-card-a4'
+import { LotCardThermalDocument, LotCardA4Document } from '@/components/pdf/lot-card'
 import {
   getVisibilitySettings,
   updateVisibilitySetting,
   SampleVisibilitySettings
 } from '@/lib/sample-visibility'
-import { expandCvaCards, uniqueSampleIds } from '@/lib/cupping/cva-cards'
+import { uniqueSampleIds } from '@/lib/cupping/cva-cards'
+import { planCardPrint } from '@/lib/cupping/print-cards'
 import { cardQrLink } from '@/lib/cupping/card-qr'
-import { sortCardsByTable, tableCount, type CardTable } from '@/lib/cupping/card-table'
+import { tableCount, type CardTable } from '@/lib/cupping/card-table'
 import type { GuestCupper } from '@/lib/cupping/roster'
 import { sampleIdentifier } from '@/lib/sample-reference'
 
@@ -119,6 +121,7 @@ export function PrintCuppingCardsDialog({
   const [visibility, setVisibility] = useState<SampleVisibilitySettings>(() => getVisibilitySettings())
   const [numCuppers, setNumCuppers] = useState('5')
   const [outputFormat, setOutputFormat] = useState<'thermal' | 'pdf'>('pdf')
+  const [cardLayout, setCardLayout] = useState<'lot' | 'paper'>('lot')
   const [cardData, setCardData] = useState<ThermalCuppingCardData[] | null>(
     null
   )
@@ -210,7 +213,6 @@ export function PrintCuppingCardsDialog({
 
       if (response.ok) {
         const data = await response.json()
-        console.log('Received sample details:', data.samples)
         setFullSamples(data.samples || [])
         setSiblings(data.siblings || [])
       } else {
@@ -304,7 +306,6 @@ export function PrintCuppingCardsDialog({
       const samplesToUse = fullSamples
 
       console.log('Generating cards for samples:', samplesToUse.length)
-      console.log('First sample data:', samplesToUse[0])
 
       for (const sample of samplesToUse) {
         try {
@@ -313,11 +314,6 @@ export function PrintCuppingCardsDialog({
           const customParams = sample.quality_spec?.custom_parameters || {}
           const templateParams = template?.parameters || {}
 
-          console.log(`Processing sample ${sample.tracking_number}:`, {
-            template_name: template?.name,
-            customParams,
-            templateParams
-          })
 
           // Extract cupping attributes with abbreviations from template
           let cuppingAttributes = []
@@ -372,8 +368,6 @@ export function PrintCuppingCardsDialog({
             }
           })
 
-          console.log(`Extracted attributes for ${sample.tracking_number}:`, attributes)
-          console.log(`Generating QR code for sample ${sample.tracking_number}`)
 
           // The QR opens the lot on a phone; the scanner reads the same link.
           const templateId = template?.id || ''
@@ -426,14 +420,13 @@ export function PrintCuppingCardsDialog({
             // logo_url: '/logo.png', // Add if you have a logo
           }
 
-          console.log(`Card data for ${sample.tracking_number}:`, cardData)
           cards.push(cardData)
 
           // Contract siblings share this physical sample and are cupped once with it —
           // one card, listing every contract. SS duplicates are separate physical
           // samples and each gets its own card via the outer loop.
         } catch (sampleError) {
-          console.error(`Error generating card for sample ${sample.tracking_number}:`, sampleError)
+          console.error(`Error generating card for sample ${sample.id}:`, sampleError)
           // Continue with other samples even if one fails
         }
       }
@@ -442,18 +435,16 @@ export function PrintCuppingCardsDialog({
         throw new Error('No cards were generated successfully')
       }
 
-      // Specialty lots: one Affective card per cupper (staff, then guests),
-      // each with its own QR when the toggle is on. Commodity cards pass through.
-      const expanded = expandCvaCards(
-        sortCardsByTable(cards, tables),
+      // One slim card per lot, or with Paper forms the full cards (one Affective
+      // form per cupper per specialty lot). Every card keeps the lot link QR.
+      const plan = planCardPrint(
+        cards,
+        tables,
         { cuppers: effectiveCuppers.map(c => ({ id: c.id, full_name: c.full_name })), guests: effectiveGuests },
-        { qr: visibility.showCvaQr, blankCopies: parseInt(numCuppers) },
+        { paperForms: visibility.paperForms, blankCopies: parseInt(numCuppers) },
       )
-      const finalCards = await Promise.all(
-        expanded.map(async ({ card, qr_payload }) =>
-          qr_payload ? { ...card, qr_code: await QRCode.toDataURL(qr_payload, QR_OPTIONS) } : card
-        )
-      )
+      setCardLayout(plan.layout)
+      const finalCards = plan.cards
 
       setCardData(finalCards)
 
@@ -463,7 +454,6 @@ export function PrintCuppingCardsDialog({
       // the first confirmed print (see handlePrinted).
       setIsReadyForDownload(true)
       console.log('✅ Cards generated successfully:', cards.length)
-      console.log('📊 Card data ready for PDF:', cards)
     } catch (error) {
       console.error('❌ Error generating cards:', error)
       setCardData(null)
@@ -496,7 +486,9 @@ export function PrintCuppingCardsDialog({
   )
   const copiesPerSpecialtyLot = rosterSize > 0 ? rosterSize : parseInt(numCuppers)
   const specialtyCardCount = cvaSampleCount * copiesPerSpecialtyLot
-  const predictedCardCount = fullSamples.length - cvaSampleCount + specialtyCardCount
+  const predictedCardCount = visibility.paperForms
+    ? fullSamples.length - cvaSampleCount + specialtyCardCount
+    : fullSamples.length
 
   // Memoize the PDF documents to prevent constant regeneration.
   const documents = useMemo(() => {
@@ -514,7 +506,25 @@ export function PrintCuppingCardsDialog({
         count: cardData.length,
         label: `${cardData.length} Card${cardData.length !== 1 ? 's' : ''}`,
         document:
-          outputFormat === 'thermal' ? (
+          cardLayout === 'lot' ? (
+            outputFormat === 'thermal' ? (
+              <LotCardThermalDocument
+                cards={cardData}
+                show_quality={visibility.showQuality}
+                show_buyer={visibility.showBuyer}
+                show_supplier={visibility.showSupplier}
+                show_exporter={visibility.showExporter}
+              />
+            ) : (
+              <LotCardA4Document
+                cards={cardData}
+                show_quality={visibility.showQuality}
+                show_buyer={visibility.showBuyer}
+                show_supplier={visibility.showSupplier}
+                show_exporter={visibility.showExporter}
+              />
+            )
+          ) : outputFormat === 'thermal' ? (
             <ThermalCuppingCardDocument
               cards={cardData}
               show_quality={visibility.showQuality}
@@ -534,7 +544,7 @@ export function PrintCuppingCardsDialog({
       },
     ]
     return docs
-  }, [isReadyForDownload, cardData, outputFormat, visibility.showQuality, visibility.showBuyer, visibility.showSupplier, visibility.showExporter])
+  }, [isReadyForDownload, cardData, cardLayout, outputFormat, visibility.showQuality, visibility.showBuyer, visibility.showSupplier, visibility.showExporter])
 
   // Once cards are generated we switch the dialog into a print-preview viewer.
   const showPreview = isReadyForDownload && documents.length > 0
@@ -741,7 +751,7 @@ export function PrintCuppingCardsDialog({
           </div>
 
           {/* Number of Cuppers - Only show if no cuppers are assigned */}
-          {rosterSize === 0 && (
+          {visibility.paperForms && rosterSize === 0 && (
             <div className="space-y-2">
               {!cuppersLoading && (
                 <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
@@ -768,7 +778,7 @@ export function PrintCuppingCardsDialog({
           )}
 
           {/* Show assigned cuppers summary */}
-          {rosterSize > 0 && (
+          {visibility.paperForms && rosterSize > 0 && (
             <div className="space-y-2">
               <Label className="text-sm font-semibold">
                 Assigned Cuppers: {rosterSize}
@@ -796,28 +806,28 @@ export function PrintCuppingCardsDialog({
             </div>
           )}
 
-          {/* Specialty lots print as SCA Affective cards, one per cupper, inside the same document */}
-          {cvaSampleCount > 0 && (
-            <div className="space-y-3 rounded-md border bg-muted/40 p-3">
+          {/* Paper forms: today's full cards, one Affective form per cupper for specialty lots */}
+          <div className="space-y-2 rounded-md border bg-muted/40 p-3">
+            <div className="flex items-center space-x-2">
+              <Checkbox
+                id="paper-forms"
+                checked={visibility.paperForms}
+                disabled={isReadyForDownload}
+                onCheckedChange={() => toggleVisibility('paperForms')}
+              />
+              <label
+                htmlFor="paper-forms"
+                className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+              >
+                Paper forms
+              </label>
+            </div>
+            {visibility.paperForms && cvaSampleCount > 0 && (
               <p className="text-sm text-muted-foreground">
                 {`${cvaSampleCount} specialty lot${cvaSampleCount !== 1 ? 's' : ''} print${cvaSampleCount === 1 ? 's' : ''} as SCA Affective cards, one per cupper — ${specialtyCardCount} card${specialtyCardCount !== 1 ? 's' : ''}.`}
               </p>
-              <div className="flex items-center space-x-2">
-                <Checkbox
-                  id="show-cva-qr"
-                  checked={visibility.showCvaQr}
-                  disabled={isReadyForDownload}
-                  onCheckedChange={() => toggleVisibility('showCvaQr')}
-                />
-                <label
-                  htmlFor="show-cva-qr"
-                  className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
-                >
-                  QR code on specialty cards
-                </label>
-              </div>
-            </div>
-          )}
+            )}
+          </div>
 
           {/* Output Format (classic cards only) */}
           <div className="space-y-2">

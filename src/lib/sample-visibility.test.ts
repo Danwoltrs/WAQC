@@ -5,8 +5,8 @@ import { getVisibilitySettings, updateVisibilitySetting } from './sample-visibil
 describe('sample visibility settings', () => {
   beforeEach(() => localStorage.clear())
 
-  it('defaults showCvaQr on', () => {
-    expect(getVisibilitySettings().showCvaQr).toBe(true)
+  it('paper forms default off', () => {
+    expect(getVisibilitySettings().paperForms).toBe(false)
   })
 
   it('fills a key missing from an older stored object with its default', () => {
@@ -16,11 +16,18 @@ describe('sample visibility settings', () => {
     )
     const settings = getVisibilitySettings()
     expect(settings.showQuality).toBe(false)
-    expect(settings.showCvaQr).toBe(true)
+    expect(settings.paperForms).toBe(false)
   })
 
-  it('persists a toggle', () => {
-    updateVisibilitySetting('showCvaQr', false)
-    expect(getVisibilitySettings().showCvaQr).toBe(false)
+  it('an object stored before paper forms existed reads paper forms off', () => {
+    localStorage.setItem('sample-info-visibility', JSON.stringify({ showCvaQr: false, showBuyer: false }))
+    const settings = getVisibilitySettings()
+    expect(settings.paperForms).toBe(false)
+    expect(settings.showBuyer).toBe(false)
+  })
+
+  it('persists the paper forms tick', () => {
+    updateVisibilitySetting('paperForms', true)
+    expect(getVisibilitySettings().paperForms).toBe(true)
   })
 })
