@@ -10,6 +10,8 @@ export interface PssIn {
   seller_requests: { stuffing?: boolean; ssPerContainer?: boolean } | null
   /** The lab unit a sibling contract row points at (one sample per contract); its cupping lives there. */
   lab_source_sample_id?: string | null
+  /** The quality's name as QC Samples shows it: the sample's own quality name, else its client quality's name. */
+  quality_name?: string | null
 }
 export interface SsIn { id: string; contract_id: string | null; client_id: string | null; linked_pss_sample_id: string | null; buyer_contract_nr: string | null; qc_client_contract_nr: string | null; wolthers_contract_nr: string | null; container_nr: string | null; created_at: string }
 export interface CertIn { sample_id: string; certificate_number: string | null; is_rejected: boolean; issued_at: string | null; violations: string[] }

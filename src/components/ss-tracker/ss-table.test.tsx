@@ -128,4 +128,12 @@ describe('SsTable', () => {
     renderTable({ rows: [] })
     expect(screen.getByText('Nothing here.')).toBeInTheDocument()
   })
+
+  it('sizes every column in pixels and never draws the table narrower than all of them together', () => {
+    renderTable({ rows: [ssRow()] })
+    const headers = screen.getAllByRole('columnheader')
+    for (const th of headers) expect(th.style.width).toMatch(/^\d+px$/)
+    const total = headers.reduce((sum, th) => sum + Number.parseInt(th.style.width, 10), 0)
+    expect(screen.getByRole('table').style.minWidth).toBe(`${total}px`)
+  })
 })

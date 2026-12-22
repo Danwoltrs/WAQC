@@ -256,7 +256,7 @@ function sharedFields(input: TrackerInput, key: string, pss: PssIn, contract: Co
     clientName: input.companyName(pss.client_id),
     clientRef,
     sellerRef: nonEmpty(contract?.seller_reference) ?? nonEmpty(pss.seller_contract_nr),
-    quality: nonEmpty(contract?.quality_description) ?? nonEmpty(pss.quality_description),
+    quality: nonEmpty(contract?.quality_description) ?? nonEmpty(pss.quality_description) ?? nonEmpty(pss.quality_name),
     shipperId,
     shipperName: input.companyName(shipperId),
     bags: pss.bag_count ?? contract?.volume_bags ?? null,

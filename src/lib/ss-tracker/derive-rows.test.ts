@@ -425,6 +425,20 @@ describe('buildBaseRows', () => {
     expect(noWolthersNr.contractLabel).toBe('4500012345')
   })
 
+  it('names the quality from the PSS quality name when neither the contract nor the PSS describes it', () => {
+    const noSys = { contracts: new Map<string, ContractIn>() }
+    const [named] = buildBaseRows(fixture({
+      ...noSys, pss: [pss({ contract_id: null, quality_description: null, quality_name: 'Dunkin Brazil Espresso' })],
+    }))
+    expect(named.quality).toBe('Dunkin Brazil Espresso')
+
+    const [described] = buildBaseRows(fixture({ ...noSys, pss: [pss({ contract_id: null, quality_name: 'Dunkin Brazil Espresso' })] }))
+    expect(described.quality).toBe('Brazil NY 2/3 17/18 fine cup')
+
+    const [blank] = buildBaseRows(fixture({ ...noSys, pss: [pss({ contract_id: null, quality_description: null, quality_name: '  ' })] }))
+    expect(blank.quality).toBeNull()
+  })
+
   it('never puts a tracking number on a row', () => {
     const leakyPss = { ...pss(), tracking_number: 'SAN-01234/26' } as PssIn
     const leakySs = { ...ss('s1'), tracking_number: 'SAN-01235/26' } as SsIn

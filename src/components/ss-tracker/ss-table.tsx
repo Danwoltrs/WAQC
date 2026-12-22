@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp } from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { LIST_BOX, TABLE_HEAD_STICKY } from '@/components/samples/qc-list/types'
 import { cn } from '@/lib/utils'
-import { SELECT_COLUMN_WIDTH, SS_COLUMNS, approvedPssCertificate, contractText, vesselText, type SsColumnKey } from '@/lib/ss-tracker/columns'
+import { SELECT_COLUMN_WIDTH, SS_COLUMNS, TABLE_MIN_WIDTH, approvedPssCertificate, contractText, vesselText, type SsColumnKey } from '@/lib/ss-tracker/columns'
 import { formatDayMonth, formatShipMonth } from '@/lib/ss-tracker/dates'
 import { askedCellText, stuffingCellText } from '@/lib/ss-tracker/derive-status'
 import type { SortState } from '@/lib/ss-tracker/view'
@@ -123,10 +123,14 @@ export const SsTable = memo(function SsTable({
   }
 
   return (
-    <table aria-busy={loading || undefined} className="w-full min-w-[1240px] table-fixed border-separate border-spacing-0 text-[12px]">
+    <table
+      aria-busy={loading || undefined}
+      className="w-full table-fixed border-separate border-spacing-0 text-[12px]"
+      style={{ minWidth: TABLE_MIN_WIDTH }}
+    >
       <thead>
         <tr>
-          <th scope="col" className={cn(headCell, 'pl-3')} style={{ width: `${SELECT_COLUMN_WIDTH}%`, top: stickyTop }}>
+          <th scope="col" className={cn(headCell, 'pl-3')} style={{ width: `${SELECT_COLUMN_WIDTH}px`, top: stickyTop }}>
             <Checkbox
               className={LIST_BOX}
               checked={allChecked}
@@ -144,7 +148,7 @@ export const SsTable = memo(function SsTable({
                 data-col={col.key}
                 aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : undefined}
                 className={cn(headCell, col.align === 'right' ? 'text-right' : 'text-left')}
-                style={{ width: `${col.width}%`, top: stickyTop }}
+                style={{ width: `${col.width}px`, top: stickyTop }}
               >
                 <button
                   type="button"

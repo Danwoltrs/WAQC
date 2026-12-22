@@ -28,7 +28,7 @@ export interface LoadOpts {
 
 const PSS_COLS = `id, contract_id, client_id, laboratory_id, seller_id, exporter_id, buyer_contract_nr, qc_client_contract_nr,
   wolthers_contract_nr, seller_contract_nr, quality_description, bag_count, container_count, shipment_month, created_at, seller_requests,
-  lab_source_sample_id`
+  lab_source_sample_id, quality_name, quality_spec:client_qualities!samples_quality_spec_id_fkey(custom_name)`
 const SS_COLS = `id, contract_id, client_id, linked_pss_sample_id, buyer_contract_nr, qc_client_contract_nr, wolthers_contract_nr,
   container_nr, created_at`
 const CERT_COLS = 'sample_id, certificate_number, is_rejected, issued_at, compliance_violations, override_comment'
@@ -45,7 +45,10 @@ const NR_COLUMNS = ['buyer_contract_nr', 'qc_client_contract_nr', 'wolthers_cont
 /** Contract numbers per `.or()` read: three columns each, quoted and URL-encoded, well inside the URI limit. */
 const NUMBER_CHUNK = 50
 
-type RawPss = Omit<PssIn, 'seller_requests'> & { seller_requests: unknown }
+type RawPss = Omit<PssIn, 'seller_requests'> & {
+  seller_requests: unknown
+  quality_spec?: { custom_name: string | null } | null
+}
 export interface RawCert {
   sample_id: string | null; certificate_number: string | null; is_rejected: boolean | null; issued_at: string | null
   compliance_violations: unknown; override_comment: string | null
@@ -127,10 +130,20 @@ export function numberFilterOf(numbers: string[]): string {
   return NR_COLUMNS.map(col => `${col}.in.${list}`).join(',')
 }
 
-/** samples.seller_requests is snake_case jsonb; the tracker reads the two ticks it credits. */
+const trimmedOrNull = (v: string | null | undefined): string | null => v?.trim() || null
+
+/**
+ * samples.seller_requests is snake_case jsonb; the tracker reads the two ticks it credits. The quality name
+ * is the one QC Samples shows: the sample's own, else its client quality's.
+ */
 export function toPssIn(raw: RawPss): PssIn {
+  const { quality_spec: qualitySpec, ...pss } = raw
   const asked = sellerRequestsFromDb(raw.seller_requests)
-  return { ...raw, seller_requests: asked ? { stuffing: asked.stuffing, ssPerContainer: asked.ssPerContainer } : null }
+  return {
+    ...pss,
+    seller_requests: asked ? { stuffing: asked.stuffing, ssPerContainer: asked.ssPerContainer } : null,
+    quality_name: trimmedOrNull(raw.quality_name) ?? trimmedOrNull(qualitySpec?.custom_name),
+  }
 }
 
 /** One certificate per sample (the latest issued); a legacy lab number is no certificate number. */

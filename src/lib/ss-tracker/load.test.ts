@@ -7,16 +7,29 @@ import {
 type Row = Record<string, any>
 
 /**
- * A PostgREST stand-in for the filters the loader uses. A plain column list returns only those columns
+ * A PostgREST stand-in for the filters the loader uses. A select returns only its columns and embeds
  * (as PostgREST does), so a column the loader leaves out of a select is absent; every select is recorded.
+ * An embed (`alias:table!hint(...)`) returns the row's value under its alias, else its table name, as stored.
  */
 function fakeDb(tables: Record<string, Row[]>) {
   const selects: { table: string; cols: string }[] = []
   const read = (row: Row, col: string) => (col.includes('->>') ? row[col.split('->>')[0]]?.[col.split('->>')[1]] : row[col])
-  const project = (row: Row, cols: string): Row => {
-    if (cols.includes('(')) return row
-    return Object.fromEntries(cols.split(',').map(c => c.trim()).filter(Boolean).map(c => [c, row[c] ?? null]))
+  /** The top-level items of a select: commas inside an embed's brackets do not split. */
+  const items = (cols: string): string[] => {
+    const out: string[] = []
+    let depth = 0
+    let item = ''
+    for (const ch of cols) {
+      if (ch === ',' && depth === 0) { out.push(item.trim()); item = ''; continue }
+      if (ch === '(') depth++
+      if (ch === ')') depth--
+      item += ch
+    }
+    return [...out, item.trim()].filter(Boolean)
   }
+  const keyOf = (item: string) => item.split('(')[0].split(':')[0].split('!')[0].trim()
+  const project = (row: Row, cols: string): Row =>
+    Object.fromEntries(items(cols).map(keyOf).map(key => [key, row[key] ?? null]))
   /** `col.in.("a","b"),col2.in.(...)`: any term matches. */
   const orTerms = (expr: string) => [...expr.matchAll(/(\w+)\.in\.\(([^)]*)\)/g)].map(([, col, list]) => ({
     col, values: [...list.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => m[1].replace(/\\(.)/g, '$1')),
@@ -176,6 +189,22 @@ describe('loadTrackerInput', () => {
     expect(input.state.get('c:k1|leg1')).toMatchObject({ stuffing_date: '2026-12-20', confirmed_by_name: 'Anderson Silva' })
     expect(input.requests).toEqual([expect.objectContaining({ row_key: 'c:k1|leg1', nth: 2, sent_by_name: 'Anderson Silva', sandbox: false })])
     expect(input.priorSellerEmails).toEqual([{ sample_id: 'p1', sent_at: '2026-11-10T15:00:00Z', to: ['seller@example.com'] }])
+  })
+
+  it("names the quality as QC Samples does: the sample's quality name, else its client quality's", async () => {
+    const t = tables()
+    t.samples = t.samples.map(r => {
+      if (r.id === 'p1') return { ...r, quality_description: null, quality_name: null, quality_spec: { custom_name: 'Dunkin Brazil Espresso' } }
+      if (r.id === 'p2') return { ...r, quality_description: null, quality_name: ' Brazil Fine Cup ', quality_spec: { custom_name: 'Other' } }
+      return r
+    })
+    const input = await loadTrackerInput(fakeDb(t), { labId: 'lab-santos', confined: false, today: '2026-12-21' })
+    const byId = (id: string) => input.pss.find(p => p.id === id)!
+
+    expect(byId('p1').quality_name).toBe('Dunkin Brazil Espresso')
+    expect(byId('p2').quality_name).toBe('Brazil Fine Cup')
+    expect(byId('p0').quality_name).toBeNull()
+    expect(byId('p1')).not.toHaveProperty('quality_spec')
   })
 
   it('without a lab, seeds every lab', async () => {
