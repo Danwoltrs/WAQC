@@ -76,6 +76,7 @@ function qcSettingsOf(client: any) {
     finalWordFixed: client.final_word_fixed ?? false,
     buyerSampleAddressId: client.buyer_sample_address_id ?? null,
     stuffingRequest: client.stuffing_request ?? 'off',
+    trackSs: client.track_ss ?? false,
     billingNotes: client.billing_notes || '',
     logoUrl: client.logo_url,
   }
@@ -153,6 +154,7 @@ export function ClientDetailView({ clientId }: ClientDetailViewProps) {
           final_word_fixed: configData.finalWordFixed,
           buyer_sample_address_id: configData.buyerSampleAddressId,
           stuffing_request: configData.stuffingRequest,
+          track_ss: configData.trackSs,
           billing_notes: configData.billingNotes,
           is_qc_client: true,
         }),

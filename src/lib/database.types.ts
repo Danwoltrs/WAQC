@@ -12112,6 +12112,7 @@ export type Database = {
           sample_size_grams: number | null
           storage_layout: Json | null
           stuffing_request: string
+          track_ss: boolean
           tax_region: string | null
           tolerance_auto_approve: boolean
           tracking_number_format: Json | null
@@ -12151,6 +12152,7 @@ export type Database = {
           sample_size_grams?: number | null
           storage_layout?: Json | null
           stuffing_request?: string
+          track_ss?: boolean
           tax_region?: string | null
           tolerance_auto_approve?: boolean
           tracking_number_format?: Json | null
@@ -12190,6 +12192,7 @@ export type Database = {
           sample_size_grams?: number | null
           storage_layout?: Json | null
           stuffing_request?: string
+          track_ss?: boolean
           tax_region?: string | null
           tolerance_auto_approve?: boolean
           tracking_number_format?: Json | null

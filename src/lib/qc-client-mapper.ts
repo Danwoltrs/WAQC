@@ -37,7 +37,7 @@ function qcClientSelect(settingsExtra: string): string {
     sample_size_grams, moisture_standard, defect_photos,
     storage_layout, tax_region, report_branding_preference,
     address_override, certificate_validity_months, qc_fee_co_broker_company_id,
-    tolerance_auto_approve, certificates_to_all_parties${settingsExtra ? `,\n    ${settingsExtra}` : ''}
+    tolerance_auto_approve, certificates_to_all_parties, track_ss${settingsExtra ? `,\n    ${settingsExtra}` : ''}
   )
 `.trim()
 }
@@ -161,6 +161,7 @@ type QcSettings = {
   final_word_fixed?: boolean | null
   buyer_sample_address_id?: string | null
   stuffing_request?: string | null
+  track_ss?: boolean | null
 }
 
 /**
@@ -303,6 +304,7 @@ export function mapCompanyToClient(
     final_word_fixed: settings.final_word_fixed ?? false,
     buyer_sample_address_id: settings.buyer_sample_address_id ?? null,
     stuffing_request: settings.stuffing_request ?? 'off',
+    track_ss: settings.track_ss ?? false,
     payment_terms: settings.payment_terms ?? null,
     billing_notes: settings.billing_notes ?? null,
     bag_weight_kg: settings.bag_weight_kg ?? null,
@@ -381,6 +383,7 @@ export const QC_SETTINGS_FIELDS = new Set([
   'address_override', 'qc_fee_co_broker_company_id',
   'tolerance_auto_approve', 'certificates_to_all_parties',
   'final_word', 'final_word_fixed', 'buyer_sample_address_id', 'stuffing_request',
+  'track_ss',
 ])
 
 /**
@@ -577,6 +580,7 @@ export function buildQcClientCreatePayload(qcConfig: QcConfigData): Record<strin
     final_word_fixed: qcConfig.finalWordFixed,
     buyer_sample_address_id: qcConfig.buyerSampleAddressId,
     stuffing_request: qcConfig.stuffingRequest,
+    track_ss: qcConfig.trackSs,
     billing_notes: qcConfig.billingNotes || null,
     certificate_pattern: qcConfig.certificatePattern,
     logo_url: qcConfig.logoUrl,
