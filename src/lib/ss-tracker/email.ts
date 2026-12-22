@@ -70,7 +70,7 @@ function columnsOf(i: RequestEmailInput): Column[] {
 const TABLE_STYLE =
   'width:100%;border-collapse:collapse;font-family:Helvetica,Arial,sans-serif;font-size:10pt;color:#1a1a1a;margin:4px 0 18px;'
 const TH_STYLE = 'text-align:left;padding:6px 8px;background:#556b2f;color:#ffffff;font-weight:600;font-size:9pt;'
-const TD_STYLE = 'text-align:left;padding:6px 8px;border-bottom:1px solid rgba(0,0,0,0.08);vertical-align:top;'
+const TD_STYLE = 'text-align:left;padding:6px 8px;border-bottom:1px solid #e5e5e5;vertical-align:top;'
 const P_STYLE = 'margin:0 0 12px;font-family:Helvetica,Arial,sans-serif;font-size:10pt;color:#1a1a1a;'
 
 function tableText(cols: Column[], lines: EmailContractLine[]): string {

@@ -64,6 +64,11 @@ describe('buildRequestEmail', () => {
     expect(text).toContain('Please reply with the courier and tracking number once sent.')
     expect(html).toContain('W&amp;A Santos<br/>Rua X 1')
   })
+  it('draws the table rules in a solid colour Outlook keeps, never rgba', () => {
+    const { html } = buildRequestEmail(base({ lines: [line('42977/26'), line('43163/26')] }))
+    expect(html).toContain('border-bottom:1px solid #e5e5e5')
+    expect(html).not.toMatch(/rgba\(/)
+  })
   it('escapes HTML in every value', () => {
     const { html } = buildRequestEmail(base({ lines: [line('<i>1</i>', { quality: '<b>x</b>', sellerRef: '"a"', buyerRef: "o'b", vessel: '<s>', etd: null })] }))
     expect(html).toContain('&lt;b&gt;x&lt;/b&gt;')
