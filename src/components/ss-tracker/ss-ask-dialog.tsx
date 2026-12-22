@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
 import { HOUSE_CC } from '@/lib/approval-notification/resolve-panels'
+import { formatDayMonth } from '@/lib/ss-tracker/dates'
 import { ordinal } from '@/lib/ss-tracker/derive-status'
 import type { RequestKind, SsRow } from '@/lib/ss-tracker/types'
 import { logWarningText, useAskRequest, type AskLang } from './use-ask-request'
@@ -63,10 +64,14 @@ function leftOutLines({ finishedLeftOut: f, noShipperLeftOut: s }: AskPlan): str
   return lines
 }
 
-/** "43163/26 · IR0008993-1": the Wolthers nr (with the leg when there are several), then the client ref. */
+/**
+ * "43163/26 · IR0008993-1": the Wolthers nr (with the leg when there are several), then the client ref,
+ * then "logistics asked 19/12" when logistics asked the shipper about this leg lately (so nobody asks twice).
+ */
 function rowLabel(r: SsRow): string {
   const leg = r.legCount != null && r.legCount > 1 ? ` (leg ${r.legIndex}/${r.legCount})` : ''
-  return [`${r.contractLabel}${leg}`, r.clientRef].filter(Boolean).join(' · ')
+  const asked = r.logisticsAskedOn ? `logistics asked ${formatDayMonth(r.logisticsAskedOn)}` : null
+  return [`${r.contractLabel}${leg}`, r.clientRef, asked].filter(Boolean).join(' · ')
 }
 
 const askText = (kind: RequestKind) => (kind === 'stuffing' ? 'for the stuffing date' : 'to send the SS')

@@ -97,6 +97,22 @@ describe('SsAskDialog', () => {
     expect(posted('preview')[0].body.kind).toBe('send_ss')
   })
 
+  it('says on a row line when logistics asked the shipper about that leg lately', async () => {
+    const rows = [
+      ssRow({ rowKey: 'a', contractLabel: '43163/26', clientRef: 'IR1', logisticsAskedOn: '2026-12-19T12:00:00Z' }),
+      ssRow({ rowKey: 'b', contractLabel: '43170/26', clientRef: null, logisticsAskedOn: '2026-12-20T01:30:00Z' }),
+      ssRow({ rowKey: 'c', contractLabel: '43171/26', clientRef: 'IR3' }),
+    ]
+    setup({ rowKeys: ['a', 'b', 'c'], rows })
+    await ready()
+    expect(within(screen.getByRole('list', { name: 'Contracts in this request' })).getAllByRole('listitem')
+      .map(li => li.textContent)).toEqual([
+      '43163/26 · IR1 · logistics asked 19/12',
+      '43170/26 · logistics asked 19/12', // 01:30 UTC on 20 Dec is 19 Dec in Brazil
+      '43171/26 · IR3',
+    ])
+  })
+
   it('disables Send while To is empty and shows the amber note', async () => {
     fetchMock.mockImplementationOnce(async () => json(draft({ to: [], noTaggedContacts: true, greeting: 'all' })))
     const { user } = setup()
