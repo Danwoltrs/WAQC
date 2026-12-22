@@ -276,7 +276,7 @@ export async function loadSendQueue(supabase: SupabaseClient<any>, opts: SendQue
       status: 200,
       body: opts.partiesView
         ? { parties: [] }
-        : clientsView ? { clients: [] } : { units: [], skipped: { noParties: 0, noRecipients: 0 }, savedContacts: {} },
+        : clientsView ? { clients: [], unsent: [] } : { units: [], skipped: { noParties: 0, noRecipients: 0 }, savedContacts: {} },
     }
   }
 
@@ -455,7 +455,13 @@ export async function loadSendQueue(supabase: SupabaseClient<any>, opts: SendQue
 
   if (clientsView) {
     const clientBySample = new Map(certs.map((c) => [c.sample!.id, c.sample!.client_id]))
-    return { status: 200, body: { clients: summarizeQcClients(units, clientBySample, companyNameById) } }
+    // Each certificate once, however many parties it is still owed to: the main
+    // page counts these, so its number is the one "Send unsent" would send.
+    const unsentIds = new Set(units.flatMap((u) => u.samples.map((s) => s.sampleId)))
+    const unsent = certs
+      .filter((c) => unsentIds.has(c.sample!.id))
+      .map((c) => ({ sampleId: c.sample!.id, issuedAt: c.created_at ?? null }))
+    return { status: 200, body: { clients: summarizeQcClients(units, clientBySample, companyNameById), unsent } }
   }
 
   // Attach the quality summary table to every unit. Every party gets the same

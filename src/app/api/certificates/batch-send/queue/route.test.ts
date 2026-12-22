@@ -354,6 +354,20 @@ describe('GET /api/certificates/batch-send/queue — period and QC clients', () 
     expect(body.units).toBeUndefined()
   })
 
+  it('names each unsent certificate once, however many parties it is owed to', async () => {
+    const { body } = await get('from=2026-09-14&to=2026-09-14&view=clients')
+    expect(body.unsent).toEqual([
+      { sampleId: 'san-921', issuedAt: '2026-09-14T15:00:00+00:00' },
+      { sampleId: 'san-d1', issuedAt: '2026-09-14T16:00:00+00:00' },
+    ])
+  })
+
+  it('an empty queue has no clients and nothing unsent', async () => {
+    h.tables.certificates = []
+    const { body } = await get('from=2026-09-14&to=2026-09-14&view=clients')
+    expect(body).toEqual({ clients: [], unsent: [] })
+  })
+
   it('keeps only the chosen QC clients, so the seller email covers just theirs', async () => {
     const { body } = await get('from=2026-09-14&to=2026-09-14&clientIds=dunkin')
     expect(summary(body.units)).toEqual(['buyer Dunkin: san-d1', 'seller LDC Suisse: san-d1'])
