@@ -6,6 +6,7 @@ import { getPendingSamplesForCupper } from '@/lib/queries/cupping-assignments'
 import { invalidateCertificatePdf } from '@/lib/certificate-storage'
 import { pinLotSpec } from '@/lib/quality-spec/lot-spec'
 import { cvaSampleIds } from '@/lib/cupping-protocol-scope'
+import { isLotId } from '@/lib/cupping/card-qr'
 
 // Create admin client with service role key (bypasses RLS)
 const supabaseAdmin = createSupabaseClient(
@@ -67,10 +68,13 @@ export async function POST(request: NextRequest) {
 
     // A specialty lot is scored on the CVA screen only: commodity rows, a
     // handwritten session or the OCR lock on it would shut that screen. One
-    // check for the whole batch, before any write; it fails closed.
+    // check for the whole batch, before any write; it fails closed. The check
+    // compares ids as text while Postgres matches a uuid in any case, so each
+    // id is taken lower-case once and used for the check and for every read
+    // and write below.
     let specialty: Set<string>
     try {
-      const sampleIds = [...new Set(scores.map((card) => card.sample_id).filter((id) => typeof id === 'string' && id))]
+      const sampleIds = [...new Set(scores.map((card) => card.sample_id).filter(isLotId).map((id) => id.toLowerCase()))]
       specialty = await cvaSampleIds(supabaseAdmin, sampleIds)
     } catch (error) {
       console.error('Specialty check failed:', error)
@@ -80,7 +84,13 @@ export async function POST(request: NextRequest) {
     // Process each validated card
     const results = []
 
-    for (const card of scores) {
+    for (const sent of scores) {
+      if (!isLotId(sent.sample_id)) {
+        results.push({ sample_id: sent.sample_id, success: false, error: 'Invalid sample id' })
+        continue
+      }
+      const card = { ...sent, sample_id: sent.sample_id.toLowerCase() }
+
       if (specialty.has(card.sample_id)) {
         results.push({
           sample_id: card.sample_id,

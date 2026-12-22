@@ -9,8 +9,9 @@ import { NextRequest } from 'next/server'
  * is written for it; the commodity cards in the same batch still save.
  */
 
-const SPEC = '11111111-1111-4111-8111-111111111111'
-const COM = '33333333-3333-4333-8333-333333333333'
+// Hex letters in each id, so an upper-case copy differs from the stored one.
+const SPEC = 'aaaaaaaa-1111-4111-8111-111111111111'
+const COM = 'cccccccc-3333-4333-8333-333333333333'
 const CUPPER = '44444444-4444-4444-8444-444444444444'
 
 const state = vi.hoisted(() => ({ db: null as any, admin: null as any }))
@@ -112,6 +113,33 @@ describe('POST /api/cupping/scores/submit — specialty lots', () => {
     const res = await post({ scores: [card(SPEC)] })
     expect((await res.json()).results).toEqual([REFUSED])
     expect(state.db.writes).toEqual([])
+  })
+
+  it('refuses a specialty card sent with an upper-case id, which Postgres would still match', async () => {
+    scope.cvaSampleIds.mockResolvedValue(new Set([SPEC]))
+    const res = await post({ scores: [card(SPEC.toUpperCase())], entryMethod: 'ocr' })
+    expect((await res.json()).results).toEqual([REFUSED])
+    expect(scope.cvaSampleIds).toHaveBeenCalledWith(ADMIN, [SPEC])
+    expect(state.db.writes).toEqual([])
+    expect(state.admin.writes).toEqual([])
+    expect(lotSpec.pinLotSpec).not.toHaveBeenCalled()
+  })
+
+  it('refuses a card whose id is not a uuid, writing nothing', async () => {
+    scope.cvaSampleIds.mockResolvedValue(new Set())
+    const res = await post({ scores: [card('not-a-lot')], entryMethod: 'ocr' })
+    expect((await res.json()).results).toEqual([{ sample_id: 'not-a-lot', success: false, error: 'Invalid sample id' }])
+    expect(state.db.writes).toEqual([])
+    expect(state.admin.writes).toEqual([])
+  })
+
+  it('saves a commodity card sent with an upper-case id under its canonical id', async () => {
+    scope.cvaSampleIds.mockResolvedValue(new Set())
+    const res = await post({ scores: [card(COM.toUpperCase())], entryMethod: 'ocr' })
+    expect((await res.json()).results[0]).toMatchObject({ sample_id: COM, success: true })
+    expect(state.db.writes.find((w: Write) => w.table === 'cupping_sessions').values.sample_ids).toEqual([COM])
+    expect(state.db.writes.find((w: Write) => w.table === 'cupping_scores').values[0].sample_id).toBe(COM)
+    expect(lotSpec.pinLotSpec).toHaveBeenCalledWith(COM)
   })
 
   it('still saves the commodity card in a mixed batch, with one check for all cards', async () => {
