@@ -1,5 +1,11 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { cardTables, loadCardTables, sortCardsByTable, tableCount } from './card-table'
+
+const { cvaSampleIds } = vi.hoisted(() => ({ cvaSampleIds: vi.fn() }))
+vi.mock('@/lib/cupping-protocol-scope', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/cupping-protocol-scope')>()),
+  cvaSampleIds,
+}))
 
 describe('cardTables', () => {
   it('numbers a lot by its place in its session', () => {
@@ -65,6 +71,10 @@ function fakeDb(result: { data: any; error: any }) {
 }
 
 describe('loadCardTables', () => {
+  beforeEach(() => {
+    cvaSampleIds.mockReset()
+    cvaSampleIds.mockResolvedValue(new Set())
+  })
   it('reads commodity sessions overlapping the lots and applies the rule', async () => {
     const { db, calls } = fakeDb({
       data: [{ id: 's1', sample_ids: ['a', 'b'], session_date: '2026-12-01' }],
@@ -107,6 +117,73 @@ describe('loadCardTables', () => {
     const { db, calls } = fakeDb({ data: [], error: null })
     expect((await loadCardTables(db, [])).size).toBe(0)
     expect(calls).toHaveLength(0)
+  })
+})
+
+function typedDb(rows: Record<string, any[]>) {
+  const overlapsBy: Record<string, string[][]> = {}
+  const db = {
+    from: () => {
+      let type = ''
+      const chain: any = {
+        select: () => chain,
+        eq: (_c: string, v: string) => { type = v; return chain },
+        overlaps: (_c: string, v: string[]) => {
+          ;(overlapsBy[type] ??= []).push(v)
+          return Promise.resolve({ data: rows[type] ?? [], error: null })
+        },
+      }
+      return chain
+    },
+  }
+  return { db, overlapsBy }
+}
+
+describe('loadCardTables specialty lots', () => {
+  beforeEach(() => {
+    cvaSampleIds.mockReset()
+    cvaSampleIds.mockResolvedValue(new Set())
+  })
+  it('numbers a specialty lot from its CVA list and a commodity lot from its regular session', async () => {
+    cvaSampleIds.mockResolvedValue(new Set(['spec']))
+    const { db } = typedDb({
+      regular: [{ id: 'r1', sample_ids: ['x', 'comm'], session_date: '2026-12-20' }],
+      cva: [{ id: 'c1', sample_ids: ['spec'], session_date: '2026-12-21' }],
+    })
+    const m = await loadCardTables(db, ['comm', 'spec'])
+    expect(m.get('comm')).toEqual({ id: 'r1', date: '2026-12-20', number: 2 })
+    expect(m.get('spec')).toEqual({ id: 'c1', date: '2026-12-21', number: 1 })
+  })
+  it('never numbers a specialty lot from a regular session', async () => {
+    cvaSampleIds.mockResolvedValue(new Set(['spec']))
+    const { db } = typedDb({
+      regular: [{ id: 'r1', sample_ids: ['spec'], session_date: '2026-12-20' }],
+    })
+    expect((await loadCardTables(db, ['spec'])).has('spec')).toBe(false)
+  })
+  it('reads each session type only for its own lots', async () => {
+    cvaSampleIds.mockResolvedValue(new Set(['spec']))
+    const { db, overlapsBy } = typedDb({})
+    await loadCardTables(db, ['comm', 'spec'])
+    expect(overlapsBy.regular).toEqual([['comm']])
+    expect(overlapsBy.cva).toEqual([['spec']])
+  })
+  it('skips the CVA read when no lot is specialty', async () => {
+    const { db, overlapsBy } = typedDb({})
+    await loadCardTables(db, ['comm'])
+    expect(overlapsBy.cva).toBeUndefined()
+    expect(overlapsBy.regular).toEqual([['comm']])
+  })
+  it('skips the regular read when every lot is specialty', async () => {
+    cvaSampleIds.mockResolvedValue(new Set(['spec']))
+    const { db, overlapsBy } = typedDb({})
+    await loadCardTables(db, ['spec'])
+    expect(overlapsBy.regular).toBeUndefined()
+  })
+  it('throws when the specialty check fails', async () => {
+    cvaSampleIds.mockRejectedValue(new Error('scope'))
+    const { db } = typedDb({})
+    await expect(loadCardTables(db, ['a'])).rejects.toThrow('scope')
   })
 })
 

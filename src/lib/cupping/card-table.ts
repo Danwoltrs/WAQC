@@ -1,10 +1,14 @@
 import { selectInChunks } from '@/lib/supabase-in-chunks'
+import { CVA_SESSION_TYPE, cvaSampleIds } from '@/lib/cupping-protocol-scope'
 
 /**
  * The number printed in the middle of a lab cupping card's QR is the lot's
- * place in its cupping session (1-based). Only cupper-assignment sessions
- * (`session_type = 'regular'`) count; the one-lot handwritten and digital
- * sessions the score routes create never take a lot. A lot held by several
+ * place in its cupping session (1-based). There are two sequences, one per
+ * screen: a commodity lot numbers from its cupper-assignment session
+ * (`session_type = 'regular'`), a specialty lot from its CVA list
+ * (`session_type = 'cva'`), so the card matches the CVA phone screen's tabs.
+ * The one-lot handwritten and digital sessions the score routes create never
+ * take a lot, and a lot never numbers from the other sequence. A lot held by several
  * sessions takes the newest one: latest session_date, then created_at, then the
  * id that sorts last; a missing value counts as the oldest at each level.
  */
@@ -23,7 +27,7 @@ export interface CardTable {
 }
 
 /** Positive when `a` is newer than `b`. */
-function compareNewness(a: CardTableSession, b: CardTableSession): number {
+export function compareNewness(a: CardTableSession, b: CardTableSession): number {
   const da = a.session_date ?? ''
   const db = b.session_date ?? ''
   if (da !== db) return da < db ? -1 : 1
@@ -65,16 +69,28 @@ export async function loadCardTables(
 ): Promise<Map<string, CardTable>> {
   if (sampleIds.length === 0) return new Map()
 
-  const { data, error } = await selectInChunks<CardTableSession>(sampleIds, chunk =>
-    db
-      .from('cupping_sessions')
-      .select('id, sample_ids, session_date, created_at')
-      .eq('session_type', 'regular')
-      .overlaps('sample_ids', chunk)
-  )
-  if (error) throw new Error(error.message ?? 'Could not read cupping sessions')
+  const specialty = await cvaSampleIds(db, sampleIds)
+  const commodityIds = sampleIds.filter(id => !specialty.has(id))
+  const specialtyIds = sampleIds.filter(id => specialty.has(id))
 
-  return cardTables(data ?? [], sampleIds)
+  const read = async (sessionType: string, ids: string[]) => {
+    if (ids.length === 0) return new Map<string, CardTable>()
+    const { data, error } = await selectInChunks<CardTableSession>(ids, chunk =>
+      db
+        .from('cupping_sessions')
+        .select('id, sample_ids, session_date, created_at')
+        .eq('session_type', sessionType)
+        .overlaps('sample_ids', chunk)
+    )
+    if (error) throw new Error(error.message ?? 'Could not read cupping sessions')
+    return cardTables(data ?? [], ids)
+  }
+
+  const [commodity, cva] = await Promise.all([
+    read('regular', commodityIds),
+    read(CVA_SESSION_TYPE, specialtyIds),
+  ])
+  return new Map([...commodity, ...cva])
 }
 
 /** Oldest table first (undated oldest of all), then number; no table goes last. Stable. */
