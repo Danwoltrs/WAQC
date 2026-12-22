@@ -1,0 +1,29 @@
+export type SsTab = 'ask' | 'waiting' | 'check' | 'pickups' | 'send' | 'done'
+export type RequestKind = 'stuffing' | 'send_ss'
+export type NextStep = 'collect' | 'send'
+export type FinishReason = 'received' | 'closed' | 'contract_cancelled' | 'sailed_without_ss' | 'no_ss_received'
+export interface PssHistoryItem { certificateNumber: string | null; rejected: boolean; cuppedOn: string | null; decidedOn: string | null; reason: string | null }
+export interface RequestLogItem { kind: RequestKind; nth: number; sentAt: string; sentByName: string | null; to: string[]; viaPssEmail: boolean }
+export interface StuffingFact { date: string; time: string | null; place: string | null; source: 'typed' | 'reply' | 'paste'; confirmedByName: string | null; confirmedAt: string }
+export interface SsRow {
+  rowKey: string; contractKey: string; shipmentId: string | null; pssSampleId: string; laboratoryId: string | null
+  legIndex: number | null; legCount: number | null; linkedToSys: boolean
+  shipMonth: string | null            // 'YYYY-MM' when known, else the raw PSS text
+  contractLabel: string               // Wolthers nr, else the client's contract nr
+  clientId: string | null; clientName: string; clientRef: string | null; sellerRef: string | null
+  quality: string | null; shipperId: string | null; shipperName: string; bags: number | null
+  containersExpected: number; ssReceived: number; ssRejected: number
+  containerNumbers: string[]
+  vessel: string | null; etd: string | null; etdActual: boolean; booking: string | null
+  milestone: string | null; milestoneAt: string | null; logisticsAskedOn: string | null
+  otherLegs: { rowKey: string; legIndex: number; etd: string | null; vessel: string | null }[]
+  pss: PssHistoryItem[]; approvedOnNth: number
+  stuffing: StuffingFact | null; nextStep: NextStep | null
+  requests: RequestLogItem[]; nextNth: Record<RequestKind, number>
+  tab: SsTab; finished: FinishReason | null; finishedOn: string | null; closedReason: string | null
+}
+export const LAUNCH_DATE = '2026-11-01'
+export const DONE_DAYS = 30
+export const NO_LEG_GRACE_DAYS = 60
+export const LOGISTICS_ASK_DAYS = 14
+export const SHIPS_SOON_DAYS = 21
