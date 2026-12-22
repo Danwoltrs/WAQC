@@ -23,6 +23,7 @@ vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }))
 
 const LOT = '3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b'
 const OTHER = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d'
+const THIRD = '5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f'
 const SESSION = '0d1e2f3a-4b5c-4d6e-8f7a-9b0c1d2e3f4a'
 const link = (id: string) => `https://qc.wolthers.com/cupping?lot=${id}`
 const here: ScanLot[] = [{ id: LOT, label: '3 · PSS 5149/26' }]
@@ -98,10 +99,63 @@ describe('ScanReader', () => {
     act(() => { vi.advanceTimersByTime(SCAN_COOLDOWN_MS - 100) })
     await read(link(LOT))
     expect(props.onHere).toHaveBeenCalledTimes(1)
+  })
+
+  it('a card not found is checked again only after the cooldown', async () => {
+    vi.useFakeTimers()
+    const { props } = setup({ here: [] })
+    await read(link(LOT))
+    await read(link(LOT))
+    act(() => { vi.advanceTimersByTime(SCAN_COOLDOWN_MS - 100) })
+    await read(link(LOT))
+    expect(props.findCvaSession).toHaveBeenCalledTimes(1)
+    expect(toast).toHaveBeenCalledTimes(1)
 
     act(() => { vi.advanceTimersByTime(200) })
     await read(link(LOT))
+    expect(props.findCvaSession).toHaveBeenCalledTimes(2)
+    expect(toast).toHaveBeenCalledTimes(2)
+  })
+
+  it('once it has switched, further cards are ignored until it opens again', async () => {
+    const two: ScanLot[] = [...here, { id: OTHER, label: '4 · PSS 5150/26' }]
+    const { props, rerender } = setup({ here: two })
+    await read(link(LOT))
+    expect(props.onHere).toHaveBeenCalledWith(LOT)
+    expect(props.onClose).toHaveBeenCalledTimes(1)
+
+    // Frames keep coming until the parent's close renders: card B is in view.
+    await read(link(OTHER))
+    await read(link(THIRD))
+    expect(props.onHere).toHaveBeenCalledTimes(1)
+    expect(props.onHere).not.toHaveBeenCalledWith(OTHER)
+    expect(props.findCvaSession).not.toHaveBeenCalled()
+    expect(toast).toHaveBeenCalledTimes(1)
+    expect(vibrate).toHaveBeenCalledTimes(1)
+    expect(props.onClose).toHaveBeenCalledTimes(1)
+
+    rerender(<ScanReader {...props} open={false} />)
+    rerender(<ScanReader {...props} open />)
+    await read(link(OTHER))
     expect(props.onHere).toHaveBeenCalledTimes(2)
+    expect(props.onHere).toHaveBeenLastCalledWith(OTHER)
+    expect(toast).toHaveBeenLastCalledWith({ title: '4 · PSS 5150/26' })
+  })
+
+  it('once it has gone to a lot, further cards are ignored', async () => {
+    const findCvaSession = vi.fn(async (id: string) => (id === LOT ? SESSION : null))
+    const { props } = setup({ here: [{ id: OTHER, label: '4 · PSS 5150/26' }], findCvaSession })
+    await read(link(LOT))
+    expect(props.onGo).toHaveBeenCalledWith(`/cupping/cva/${SESSION}?lot=${LOT}`)
+
+    await read(link(OTHER))
+    await read(link(THIRD))
+    expect(props.onGo).toHaveBeenCalledTimes(1)
+    expect(props.onHere).not.toHaveBeenCalled()
+    expect(findCvaSession).toHaveBeenCalledTimes(1)
+    expect(toast).not.toHaveBeenCalled()
+    expect(vibrate).toHaveBeenCalledTimes(1)
+    expect(props.onClose).toHaveBeenCalledTimes(1)
   })
 
   it('a second card read while a lookup is out is ignored', async () => {

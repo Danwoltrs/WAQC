@@ -78,18 +78,22 @@ export function ScanReader(props: ScanReaderProps) {
         findCvaSession: p.findCvaSession ?? lookUpCvaSession,
       })
       if (mine !== opening.current) return
-      busy.current = false
       last.current = { code, at: Date.now() }
 
+      // A switch or a go keeps `busy` set: the close renders a task or more
+      // later and frames still arrive until then. The next opening clears it.
       const now = latest.current
       switch (result.kind) {
         case 'not-card':
+          busy.current = false
           setMessage(TEXT.notCard)
           return
         case 'failed':
+          busy.current = false
           setMessage(TEXT.failed)
           return
         case 'missing':
+          busy.current = false
           setMessage(null)
           toast({ title: TEXT.missingTitle, description: TEXT.missingDescription })
           return
