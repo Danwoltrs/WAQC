@@ -25,7 +25,7 @@ So the printed card becomes a table marker: one card per lot, carrying the lot's
 5. The CVA screen opens on the lot named by `?lot=`, and its lot tabs show the same numbers as the cards.
 6. One scan is enough on a mixed table: the phone cupping screen offers a way to the specialty lots, and the CVA screen a way back to the commodity lots.
 7. A "Paper forms" tick on the print screen, off by default, prints today's full cards (commodity grid card; one Affective form per cupper per specialty lot) for guests or a day without phones. Their QR is the same lot link with the number.
-8. A small scan button floats at the bottom right of both phone screens. It opens a camera reader on the lower part of the screen; scanning a card jumps straight to that lot's tab. Daniel: the order samples arrive and are roasted in is not the order they go on the table ("we may get some rio/riado/grinders that should be gone as last, in order to not affect the pallate for the fine cups"), so the card in front of a cupper is often not the next tab.
+8. A small scan button sits at the top right of both phone screens, on the lot's title line, to the right of its reference ("PSS 5149/26"); Daniel moved it there from a floating bottom-right spot after seeing the 2026-12-22 mockup. It opens a camera reader on the lower part of the screen; scanning a card jumps straight to that lot's tab. Daniel: the order samples arrive and are roasted in is not the order they go on the table ("we may get some rio/riado/grinders that should be gone as last, in order to not affect the pallate for the fine cups"), so the card in front of a cupper is often not the next tab.
 9. The CVA screen locks a specialty lot the way the phone cupping screen locks a commodity lot: read-only with the reason, and the save refuses it. Today it has no lock, and a scan puts an old certified lot one tap away. (Daniel agreed, 2026-12-22.)
 
 ## Non-goals
@@ -92,7 +92,7 @@ So the printed card becomes a table marker: one card per lot, carrying the lot's
 
 ### 6. The scan button (phones)
 
-- A small round button with a scan icon floats at the bottom right of the phone cupping screen and the CVA screen. It hides while a score sheet, drawer or the flavor wheel is open, and never covers the controls under it.
+- A small round button with a scan icon sits on the lot's title line, at its right end, beside the reference ("PSS 5149/26"), on the phone cupping screen and on the CVA screen. It scrolls with the title; it is not a floating button. A long reference truncates before the button, never under it. It is not shown while a score sheet, drawer or the flavor wheel covers the screen.
 - Tapping it opens a reader on the lower third of the screen: the back camera's picture, a line "Point at a card's QR", and a close button. The top of the screen stays visible, so the cupper sees which lot they are on.
 - No live QR reader exists in the app today (the scan dialogs take photos for OCR; `jsqr` runs only on the server). The reader reads camera frames with `jsqr`, already a dependency, which works in iPhone Safari. What it reads goes through `parseCardQr` (`src/lib/cupping/card-qr.ts`), so link cards, `WAQC:` paper forms and legacy JSON cards all work.
 - On a read:
@@ -125,5 +125,5 @@ So the printed card becomes a table marker: one card per lot, carrying the lot's
 
 - Exact slim card layout and sizes on A6 and A4; the A4 count per page.
 - Route and prop names; the button wording beyond "Specialty lots" / "Commodity lots".
-- The scan button's icon, size and exact spot; the reader's height (a third of the screen is the target, up to half if the QR reads poorly).
+- The scan button's icon and size (a thumb's width at least, 40 px); the reader's height (a third of the screen is the target, up to half if the QR reads poorly).
 - How long a read code is ignored after acting on it.
