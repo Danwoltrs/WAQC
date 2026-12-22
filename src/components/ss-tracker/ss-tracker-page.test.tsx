@@ -161,6 +161,57 @@ describe('SsTrackerPage', () => {
     expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/ss-tracker?') || url === '/api/ss-tracker')).toHaveLength(1)
   })
 
+  it('Ask selected opens the composer for the ticked rows; a send reads the rows again and unticks them', async () => {
+    const user = userEvent.setup()
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (!String(url).startsWith('/api/ss-tracker/requests')) return ok()
+      const body = JSON.parse(String(init!.body))
+      if (body.action === 'send') return new Response(JSON.stringify({ ok: true, batchId: 'b1', nth: 1 }), { status: 200 })
+      return new Response(JSON.stringify({
+        shipperId: 'sh1', shipperName: 'Eisa', clientName: 'Ahold', kind: 'stuffing', nth: 1, lang: 'en',
+        to: ['ana@eisa.com.br'], cc: [], greeting: 'Ana', subject: 'Stuffing date', html: '<p>Dear Ana,</p>', text: '',
+        noTaggedContacts: false, rowKeys: body.rowKeys,
+      }), { status: 200 })
+    })
+    render(<SsTrackerPage />)
+    await waitFor(() => expect(bodyRows()).toHaveLength(3))
+    await user.click(screen.getByRole('checkbox', { name: 'Select A-1' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Select C-1' }))
+    await user.click(screen.getByRole('button', { name: 'Ask selected (2)' }))
+
+    expect(await screen.findByRole('heading', { name: 'Ask Eisa for the stuffing date' })).toBeInTheDocument()
+    const posts = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/ss-tracker/requests'))
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    expect(posts()[0][0]).toBe('/api/ss-tracker/requests?lab=lab-santos')
+    expect(JSON.parse(String(posts()[0][1].body))).toEqual({ action: 'preview', kind: 'stuffing', rowKeys: ['a', 'c'] })
+
+    const loads = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/ss-tracker?') || url === '/api/ss-tracker')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send 1st request' })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: 'Send 1st request' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(loads()).toHaveLength(2)
+    expect(screen.getByRole('button', { name: 'Ask selected (0)' })).toBeDisabled()
+  })
+
+  it("the drawer's ask opens the composer for its row; Cancel closes it and keeps the ticks", async () => {
+    const user = userEvent.setup()
+    fetchMock.mockImplementation(async (url: string) => {
+      if (!String(url).startsWith('/api/ss-tracker/requests')) return ok()
+      return new Response(JSON.stringify({ error: 'Could not prepare the request' }), { status: 500 })
+    })
+    render(<SsTrackerPage />)
+    await waitFor(() => expect(bodyRows()).toHaveLength(3))
+    await user.click(screen.getByRole('checkbox', { name: 'Select C-1' }))
+    await user.click(rowOf('B-1'))
+    await user.click(screen.getByRole('button', { name: 'Ask for stuffing date' }))
+    expect(await screen.findByRole('heading', { name: 'Ask Eisa for the stuffing date' })).toBeInTheDocument()
+    const preview = fetchMock.mock.calls.find(([url]) => String(url).startsWith('/api/ss-tracker/requests'))!
+    expect(JSON.parse(String(preview[1].body)).rowKeys).toEqual(['b'])
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Ask selected (1)' })).toBeEnabled()
+  })
+
   it('with the drawer open for a row, resting on that row shows no card, nor does closing the drawer', async () => {
     const user = userEvent.setup()
     render(<SsTrackerPage />)

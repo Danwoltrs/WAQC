@@ -10,6 +10,7 @@ import type { RequestKind, SsRow } from '@/lib/ss-tracker/types'
 import {
   clientOptions, filterRows, nextSort, rowsInTab, sortRows, tabCounts, toggleAll, type SortState, type TrackerTab,
 } from '@/lib/ss-tracker/view'
+import { SsAskDialog } from './ss-ask-dialog'
 import { SsDrawer } from './ss-drawer'
 import { SsHoverCard, clampHoverLeft, estimateHoverHeight, hoverCardPlacement } from './ss-hover-card'
 import { SsTable } from './ss-table'
@@ -68,7 +69,7 @@ export function SsTrackerPage() {
   // The hover card shows 400 ms after the pointer rests on a row; the drawer opens on `openRowKey`.
   const { shown: hover, onHover, hide: hideHover } = useHoverCard()
   const [openRowKey, setOpenRowKey] = useState<string | null>(null)
-  // The request the drawer asked for. TODO(Task 13): open the request composer (SsAskDialog) from it.
+  // The request the composer (SsAskDialog) is open for: from Ask selected, or from the drawer.
   const [askRequest, setAskRequest] = useState<{ kind: RequestKind; rowKeys: string[] } | null>(null)
 
   // The table's header row pins under the page header, at its measured height (the toolbar wraps
@@ -163,7 +164,17 @@ export function SsTrackerPage() {
   const onRowChange = useCallback((row: SsRow) => {
     setData(prev => (prev ? { ...prev, rows: prev.rows.map(r => (r.rowKey === row.rowKey ? row : r)) } : prev))
   }, [])
-  const onAsk = useCallback((kind: RequestKind, rowKeys: string[]) => setAskRequest({ kind, rowKeys }), [])
+  // Another lab's view sends nothing: its Ask buttons are off, and the composer never opens there.
+  const onAsk = useCallback((kind: RequestKind, rowKeys: string[]) => {
+    if (!readOnly) setAskRequest({ kind, rowKeys })
+  }, [readOnly])
+  const closeAsk = useCallback(() => setAskRequest(null), [])
+  /** An email went out: the rows' counts and tabs changed, and nothing stays ticked. */
+  const onAskSent = useCallback(() => {
+    setAskRequest(null)
+    setSelected(new Set())
+    void reload()
+  }, [reload])
   const onReload = useCallback(() => void reload(), [reload])
   const drawerRow = openRowKey ? rows.find(r => r.rowKey === openRowKey) ?? null : null
 
@@ -178,8 +189,9 @@ export function SsTrackerPage() {
     return { ...place, left: clampHoverLeft(left, window.innerWidth) }
   }, [hover, hoverRow])
 
-  // TODO(Task 13): open the request composer (SsAskDialog) with kind 'stuffing' and the selected row keys.
-  const askSelected = () => {}
+  const askSelected = () => {
+    if (selected.size > 0) onAsk('stuffing', [...selected])
+  }
 
   return (
     <>
@@ -251,6 +263,17 @@ export function SsTrackerPage() {
           onReload={onReload}
           onAsk={onAsk}
           onOpenRow={openRow}
+        />
+      )}
+      {data && !data.readOnly && askRequest && (
+        <SsAskDialog
+          open
+          kind={askRequest.kind}
+          rowKeys={askRequest.rowKeys}
+          rows={data.rows}
+          lab={data.labId}
+          onClose={closeAsk}
+          onSent={onAskSent}
         />
       )}
     </>
