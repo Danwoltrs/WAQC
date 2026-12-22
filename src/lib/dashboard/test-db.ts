@@ -41,6 +41,20 @@ export function fakeDb(tables: Record<string, Row[]>, opts: { failing?: string[]
     q.not = (c: string, op: string, v: any) =>
       filter(`not.${op}`, c, v, (x) =>
         op === 'is' ? (x ?? null) !== v : x != null && !String(v).replace(/[()"]/g, '').split(',').includes(x))
+    // The two forms the loaders use: `col.is.null` and `col.not.in.(a,b)`.
+    q.or = (expr: string) => {
+      const parts = expr.match(/[^,(]+(?:\([^)]*\))?/g) ?? []
+      query.filters.push({ op: 'or', column: expr, value: null })
+      tests.push((r) =>
+        parts.some((p) => {
+          const isNull = p.match(/^(.+)\.is\.null$/)
+          if (isNull) return at(r, isNull[1]) == null
+          const notIn = p.match(/^(.+)\.not\.in\.\((.*)\)$/)
+          if (!notIn) throw new Error(`fakeDb.or: ${p}`)
+          return at(r, notIn[1]) != null && !notIn[2].split(',').includes(at(r, notIn[1]))
+        }))
+      return q
+    }
     q.gte = (c: string, v: string) => filter('gte', c, v, (x) => x != null && Date.parse(x) >= Date.parse(v))
     q.lt = (c: string, v: string) => filter('lt', c, v, (x) => x != null && Date.parse(x) < Date.parse(v))
     q.lte = (c: string, v: string) => filter('lte', c, v, (x) => x != null && Date.parse(x) <= Date.parse(v))
