@@ -6,6 +6,7 @@ import {
   excludeCvaSessions,
   isCvaScoreRow,
 } from './cupping-protocol-scope'
+import { IN_CHUNK_SIZE } from './supabase-in-chunks'
 
 /** Records the filters a chain was asked for, then hands the chain back. */
 function spyBuilder() {
@@ -52,18 +53,27 @@ describe('excludeCvaScores', () => {
  * `.select().in()` (plus an optional `.eq()`) — exactly the shape cvaSampleIds
  * uses to walk sample -> quality -> template.
  */
-function fakeDb(tables: Record<string, { rows: any[]; error?: { message: string } }>) {
+function fakeDb(
+  tables: Record<string, { rows: any[]; error?: { message: string }; failRequest?: number }>,
+) {
+  // The id list each `.in()` request carried, per table, in order.
+  const requests: Record<string, any[][]> = {}
   return {
+    requests,
     from(table: string) {
       const entry = tables[table] ?? { rows: [] }
       const filters: Array<(r: any) => boolean> = []
       const builder: any = {
         select: () => builder,
-        in: (col: string, values: any[]) => { filters.push((r) => values.includes(r[col])); return builder },
+        in: (col: string, values: any[]) => {
+          ;(requests[table] ??= []).push(values)
+          filters.push((r) => values.includes(r[col]))
+          return builder
+        },
         eq: (col: string, value: any) => { filters.push((r) => r[col] === value); return builder },
         then: (resolve: (v: any) => void) =>
-          resolve(entry.error
-            ? { data: null, error: entry.error }
+          resolve(entry.error || (entry.failRequest !== undefined && entry.failRequest === requests[table]?.length)
+            ? { data: null, error: entry.error ?? { message: 'boom' } }
             : { data: entry.rows.filter((r) => filters.every((f) => f(r))), error: null }),
       }
       return builder
@@ -112,6 +122,38 @@ describe('cvaSampleIds', () => {
     // — the very bug this guards. The caller turns the throw into a 500.
     const broken = fakeDb({ ...WORLD, samples: { rows: [], error: { message: 'boom' } } })
     await expect(cvaSampleIds(broken, ['spec-1'])).rejects.toThrow(/boom/)
+  })
+
+  // The /cupping queue and every CVA-screen scan run this. A single `.in()`
+  // past ~600 ids crosses the proxy's request-URI limit and both cupping
+  // screens go empty, so every id list is read in chunks.
+  describe('a long list', () => {
+    const n = IN_CHUNK_SIZE * 2 + 5
+    const ids = Array.from({ length: n }, (_, i) => `s-${i}`)
+    // Each lot on its own quality, so the quality list is as long as the lot list.
+    const world = () => ({
+      samples: { rows: ids.map((id, i) => ({ id, quality_spec_id: `q-${i}` })) },
+      client_qualities: { rows: ids.map((_, i) => ({ id: `q-${i}`, template_id: i % 2 ? 't-cva' : 't-com' })) },
+      quality_templates: WORLD.quality_templates,
+    })
+
+    it('is read in more than one request, every request within the chunk size, and merged', async () => {
+      const db = fakeDb(world())
+      const out = await cvaSampleIds(db, ids)
+
+      expect(db.requests.samples.length).toBeGreaterThan(1)
+      expect(db.requests.client_qualities.length).toBeGreaterThan(1)
+      for (const table of ['samples', 'client_qualities', 'quality_templates']) {
+        for (const request of db.requests[table]) expect(request.length).toBeLessThanOrEqual(IN_CHUNK_SIZE)
+      }
+      expect(db.requests.samples.flat()).toEqual(ids)
+      expect(out).toEqual(new Set(ids.filter((_, i) => i % 2)))
+    })
+
+    it('still throws when a later chunk fails', async () => {
+      const db = fakeDb({ ...world(), samples: { ...world().samples, failRequest: 2 } })
+      await expect(cvaSampleIds(db, ids)).rejects.toThrow(/boom/)
+    })
   })
 })
 

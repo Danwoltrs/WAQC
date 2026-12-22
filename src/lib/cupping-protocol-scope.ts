@@ -25,6 +25,8 @@
  * route does the mirror-image thing with `.eq('session_type', 'cva')`.
  */
 
+import { selectInChunks } from './supabase-in-chunks'
+
 export const CVA_SESSION_TYPE = 'cva'
 export const CVA_PROTOCOL = 'cva'
 
@@ -74,10 +76,13 @@ export async function cvaSampleIds(db: any, sampleIds: string[]): Promise<Set<st
   const empty = new Set<string>()
   if (!sampleIds || sampleIds.length === 0) return empty
 
-  const { data: samples, error: samplesError } = await db
+  // Every id list here grows with the caller's (the whole /cupping queue), and
+  // one `.in()` past ~600 ids crosses the proxy's request-URI limit: read in
+  // chunks. A failed chunk still throws.
+  const { data: samples, error: samplesError } = await selectInChunks<any>(sampleIds, (chunk) => db
     .from('samples')
     .select('id, quality_spec_id')
-    .in('id', sampleIds)
+    .in('id', chunk))
   if (samplesError) throw new Error(`cvaSampleIds: ${samplesError.message}`)
 
   const specIds = [...new Set(
@@ -85,10 +90,10 @@ export async function cvaSampleIds(db: any, sampleIds: string[]): Promise<Set<st
   )]
   if (specIds.length === 0) return empty
 
-  const { data: qualities, error: qualityError } = await db
+  const { data: qualities, error: qualityError } = await selectInChunks<any>(specIds, (chunk) => db
     .from('client_qualities')
     .select('id, template_id')
-    .in('id', specIds)
+    .in('id', chunk))
   if (qualityError) throw new Error(`cvaSampleIds: ${qualityError.message}`)
 
   const templateIds = [...new Set(
@@ -96,11 +101,11 @@ export async function cvaSampleIds(db: any, sampleIds: string[]): Promise<Set<st
   )]
   if (templateIds.length === 0) return empty
 
-  const { data: templates, error: templateError } = await db
+  const { data: templates, error: templateError } = await selectInChunks<any>(templateIds, (chunk) => db
     .from('quality_templates')
     .select('id')
-    .in('id', templateIds)
-    .eq('methodology', CVA_PROTOCOL)
+    .in('id', chunk)
+    .eq('methodology', CVA_PROTOCOL))
   if (templateError) throw new Error(`cvaSampleIds: ${templateError.message}`)
 
   const cvaTemplates = new Set((templates ?? []).map((t: any) => t.id))
