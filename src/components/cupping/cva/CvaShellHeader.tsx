@@ -41,9 +41,9 @@ export function CvaBackChevron({ href, label }: { href: string; label: string })
 }
 
 /** The W badge, the route's name and, from a desk, its subtitle. */
-export function CvaBrand() {
+export function CvaBrand({ className = 'flex' }: { className?: string }) {
   return (
-    <div className="flex min-w-0 items-center gap-2.5">
+    <div className={`${className} min-w-0 items-center gap-2.5`}>
       <span
         className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[9px] text-sm font-extrabold text-white"
         style={{ background: 'linear-gradient(135deg,#556b2f,#a9a454)', boxShadow: '0 2px 8px rgba(85,107,47,.4)' }}

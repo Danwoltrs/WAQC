@@ -519,7 +519,12 @@ export function CvaJourney({ sessionId, initialLotId }: { sessionId: string; ini
           until 2026-09-17. */}
       <CvaShellHeader>
         <CvaBackChevron href="/cupping/cva" label="Back to Specialty (CVA)" />
-        <CvaBrand />
+        <CvaBrand className="hidden sm:flex" />
+        {/* Phones: the lot's reference replaces the brand, with the scan button beside it. */}
+        <span data-testid="phone-reference" className="min-w-0 flex-1 truncate text-[14px] font-semibold sm:hidden">
+          {activeMeta?.reference}
+        </span>
+        {!wide && !describeOpen && !gateOpen && <ScanButton onClick={() => setReaderOpen(true)} />}
         <CvaTrail crumbs={CVA_JOURNEY_CRUMBS} current={activeMeta?.reference ?? 'CVA cupping'}>
           {activeMeta?.reference_secondary && (
             <>
@@ -536,7 +541,6 @@ export function CvaJourney({ sessionId, initialLotId }: { sessionId: string; ini
               Commodity lots
             </Link>
           )}
-          {!wide && !describeOpen && !gateOpen && <ScanButton onClick={() => setReaderOpen(true)} />}
           <LiveScorePill live={live} onClick={() => goToStep(SCORE_STEP)} />
         </div>
       </CvaShellHeader>
