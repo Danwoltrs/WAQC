@@ -1,9 +1,9 @@
 // src/lib/ss-tracker/drawer-text.ts
-// The words of the row drawer: the ask buttons, the request lines, the row's facts, which menu
-// actions a row offers, and what a refused change says. Pure.
+// The words of the row drawer: the ask buttons, the history lines (requests and changes), the row's
+// facts, which menu actions a row offers, and what a refused change says. Pure.
 import { formatDayMonth } from './dates'
 import { ordinal } from './derive-status'
-import type { RequestLogItem, SsRow } from './types'
+import type { EventLogItem, RequestLogItem, SsRow } from './types'
 
 /** The reasons a row is closed with by hand; anything else is typed under "Other…". */
 export const CLOSE_REASONS = ['No SS needed', 'Shipped without SS', 'Contract cancelled'] as const
@@ -26,6 +26,35 @@ export function requestLine(item: RequestLogItem): string {
   const day = formatDayMonth(item.sentAt)
   if (item.viaPssEmail) return [what, 'In the PSS approval email', day].filter(Boolean).join(' · ')
   return [what, day, item.sentByName, item.to.length ? `to ${item.to.join(', ')}` : null].filter(Boolean).join(' · ')
+}
+
+/** What a change made by hand says, then the day and who: 'Closed: No SS needed · 19/12 · Anderson'. */
+export function eventLine(item: EventLogItem): string {
+  const what = (() => {
+    switch (item.kind) {
+      case 'stuffing_set': {
+        const when = [formatDayMonth(item.date), item.time].filter(Boolean).join(' ')
+        return [`Stuffing date set to ${when}`, item.place].filter(Boolean).join(' · ')
+      }
+      case 'next_set':
+        return item.next === 'collect' ? 'Next step: We collect' : item.next === 'send' ? 'Next step: They send' : 'Next step cleared'
+      case 'closed': return item.reason ? `Closed: ${item.reason}` : 'Closed'
+      case 'reopened': return 'Reopened'
+      case 'ss_matched': return 'SS matched'
+    }
+  })()
+  return [what, formatDayMonth(item.at), item.byName].filter(Boolean).join(' · ')
+}
+
+export interface HistoryLine { at: string; text: string; dot: 'urgent' | 'confirmed' | 'plain' }
+
+/** The drawer's history: the row's requests and its changes together, newest first. */
+export function historyOf(row: Pick<SsRow, 'requests' | 'events'>): HistoryLine[] {
+  const lines: HistoryLine[] = [
+    ...row.requests.map((r): HistoryLine => ({ at: r.sentAt, text: requestLine(r), dot: r.nth >= 3 ? 'urgent' : 'plain' })),
+    ...row.events.map((e): HistoryLine => ({ at: e.at, text: eventLine(e), dot: e.kind === 'stuffing_set' ? 'confirmed' : 'plain' })),
+  ]
+  return lines.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0))
 }
 
 /** Why a row left the open tabs; `alarm` when the SS was missed. Null while the row is open. */

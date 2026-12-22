@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  certMapOf, contractNumbersOf, lastCuppedOf, legContainersOf, loadTrackerInput, loadTrackerRows, numberFilterOf,
+  certMapOf, contractNumbersOf, eventRowKeysOf, lastCuppedOf, legContainersOf, loadTrackerInput, loadTrackerRows, numberFilterOf,
   priorSellerEmailsOf, toLegIn, toPssIn, type RawCert, type RawEmail, type RawLeg,
 } from './load'
 
@@ -137,7 +137,15 @@ function tables(): Record<string, Row[]> {
       row_key: 'c:k1|leg1', contract_key: 'c:k1', kind: 'stuffing', nth: 2, sent_at: '2026-12-16T12:00:00Z',
       sent_by: 'u1', to_recipients: ['shipper@example.com'], sandbox: false, subject: 'x',
     }],
-    profiles: [{ id: 'u1', full_name: 'Anderson Silva' }],
+    profiles: [{ id: 'u1', full_name: 'Anderson Silva' }, { id: 'u2', full_name: 'Maria Souza' }, { id: 'u3', full_name: 'Nobody Here' }],
+    // Changes on the row: under its own key, under the earlier keys it had (no legs yet; p2's number key),
+    // and one of another contract. u2 is known from a change only.
+    ss_events: [
+      { id: 'e1', row_key: 'c:k1|leg1', kind: 'stuffing_set', payload: { date: '2026-12-20', time: null, place: 'Armazem 3' }, actor: 'u1', at: '2026-12-18T12:00:00Z' },
+      { id: 'e2', row_key: 'c:k1|none', kind: 'next_set', payload: { next: 'collect' }, actor: 'u2', at: '2026-12-17T12:00:00Z' },
+      { id: 'e3', row_key: 'n:cl1:4500012345|none', kind: 'ss_matched', payload: { ssSampleId: 's3' }, actor: null, at: '2026-12-16T12:00:00Z' },
+      { id: 'e4', row_key: 'c:k9|none', kind: 'reopened', payload: {}, actor: 'u3', at: '2026-12-19T12:00:00Z' },
+    ],
     email_messages: [
       { status: 'sent', sent_at: '2026-11-10T15:00:00Z', to_recipients: [{ email: 'seller@example.com' }], metadata: { source: 'batch_approval', side: 'seller', sample_id: 'p1', sandbox: false } },
       { status: 'sent', sent_at: '2026-11-10T15:01:00Z', to_recipients: [{ email: 'test@example.com' }], metadata: { source: 'batch_approval', side: 'seller', sample_id: 'p1', sandbox: true } },
@@ -224,6 +232,28 @@ function sharedContractTables(): Record<string, Row[]> {
     qc_client_settings: [{ company_id: 'cl3', laboratory_id: 'lab-bue', track_ss: true }],
   }
 }
+
+describe('the change history', () => {
+  it('reads the changes under the row\'s own and earlier keys, with who made them', async () => {
+    const db = fakeDb(tables())
+    const rows = await loadTrackerRows(db, { labId: 'lab-santos', confined: false, today: '2026-12-21' })
+    expect(rows.map(r => r.rowKey)).toEqual(['c:k1|leg1'])
+    expect(rows[0].events).toEqual([
+      { kind: 'stuffing_set', date: '2026-12-20', time: null, place: 'Armazem 3', at: '2026-12-18T12:00:00Z', byName: 'Anderson Silva' },
+      { kind: 'next_set', next: 'collect', at: '2026-12-17T12:00:00Z', byName: 'Maria Souza' },
+      { kind: 'ss_matched', at: '2026-12-16T12:00:00Z', byName: null },
+    ])
+    expect(db.selects.filter((s: { table: string }) => s.table === 'ss_events').map((s: { cols: string }) => s.cols))
+      .toEqual(['row_key, kind, payload, actor, at'])
+    // Another contract's changers are not looked up.
+    expect(JSON.stringify(rows)).not.toContain('Nobody Here')
+  })
+
+  it('looks up the changes by every key a row of these contracts can have had', () => {
+    expect(eventRowKeysOf(['c:k1', 'n:cl1:4500012345'], [{ id: 'leg1', contract_id: 'k1' }, { id: 'leg2', contract_id: 'k1' }]).sort())
+      .toEqual(['c:k1|leg1', 'c:k1|leg2', 'c:k1|none', 'n:cl1:4500012345|none'])
+  })
+})
 
 describe('a caller confined to one lab', () => {
   const SANTOS_ONLY = ['R-SAG-099001/26', 'R-SAG-099002/26', 'SAG-099003/26', 'Santos cupper', 'Santos moisture']

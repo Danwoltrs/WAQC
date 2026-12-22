@@ -55,7 +55,7 @@ const row = (rowKey: string, over: Partial<SsRow> = {}): SsRow => ({
   containerNumbers: [], vessel: 'MSC Anna', etd: '2026-12-28', etdActual: false, booking: 'BK1',
   milestone: null, milestoneAt: null, logisticsAskedOn: null, otherLegs: [],
   pss: [{ certificateNumber: 'SAG-011995/26', rejected: false, cuppedOn: null, decidedOn: null, reason: null }],
-  approvedOnNth: 1, stuffing: null, nextStep: null, requests: [], nextNth: { stuffing: 1, send_ss: 1 },
+  approvedOnNth: 1, stuffing: null, nextStep: null, requests: [], nextNth: { stuffing: 1, send_ss: 1 }, events: [],
   tab: 'ask', finished: null, finishedOn: null, closedReason: null, stateKey: null,
   ...over,
 })

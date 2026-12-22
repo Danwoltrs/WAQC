@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { ssRow } from './__fixtures__/ss-row'
 import {
-  askSendLabel, askStuffingLabel, containerStepText, etdText, finishedText, legLine, menuActionsOf, requestLine, rowChangeError,
+  askSendLabel, askStuffingLabel, containerStepText, etdText, eventLine, finishedText, historyOf, legLine, menuActionsOf, requestLine,
+  rowChangeError,
 } from './drawer-text'
+import type { EventLogItem } from './types'
 
 describe('ask button labels', () => {
   it('stuffing: first ask, then again with the count, URGENT from the 3rd', () => {
@@ -75,5 +77,52 @@ describe('rowChangeError', () => {
       .toBe('This laboratory can be viewed from here, not changed')
     expect(rowChangeError(400, { error: 'invalid_body' })).toBe('Could not save: check the fields.')
     expect(rowChangeError(500, null)).toBe('Could not save the change')
+  })
+})
+
+describe('eventLine', () => {
+  // 01:30 UTC on 20 Dec is still 19 Dec in Brazil.
+  const by = { at: '2026-12-20T01:30:00Z', byName: 'Anderson Silva' }
+  it('a stuffing date set: the date, its time and place when given, then the day and who', () => {
+    expect(eventLine({ ...by, kind: 'stuffing_set', date: '2026-12-22', time: '14:00', place: 'Armazém Eisa, Guarujá' }))
+      .toBe('Stuffing date set to 22/12 14:00 · Armazém Eisa, Guarujá · 19/12 · Anderson Silva')
+    expect(eventLine({ ...by, kind: 'stuffing_set', date: '2026-12-22', time: null, place: null }))
+      .toBe('Stuffing date set to 22/12 · 19/12 · Anderson Silva')
+  })
+  it('the next step: we collect, they send, or cleared', () => {
+    expect(eventLine({ ...by, kind: 'next_set', next: 'collect' })).toBe('Next step: We collect · 19/12 · Anderson Silva')
+    expect(eventLine({ ...by, kind: 'next_set', next: 'send' })).toBe('Next step: They send · 19/12 · Anderson Silva')
+    expect(eventLine({ ...by, kind: 'next_set', next: null })).toBe('Next step cleared · 19/12 · Anderson Silva')
+  })
+  it('closed with its reason, reopened, and an SS matched without naming the SS', () => {
+    expect(eventLine({ ...by, kind: 'closed', reason: 'No SS needed' })).toBe('Closed: No SS needed · 19/12 · Anderson Silva')
+    expect(eventLine({ ...by, kind: 'closed', reason: null })).toBe('Closed · 19/12 · Anderson Silva')
+    expect(eventLine({ ...by, kind: 'reopened' })).toBe('Reopened · 19/12 · Anderson Silva')
+    expect(eventLine({ ...by, kind: 'ss_matched' })).toBe('SS matched · 19/12 · Anderson Silva')
+  })
+  it('leaves the name out when nobody is known', () => {
+    expect(eventLine({ ...by, byName: null, kind: 'reopened' })).toBe('Reopened · 19/12')
+    expect(eventLine({ ...by, byName: null, kind: 'stuffing_set', date: '2026-12-22', time: '08:00', place: null }))
+      .toBe('Stuffing date set to 22/12 08:00 · 19/12')
+  })
+})
+
+describe('historyOf', () => {
+  it('merges the requests and the changes, newest first', () => {
+    const closed: EventLogItem = { kind: 'closed', reason: 'No SS needed', at: '2026-12-19T12:00:00Z', byName: 'Anderson' }
+    const set: EventLogItem = { kind: 'stuffing_set', date: '2026-12-22', time: null, place: null, at: '2026-12-15T12:00:00Z', byName: null }
+    const row = ssRow({
+      requests: [
+        { kind: 'stuffing', nth: 3, sentAt: '2026-12-18T12:00:00Z', sentByName: null, to: [], viaPssEmail: false },
+        { kind: 'stuffing', nth: 1, sentAt: '2026-12-10T12:00:00Z', sentByName: null, to: [], viaPssEmail: false },
+      ],
+      events: [closed, set],
+    })
+    expect(historyOf(row)).toEqual([
+      { at: closed.at, text: 'Closed: No SS needed · 19/12 · Anderson', dot: 'plain' },
+      { at: '2026-12-18T12:00:00Z', text: '3rd stuffing request · 18/12', dot: 'urgent' },
+      { at: set.at, text: 'Stuffing date set to 22/12 · 15/12', dot: 'confirmed' },
+      { at: '2026-12-10T12:00:00Z', text: '1st stuffing request · 10/12', dot: 'plain' },
+    ])
   })
 })

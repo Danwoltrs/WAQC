@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildTrackerRows } from './derive'
 import { askedCellText, ordinal, stuffingCellText } from './derive-status'
-import type { CertIn, ContractIn, LegIn, PssIn, RequestIn, StateIn, TrackerInput } from './input'
+import type { CertIn, ContractIn, EventIn, LegIn, PssIn, RequestIn, StateIn, TrackerInput } from './input'
 
 const NAMES: Record<string, string> = { cl1: 'Ahold', sh1: 'Cooxupe', se1: 'Atlantica' }
 
@@ -26,6 +26,9 @@ const state = (row_key: string, over: Partial<StateIn> = {}): StateIn => ({
   row_key, stuffing_date: null, stuffing_time: null, stuffing_place: null, stuffing_source: null, confirmed_by_name: null,
   confirmed_at: null, next_step: null, closed_reason: null, closed_at: null, kept_open_at: null, ...over,
 })
+const event = (over: Partial<EventIn> = {}): EventIn => ({
+  row_key: 'c:k1|none', kind: 'reopened', payload: {}, actor_name: 'Anderson', at: '2026-12-19T12:00:00Z', ...over,
+})
 const request = (over: Partial<RequestIn> = {}): RequestIn => ({
   row_key: 'c:k1|none', kind: 'stuffing', nth: 1, sent_at: '2026-12-17T15:00:00Z', sent_by_name: 'Anderson',
   to_recipients: ['a@shipper.com'], sandbox: false, ...over,
@@ -36,7 +39,7 @@ function fixture(over: Partial<TrackerInput> = {}): TrackerInput {
     today: '2026-12-21', pss: [pss()], ss: [], certs: new Map([['p1', cert('p1')]]), cuppedOn: new Map(),
     contracts: new Map([['k1', contract()]]), legs: [], trackedClientLabs: new Set(['cl1|lab1']),
     companyName: id => (id ? NAMES[id] ?? '' : ''),
-    state: new Map(), requests: [], priorSellerEmails: [], logisticsAsks: [],
+    state: new Map(), requests: [], priorSellerEmails: [], logisticsAsks: [], events: [],
     ...over,
   }
 }
@@ -50,6 +53,45 @@ describe('ordinal', () => {
     expect(ordinal(1)).toBe('1st'); expect(ordinal(2)).toBe('2nd'); expect(ordinal(3)).toBe('3rd'); expect(ordinal(4)).toBe('4th')
     expect(ordinal(11)).toBe('11th'); expect(ordinal(12)).toBe('12th'); expect(ordinal(13)).toBe('13th')
     expect(ordinal(21)).toBe('21st'); expect(ordinal(22)).toBe('22nd')
+  })
+})
+
+describe('the change history', () => {
+  it('lists the changes stored under the row\'s own key and its earlier keys, newest first', () => {
+    const rows = buildTrackerRows(fixture({
+      legs: [leg('l1', { etd: '2026-12-28' }), leg('l2', { etd: '2027-01-05' })],
+      events: [
+        event({ row_key: 'c:k1|none', kind: 'closed', payload: { reason: ' No SS needed ' }, at: '2026-12-10T12:00:00Z' }),
+        event({ row_key: 'c:k1|l1', kind: 'stuffing_set', payload: { date: '2026-12-22', time: '14:00', place: null }, at: '2026-12-18T12:00:00Z', actor_name: null }),
+        event({ row_key: 'c:k1|l1', kind: 'next_set', payload: { next: 'send' }, at: '2026-12-19T12:00:00Z' }),
+        event({ row_key: 'c:k1|l2', kind: 'reopened', at: '2026-12-20T12:00:00Z' }),
+        event({ row_key: 'c:k9|none', kind: 'reopened' }),
+      ],
+    }))
+    expect(rows[0].events).toEqual([
+      { kind: 'next_set', next: 'send', at: '2026-12-19T12:00:00Z', byName: 'Anderson' },
+      { kind: 'stuffing_set', date: '2026-12-22', time: '14:00', place: null, at: '2026-12-18T12:00:00Z', byName: null },
+      { kind: 'closed', reason: 'No SS needed', at: '2026-12-10T12:00:00Z', byName: 'Anderson' },
+    ])
+    // The earlier key is the first leg's only: the second leg has its own change only.
+    expect(rows[1].events).toEqual([{ kind: 'reopened', at: '2026-12-20T12:00:00Z', byName: 'Anderson' }])
+  })
+
+  it('keeps no SS identity from a match, and drops what it cannot read', () => {
+    const row = only(fixture({
+      events: [
+        event({ kind: 'ss_matched', payload: { ssSampleId: '0f3c6a52-9a43-4c1e-8d0b-6a1e2f3b4c51' } }),
+        event({ kind: 'next_set', payload: { next: 'maybe' }, at: '2026-12-18T12:00:00Z' }),
+        event({ kind: 'stuffing_set', payload: null, at: '2026-12-17T12:00:00Z' }),
+        event({ kind: 'renamed' as EventIn['kind'], at: '2026-12-16T12:00:00Z' }),
+      ],
+    }))
+    expect(row.events).toEqual([{ kind: 'ss_matched', at: '2026-12-19T12:00:00Z', byName: 'Anderson' }])
+  })
+
+  it('a next step set back to none reads as cleared', () => {
+    const row = only(fixture({ events: [event({ kind: 'next_set', payload: { next: null } })] }))
+    expect(row.events).toEqual([{ kind: 'next_set', next: null, at: '2026-12-19T12:00:00Z', byName: 'Anderson' }])
   })
 })
 

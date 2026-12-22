@@ -1,6 +1,7 @@
 // src/lib/ss-tracker/input.ts
 // What the tracker loader reads from the database, in the shapes the pure row derivation consumes.
 // Types only. No shape carries the internal sample number (samples.tracking_number).
+import type { EventKind } from './types'
 
 export interface PssIn { id: string; contract_id: string | null; client_id: string | null; laboratory_id: string | null; seller_id: string | null; exporter_id: string | null; buyer_contract_nr: string | null; qc_client_contract_nr: string | null; wolthers_contract_nr: string | null; seller_contract_nr: string | null; quality_description: string | null; bag_count: number | null; container_count: number | null; shipment_month: string | null; created_at: string; seller_requests: { stuffing?: boolean; ssPerContainer?: boolean } | null }
 export interface SsIn { id: string; contract_id: string | null; client_id: string | null; linked_pss_sample_id: string | null; buyer_contract_nr: string | null; qc_client_contract_nr: string | null; wolthers_contract_nr: string | null; container_nr: string | null; created_at: string }
@@ -10,6 +11,7 @@ export interface LegIn { id: string; contract_id: string; vessel_name: string | 
 export interface StateIn { row_key: string; stuffing_date: string | null; stuffing_time: string | null; stuffing_place: string | null; stuffing_source: 'typed' | 'reply' | 'paste' | null; confirmed_by_name: string | null; confirmed_at: string | null; next_step: 'collect' | 'send' | null; closed_reason: string | null; closed_at: string | null; kept_open_at: string | null }
 export interface RequestIn { row_key: string; kind: 'stuffing' | 'send_ss'; nth: number; sent_at: string; sent_by_name: string | null; to_recipients: string[]; sandbox: boolean }
 export interface PriorSellerEmailIn { sample_id: string; sent_at: string; to: string[] }
+export interface EventIn { row_key: string; kind: EventKind; payload: unknown; actor_name: string | null; at: string }
 export interface TrackerInput {
   today: string
   pss: PssIn[]; ss: SsIn[]; certs: Map<string, CertIn>  // latest non-revoked certificate per sample id
@@ -19,4 +21,5 @@ export interface TrackerInput {
   companyName: (id: string | null) => string             // companyDisplayName, '' when unknown
   state: Map<string, StateIn>; requests: RequestIn[]; priorSellerEmails: PriorSellerEmailIn[]
   logisticsAsks: { shipment_id: string; requested_at: string }[]
+  events: EventIn[]                                      // ss_events under any key a row may have had
 }

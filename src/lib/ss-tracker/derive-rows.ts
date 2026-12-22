@@ -8,7 +8,7 @@ import type { ContractIn, LegIn, PssIn, SsIn, StateIn, TrackerInput } from './in
 import { contractKeyOf, normalizeContractNr, pickShipperId, rowKeyOf } from './keys'
 import { LAUNCH_DATE, LOGISTICS_ASK_DAYS, NO_LEG_GRACE_DAYS, type FinishReason, type PssHistoryItem, type SsRow } from './types'
 
-export interface BaseRow extends Omit<SsRow, 'requests' | 'nextNth' | 'tab' | 'stuffing' | 'nextStep' | 'closedReason' | 'stateKey'> {
+export interface BaseRow extends Omit<SsRow, 'requests' | 'nextNth' | 'tab' | 'stuffing' | 'nextStep' | 'closedReason' | 'stateKey' | 'events'> {
   firstLeg: boolean
   /** Keys this row had before (no legs yet, or known by number only); on leg 1 / the single row, else []. */
   legacyRowKeys: string[]

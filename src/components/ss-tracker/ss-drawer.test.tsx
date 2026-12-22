@@ -76,6 +76,22 @@ describe('SsDrawer', () => {
     expect(drawer).not.toHaveTextContent(/SAN-\d/)
   })
 
+  it('lists the requests and the changes on the row together, newest first', () => {
+    render(<Harness h={handlers()} initial={ssRow({
+      rowKey: KEY, finished: 'closed', closedReason: 'No SS needed', tab: 'done',
+      requests: [{ kind: 'stuffing', nth: 1, sentAt: '2026-12-17T12:00:00Z', sentByName: 'Anderson Silva', to: ['qc@eisa.com.br'], viaPssEmail: false }],
+      events: [
+        { kind: 'closed', reason: 'No SS needed', at: '2026-12-19T12:00:00Z', byName: 'Anderson Silva' },
+        { kind: 'stuffing_set', date: '2026-12-22', time: '14:00', place: null, at: '2026-12-15T12:00:00Z', byName: null },
+      ],
+    })} />)
+    expect(within(screen.getByRole('list', { name: 'Requests' })).getAllByRole('listitem').map(li => li.textContent)).toEqual([
+      'Closed: No SS needed · 19/12 · Anderson Silva',
+      '1st stuffing request · 17/12 · Anderson Silva · to qc@eisa.com.br',
+      'Stuffing date set to 22/12 14:00 · 15/12',
+    ])
+  })
+
   it('says where ship month and containers come from on a row with no sys contract', () => {
     render(<Harness h={handlers()} initial={ssRow({ linkedToSys: false, vessel: null, etd: null, booking: null, shipmentId: null })} />)
     expect(screen.getByText('No sys contract. Ship month and containers come from the PSS.')).toBeInTheDocument()

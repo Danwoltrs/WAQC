@@ -4,6 +4,15 @@ export type NextStep = 'collect' | 'send'
 export type FinishReason = 'received' | 'closed' | 'contract_cancelled' | 'sailed_without_ss' | 'no_ss_received'
 export interface PssHistoryItem { certificateNumber: string | null; rejected: boolean; cuppedOn: string | null; decidedOn: string | null; reason: string | null }
 export interface RequestLogItem { kind: RequestKind; nth: number; sentAt: string; sentByName: string | null; to: string[]; viaPssEmail: boolean }
+export type EventKind = 'stuffing_set' | 'next_set' | 'closed' | 'reopened' | 'ss_matched'
+/** One change made on a row by hand (ss_events), as the drawer's history shows it. A match names no SS. */
+export type EventLogItem = { at: string; byName: string | null } & (
+  | { kind: 'stuffing_set'; date: string; time: string | null; place: string | null }
+  | { kind: 'next_set'; next: NextStep | null }
+  | { kind: 'closed'; reason: string | null }
+  | { kind: 'reopened' }
+  | { kind: 'ss_matched' }
+)
 export interface StuffingFact { date: string; time: string | null; place: string | null; source: 'typed' | 'reply' | 'paste'; confirmedByName: string | null; confirmedAt: string }
 export interface SsRow {
   rowKey: string; contractKey: string; shipmentId: string | null; pssSampleId: string; laboratoryId: string | null
@@ -20,6 +29,7 @@ export interface SsRow {
   pss: PssHistoryItem[]; approvedOnNth: number
   stuffing: StuffingFact | null; nextStep: NextStep | null
   requests: RequestLogItem[]; nextNth: Record<RequestKind, number>
+  events: EventLogItem[]               // the changes made by hand, newest first
   tab: SsTab; finished: FinishReason | null; finishedOn: string | null; closedReason: string | null
   stateKey: string | null             // the ss_tracker_rows key the row's state came from: its own, an earlier one, or none
 }

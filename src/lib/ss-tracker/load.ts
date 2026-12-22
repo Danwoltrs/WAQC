@@ -1,7 +1,8 @@
 // src/lib/ss-tracker/load.ts
 // Reads what the SS tracker shows, with the service role, and fills the TrackerInput that
 // buildTrackerRows turns into rows: WAQC samples, certificates, cupping, sends and the tracker's own
-// tables, and the sys contracts, legs and logistics asks (sys tables are only read here).
+// tables (row state, requests and the change history), and the sys contracts, legs and logistics asks
+// (sys tables are only read here).
 // No select names samples.tracking_number; certificate numbers pass through shownCertificateNumber.
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { PRIOR_SEND_SOURCES } from '@/lib/approval-notification/prior-sends'
@@ -14,8 +15,8 @@ import { selectAllPages } from '@/lib/supabase-paged'
 import { addDays } from './dates'
 import { buildTrackerRows } from './derive'
 import { numberForms } from './derive-rows'
-import type { CertIn, ContractIn, LegIn, PriorSellerEmailIn, PssIn, RequestIn, SsIn, StateIn, TrackerInput } from './input'
-import { contractKeyOf, normalizeContractNr } from './keys'
+import type { CertIn, ContractIn, EventIn, LegIn, PriorSellerEmailIn, PssIn, RequestIn, SsIn, StateIn, TrackerInput } from './input'
+import { contractKeyOf, normalizeContractNr, rowKeyOf } from './keys'
 import { LAUNCH_DATE, LOGISTICS_ASK_DAYS, type SsRow } from './types'
 
 export interface LoadOpts {
@@ -39,6 +40,7 @@ const LEG_COLS = `id, contract_id, vessel_name, booking_number, etd, etd_actual,
 const STATE_COLS = `row_key, stuffing_date, stuffing_time, stuffing_place, stuffing_source, confirmed_by, confirmed_at, next_step,
   closed_reason, closed_at, kept_open_at`
 const REQUEST_COLS = 'row_key, kind, nth, sent_at, sent_by, to_recipients, sandbox'
+const EVENT_COLS = 'row_key, kind, payload, actor, at'
 const NR_COLUMNS = ['buyer_contract_nr', 'qc_client_contract_nr', 'wolthers_contract_nr'] as const
 /** Contract numbers per `.or()` read: three columns each, quoted and URL-encoded, well inside the URI limit. */
 const NUMBER_CHUNK = 50
@@ -56,6 +58,7 @@ export interface RawLeg extends Omit<LegIn, 'container_numbers' | 'ss_required'>
 }
 type RawState = Omit<StateIn, 'confirmed_by_name'> & { confirmed_by: string | null }
 type RawRequest = Omit<RequestIn, 'sent_by_name'> & { sent_by: string | null }
+type RawEvent = Omit<EventIn, 'actor_name'> & { actor: string | null }
 export interface RawEmail { sent_at: string | null; to_recipients: unknown; metadata: Record<string, unknown> | null }
 
 // PostgREST builders, untyped: the generated types know neither the tracker tables, samples.seller_requests
@@ -123,6 +126,18 @@ export function contractNumbersOf(rows: Numbered[]): string[] {
 export function numberFilterOf(numbers: string[]): string {
   const list = `(${numbers.map(n => `"${n.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(',')})`
   return NR_COLUMNS.map(col => `${col}.in.${list}`).join(',')
+}
+
+/**
+ * Every row key a row of these contracts can have had: `<contract>|none` for each contract key (a row
+ * before sys had legs, or known by number only) and `c:<contract>|<leg>` for each leg. ss_events carries
+ * the row key only; derive keeps each row's own and earlier keys out of these.
+ */
+export function eventRowKeysOf(contractKeys: string[], legs: Pick<LegIn, 'id' | 'contract_id'>[]): string[] {
+  return distinct([
+    ...contractKeys.map(key => rowKeyOf(key, null)),
+    ...legs.map(leg => rowKeyOf(`c:${leg.contract_id}`, leg.id)),
+  ])
 }
 
 /** samples.seller_requests is snake_case jsonb; the tracker reads the two ticks it credits. */
@@ -288,21 +303,28 @@ export async function loadTrackerInput(db: SupabaseClient, opts: LoadOpts): Prom
     ...contractRows.flatMap(c => [c.shipper_id, c.seller_id]),
   ]
 
-  const [askRows, companyRows, profileRows, emailRows] = await Promise.all([
+  const readProfiles = (ids: (string | null)[]) => readIn<{ id: string; full_name: string | null }>('profiles', ids,
+    chunk => q.from('profiles').select('id, full_name').in('id', chunk))
+  const [askRows, companyRows, profileRows, emailRows, eventRows] = await Promise.all([
     readIn<{ shipment_id: string; requested_at: string }>('logistics asks', legs.map(l => l.id), chunk =>
       q.from('shipment_status_requests').select('shipment_id, requested_at').in('shipment_id', chunk)
         .gte('requested_at', addDays(today, -LOGISTICS_ASK_DAYS))),
     readIn<{ id: string; name: string | null; fantasy_name: string | null }>('companies', companyIds, chunk =>
       q.from('companies').select('id, name, fantasy_name').in('id', chunk)),
-    readIn<{ id: string; full_name: string | null }>('profiles',
-      [...stateRows.map(s => s.confirmed_by), ...requestRows.map(r => r.sent_by)],
-      chunk => q.from('profiles').select('id, full_name').in('id', chunk)),
+    readProfiles([...stateRows.map(s => s.confirmed_by), ...requestRows.map(r => r.sent_by)]),
     readIn<RawEmail>('sent emails', approvedPssIds, chunk =>
       q.from('email_messages').select('sent_at, to_recipients, metadata').eq('status', 'sent')
         .in('metadata->>sample_id', chunk)),
+    readIn<RawEvent>('tracker events', eventRowKeysOf(contractKeys, legs), chunk =>
+      q.from('ss_events').select(EVENT_COLS).in('row_key', chunk)),
   ])
   const names = new Map(companyRows.map(c => [c.id, companyDisplayName(c)]))
   const people = new Map(profileRows.map(p => [p.id, p.full_name?.trim() || null]))
+  // Who made a change is usually known already (they confirmed or sent); the rest are read now.
+  const known = new Set(profileRows.map(p => p.id))
+  for (const p of await readProfiles(eventRows.map(e => e.actor).filter(id => id != null && !known.has(id)))) {
+    people.set(p.id, p.full_name?.trim() || null)
+  }
   const personName = (id: string | null) => (id ? people.get(id) ?? null : null)
 
   return {
@@ -321,6 +343,7 @@ export async function loadTrackerInput(db: SupabaseClient, opts: LoadOpts): Prom
     })),
     priorSellerEmails: priorSellerEmailsOf(emailRows),
     logisticsAsks: askRows,
+    events: eventRows.map(({ actor, ...e }) => ({ ...e, actor_name: personName(actor) })),
   }
 }
 

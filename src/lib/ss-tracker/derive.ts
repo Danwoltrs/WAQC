@@ -3,7 +3,7 @@
 // the Done window applied and the sort. Pure.
 import { daysBetween } from './dates'
 import { buildBaseRows } from './derive-rows'
-import { nextNthOf, requestLogOf, stateOfRow, stuffingFactOf, tabOf } from './derive-status'
+import { eventLogOf, nextNthOf, requestLogOf, stateOfRow, stuffingFactOf, tabOf } from './derive-status'
 import type { TrackerInput } from './input'
 import { DONE_DAYS, type SsRow } from './types'
 
@@ -31,6 +31,7 @@ export function buildTrackerRows(input: TrackerInput): SsRow[] {
       stateKey: state?.row_key ?? null,
       requests,
       nextNth: nextNthOf(requests),
+      events: eventLogOf(base, input.events),
       tab: tabOf(base, stuffing, nextStep, requests),
     }
   })

@@ -6,7 +6,7 @@
 // No read names samples.tracking_number.
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod/v4'
-import type { SsRow } from './types'
+import type { EventKind, SsRow } from './types'
 
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/
 
@@ -53,7 +53,6 @@ export class RowActionRefused extends Error {
   }
 }
 
-type EventKind = 'stuffing_set' | 'next_set' | 'closed' | 'reopened' | 'ss_matched'
 type RowChange = Exclude<RowAction, { action: 'match_ss' }>
 interface Change { columns: Record<string, string | null>; kind: EventKind; payload: Record<string, unknown> }
 

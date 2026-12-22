@@ -38,7 +38,7 @@ function fixture(over: Partial<TrackerInput> = {}): TrackerInput {
     today: '2026-12-21', pss: [pss()], ss: [], certs: certMap(cert('p1')), cuppedOn: new Map(),
     contracts: byId(contract()), legs: [], trackedClientLabs: new Set(['cl1|lab1']),
     companyName: id => (id ? NAMES[id] ?? '' : ''),
-    state: new Map(), requests: [], priorSellerEmails: [], logisticsAsks: [],
+    state: new Map(), requests: [], priorSellerEmails: [], logisticsAsks: [], events: [],
     ...over,
   }
 }

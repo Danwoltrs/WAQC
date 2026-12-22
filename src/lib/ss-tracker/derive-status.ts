@@ -4,8 +4,8 @@
 import { MILESTONE_LABEL } from '@/lib/portal/portal-containers'
 import { daysBetween, formatDayMonth, toBrazilDate } from './dates'
 import type { BaseRow } from './derive-rows'
-import type { PriorSellerEmailIn, PssIn, RequestIn, StateIn } from './input'
-import type { NextStep, RequestKind, RequestLogItem, SsRow, SsTab, StuffingFact } from './types'
+import type { EventIn, PriorSellerEmailIn, PssIn, RequestIn, StateIn } from './input'
+import type { EventLogItem, NextStep, RequestKind, RequestLogItem, SsRow, SsTab, StuffingFact } from './types'
 
 export function ordinal(n: number): string {
   const lastTwo = n % 100
@@ -61,6 +61,36 @@ function pssEmailCredits(pss: PssIn, priorEmails: PriorSellerEmailIn[]): Request
   return asked
     .filter(([, on]) => on)
     .map(([kind]) => ({ kind, nth: 1, sentAt: email.sent_at, sentByName: null, to: email.to, viaPssEmail: true }))
+}
+
+const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null)
+
+/** One stored change as the drawer lists it; null when its payload cannot be read. A match keeps no SS id. */
+function eventItemOf(e: EventIn): EventLogItem | null {
+  const p = (e.payload && typeof e.payload === 'object' ? e.payload : {}) as Record<string, unknown>
+  const by = { at: e.at, byName: e.actor_name }
+  switch (e.kind) {
+    case 'stuffing_set': {
+      const date = text(p.date)
+      return date ? { ...by, kind: 'stuffing_set', date, time: text(p.time), place: text(p.place) } : null
+    }
+    case 'next_set':
+      return p.next === 'collect' || p.next === 'send' || p.next === null ? { ...by, kind: 'next_set', next: p.next } : null
+    case 'closed': return { ...by, kind: 'closed', reason: text(p.reason) }
+    case 'reopened': return { ...by, kind: 'reopened' }
+    case 'ss_matched': return { ...by, kind: 'ss_matched' }
+    default: return null
+  }
+}
+
+/** The changes made by hand on the row, under its own key or an earlier one, newest first. */
+export function eventLogOf(row: BaseRow, events: EventIn[]): EventLogItem[] {
+  const keys = new Set([row.rowKey, ...row.legacyRowKeys])
+  return events
+    .filter(e => keys.has(e.row_key))
+    .map(eventItemOf)
+    .filter((item): item is EventLogItem => item != null)
+    .sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0))
 }
 
 export function nextNthOf(requests: RequestLogItem[]): Record<RequestKind, number> {

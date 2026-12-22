@@ -14,7 +14,7 @@ export function ssRow(over: Partial<SsRow> = {}): SsRow {
     pss: [{ certificateNumber: 'SAG-012015/26', rejected: false, cuppedOn: '2026-12-12', decidedOn: '2026-12-13', reason: null }],
     approvedOnNth: 1,
     stuffing: null, nextStep: null,
-    requests: [], nextNth: { stuffing: 1, send_ss: 1 },
+    requests: [], nextNth: { stuffing: 1, send_ss: 1 }, events: [],
     tab: 'ask', finished: null, finishedOn: null, closedReason: null,
     stateKey: null,
     ...over,

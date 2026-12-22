@@ -7,7 +7,7 @@ import { Segmented } from '@/components/ui/segmented'
 import { cn } from '@/lib/utils'
 import { formatDayMonth, formatShipMonth } from '@/lib/ss-tracker/dates'
 import { ordinal } from '@/lib/ss-tracker/derive-status'
-import { containerStepText, etdText, finishedText, legLine, requestLine } from '@/lib/ss-tracker/drawer-text'
+import { containerStepText, etdText, finishedText, historyOf, legLine } from '@/lib/ss-tracker/drawer-text'
 import type { NextStep, SsRow } from '@/lib/ss-tracker/types'
 import { PssLine } from './ss-hover-card'
 
@@ -151,19 +151,22 @@ export function StuffingSection({ row, disabled, onEdit, onNext }: {
   )
 }
 
-/** The row's requests, newest first, as the server sends them. */
+const DOT = { urgent: 'bg-red-600', confirmed: 'bg-primary', plain: 'bg-muted-foreground/50' } as const
+
+/** The row's requests and the changes made on it by hand (stuffing date, next step, close, reopen, match), newest first. */
 export function RequestsSection({ row }: { row: SsRow }) {
+  const lines = historyOf(row)
   return (
     <section aria-label="Request history" className="flex flex-col gap-1.5">
       <h3 className={SECTION_TITLE}>Requests</h3>
-      {row.requests.length === 0 ? (
+      {lines.length === 0 ? (
         <p className={SMALL}>No request yet.</p>
       ) : (
         <ul aria-label="Requests" className="flex flex-col gap-1.5">
-          {row.requests.map((r, i) => (
-            <li key={`${r.kind}-${r.nth}-${r.sentAt}-${i}`} className="flex gap-2.5">
-              <span aria-hidden className={cn('mt-[5px] size-2 shrink-0 rounded-full', r.nth >= 3 ? 'bg-red-600' : 'bg-muted-foreground/50')} />
-              <span className="min-w-0 break-words">{requestLine(r)}</span>
+          {lines.map((line, i) => (
+            <li key={`${line.at}-${i}`} className="flex gap-2.5">
+              <span aria-hidden className={cn('mt-[5px] size-2 shrink-0 rounded-full', DOT[line.dot])} />
+              <span className="min-w-0 break-words">{line.text}</span>
             </li>
           ))}
         </ul>
