@@ -10,8 +10,10 @@ import type { SsRow } from '@/lib/ss-tracker/types'
 import {
   clientOptions, filterRows, nextSort, rowsInTab, sortRows, tabCounts, toggleAll, type SortState, type TrackerTab,
 } from '@/lib/ss-tracker/view'
+import { SsHoverCard, clampHoverLeft, estimateHoverHeight, hoverCardPlacement } from './ss-hover-card'
 import { SsTable } from './ss-table'
 import { SsToolbar } from './ss-toolbar'
+import { useHoverCard } from './use-hover-card'
 import { useReadableLabs } from './use-readable-labs'
 
 /** GET /api/ss-tracker: the rows of one lab view, whether it is read-only, and Brazil's date. */
@@ -56,8 +58,8 @@ export function SsTrackerPage() {
   const [sort, setSort] = useState<SortState | null>(null)
   // Row keys. Kept across tabs, filters and searches; cleared when the lab changes.
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
-  // The hover card (Task 11) reads `hover`; the drawer (Task 12) opens on `openRowKey`.
-  const [hover, setHover] = useState<{ rowKey: string; rect: DOMRect } | null>(null)
+  // The hover card shows 400 ms after the pointer rests on a row; the drawer (Task 12) opens on `openRowKey`.
+  const { shown: hover, onHover, hide: hideHover } = useHoverCard()
   const [openRowKey, setOpenRowKey] = useState<string | null>(null)
 
   // The table's header row pins under the page header, at its measured height (the toolbar wraps
@@ -110,7 +112,7 @@ export function SsTrackerPage() {
     setData(null)
     setSelected(new Set())
     setOpenRowKey(null)
-    setHover(null)
+    hideHover()
     setClient('all')
     setRequestedLab(labId)
   }, [])
@@ -135,10 +137,18 @@ export function SsTrackerPage() {
     })
   }, [])
   const onToggleAll = useCallback((checked: boolean) => setSelected(prev => toggleAll(prev, visible, checked)), [visible])
-  const onHover = useCallback((rowKey: string | null, rect: DOMRect | null) => {
-    setHover(rowKey && rect ? { rowKey, rect } : null)
-  }, [])
   const onSort = useCallback((key: SsColumnKey) => setSort(prev => nextSort(prev, key)), [])
+
+  // The card is for the row under the pointer, never for the row whose drawer is open.
+  const hoverRow = hover && hover.rowKey !== openRowKey ? rows.find(r => r.rowKey === hover.rowKey) ?? null : null
+  const hoverAnchor = useMemo(() => {
+    if (!hover || !hoverRow) return null
+    const place = hoverCardPlacement(hover.rect, window.innerHeight, estimateHoverHeight(hoverRow))
+    // Line the card up with the Contract column's left edge.
+    const contractHead = document.querySelector('[data-col="contract"]')
+    const left = contractHead ? contractHead.getBoundingClientRect().left : hover.rect.left
+    return { ...place, left: clampHoverLeft(left, window.innerWidth) }
+  }, [hover, hoverRow])
 
   // TODO(Task 13): open the request composer (SsAskDialog) with kind 'stuffing' and the selected row keys.
   const askSelected = () => {}
@@ -199,6 +209,7 @@ export function SsTrackerPage() {
           stickyTop={headerHeight}
         />
       )}
+      {hoverRow && hoverAnchor && <SsHoverCard row={hoverRow} anchor={hoverAnchor} today={today} />}
     </>
   )
 }
