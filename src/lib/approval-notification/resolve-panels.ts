@@ -71,12 +71,15 @@ function hasPurpose(r: ContactRow, p: string): boolean {
  *            "all" ("Dear all,") when TO has several people or none named.
  * When a company has no tagged contact, TO is empty (the sender adds one or sets
  * the flag in sys) — we do not invent a recipient.
+ * `purposes`: a contact tagged for any of them counts as tagged. QC certificates
+ * only unless a caller asks for more (the SS tracker also takes shipping documents).
  */
 export function resolvePanel(
   allRows: ContactRow[],
   companyId: string | null,
   _teamName: string | null,
   qcMailbox: string,
+  purposes: string[] = [QC_CERTIFICATES_PURPOSE],
 ): PanelPrefill {
   const qcChip: RecipientChip = {
     email: qcMailbox,
@@ -102,13 +105,13 @@ export function resolvePanel(
     return { greeting: fallbackTeam, to: [], cc: baseCc() }
   }
 
-  // Only this company's external contacts that are tagged for QC certificates.
+  // Only this company's external contacts that are tagged for one of the purposes.
   const tagged = allRows.filter(
     (r) =>
       r.company_id === companyId &&
       !!r.email &&
       !isInternal(r.email as string) &&
-      hasPurpose(r, QC_CERTIFICATES_PURPOSE),
+      purposes.some((p) => hasPurpose(r, p)),
   )
   const individuals = tagged.filter((r) => !r.is_group_mailbox)
   const groupInboxes = tagged.filter((r) => r.is_group_mailbox)

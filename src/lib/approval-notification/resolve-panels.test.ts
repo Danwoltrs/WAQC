@@ -118,4 +118,21 @@ describe('resolvePanel', () => {
     expect(p.cc.map((c) => c.email)).toEqual([QC, HOUSE_CC])
     expect(p.greeting).toBe('all')
   })
+
+  it('fills To from any of the given purposes', () => {
+    const rows = [
+      row({ email: 'qc@shipper.com', name: 'Ana Souza', routing_purposes: ['qc_certificates'] }),
+      row({ email: 'docs@shipper.com', name: 'Bruno Lima', routing_purposes: ['shipping_documents'] }),
+      row({ email: 'none@shipper.com', name: 'Carla', routing_purposes: ['invoices'] }),
+    ]
+    // Default: QC certificates only, as every certificate email has it.
+    expect(resolvePanel(rows, 'C1', null, QC).to.map((c) => c.email)).toEqual(['qc@shipper.com'])
+    const both = resolvePanel(rows, 'C1', null, QC, ['qc_certificates', 'shipping_documents'])
+    expect(both.to.map((c) => c.email)).toEqual(['qc@shipper.com', 'docs@shipper.com'])
+    expect(both.greeting).toBe('all')
+    // Shipping documents alone: the contact ticked only for QC certificates is left out.
+    const docsOnly = resolvePanel(rows, 'C1', null, QC, ['shipping_documents'])
+    expect(docsOnly.to.map((c) => c.email)).toEqual(['docs@shipper.com'])
+    expect(docsOnly.greeting).toBe('Bruno')
+  })
 })
