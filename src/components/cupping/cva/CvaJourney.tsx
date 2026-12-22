@@ -247,14 +247,21 @@ export function CvaJourney({ sessionId, initialLotId }: { sessionId: string; ini
   // Show the lot's own reference in the address bar, never the raw session UUID
   // and never the internal lab number — the journey can be opened by either (the
   // API [id] route resolves both). Rewrite cosmetically via the History API so it
-  // does NOT remount/refetch the session.
+  // does NOT remount/refetch the session. A scanned card's ?lot= is dropped once
+  // the journey is open (other parameters stay): kept, a reload after a tab
+  // switch would reopen the scanned lot instead of the one being cupped.
   useEffect(() => {
     if (!ready || !activeMeta?.reference_slug || typeof window === 'undefined') return
     const slug = activeMeta.reference_slug
     const segs = window.location.pathname.split('/')
-    if (decodeURIComponent(segs[segs.length - 1]) === slug) return
+    const params = new URLSearchParams(window.location.search)
+    const hadLot = params.has('lot')
+    if (decodeURIComponent(segs[segs.length - 1]) === slug && !hadLot) return
+    params.delete('lot')
+    const rest = params.toString()
+    const search = hadLot ? (rest ? `?${rest}` : '') : window.location.search
     segs[segs.length - 1] = encodeURIComponent(slug)
-    window.history.replaceState(window.history.state, '', segs.join('/') + window.location.search)
+    window.history.replaceState(window.history.state, '', segs.join('/') + search)
   }, [ready, activeMeta?.reference_slug])
 
   // requires_descriptors soft gate — fires on ANY first transition into the

@@ -470,6 +470,38 @@ describe('CvaJourney lot tabs', () => {
   })
 })
 
+describe('CvaJourney address', () => {
+  // A scanned card opens the journey with ?lot=<id>. Kept in the address, a
+  // reload after switching tabs reopened the scanned lot instead of the one
+  // being cupped; /cupping drops its ?lot= once used, and so does this.
+  const at = (url: string) => window.history.replaceState(null, '', url)
+  const address = () => window.location.pathname + window.location.search
+  afterEach(() => at('/'))
+
+  async function openScanned(url: string, lot: string) {
+    at(url)
+    stubFetch([reqSample('s1', 'EXP-1'), reqSample('s2', 'EXP-2')])
+    render(<CvaJourney sessionId="sess-1" initialLotId={lot} />)
+    await screen.findByRole('button', { name: /^score (—|\d)/i })
+  }
+
+  it('drops ?lot= once the scanned lot is open, keeping any other parameter', async () => {
+    await openScanned('/cupping/cva/sess-1?lot=s2&view=table', 's2')
+    await waitFor(() => expect(address()).toBe('/cupping/cva/EXP-2?view=table'))
+  })
+
+  it('a reload after a tab switch reopens the lot being cupped, not the scanned one', async () => {
+    await openScanned('/cupping/cva/sess-1?lot=s2', 's2')
+    fireEvent.click(screen.getByRole('button', { name: /^1 · EXP-1/ }))
+    await waitFor(() => expect(address()).toBe('/cupping/cva/EXP-1'))
+  })
+
+  it('drops ?lot= even when the address already names the lot', async () => {
+    await openScanned('/cupping/cva/EXP-2?lot=s2', 's2')
+    await waitFor(() => expect(address()).toBe('/cupping/cva/EXP-2'))
+  })
+})
+
 describe('CvaJourney score lock', () => {
   it("shows a locked lot's reason and sends no save", async () => {
     const msg = 'Cupping scores are locked and cannot be edited. Locked 7 days after the certificate.'
