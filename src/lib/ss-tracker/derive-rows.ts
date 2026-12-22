@@ -10,6 +10,8 @@ import { LAUNCH_DATE, LOGISTICS_ASK_DAYS, NO_LEG_GRACE_DAYS, type FinishReason, 
 
 export interface BaseRow extends Omit<SsRow, 'requests' | 'nextNth' | 'tab' | 'stuffing' | 'nextStep' | 'closedReason'> {
   firstLeg: boolean
+  /** Keys this row had before (no legs yet, or known by number only); on leg 1 / the single row, else []. */
+  legacyRowKeys: string[]
 }
 
 type Finish = Pick<BaseRow, 'finished' | 'finishedOn'>
@@ -35,8 +37,8 @@ const containerParts = (v: string | null): string[] => (v ?? '').split('/').map(
 
 export function buildBaseRows(input: TrackerInput): BaseRow[] {
   const aliases = contractAliases(input.pss)
-  const groups = groupByContract(input.pss, aliases)
-  const ssByGroup = matchSs(input.ss, groups, aliases)
+  const groups = groupByContract(input.pss, aliases, input.contracts)
+  const ssByGroup = matchSs(input.ss, groups, aliases, input.contracts)
   const legsByContract = new Map<string, LegIn[]>()
   for (const leg of input.legs) legsByContract.set(leg.contract_id, [...(legsByContract.get(leg.contract_id) ?? []), leg])
   return [...groups].flatMap(([key, members]) =>
@@ -67,22 +69,26 @@ function contractAliases(pss: PssIn[]): Map<string, string> {
   return new Map([...seen].filter((e): e is [string, string] => e[1] != null))
 }
 
-/** The first of a sample's number keys (its own key first) that names a sys contract. */
-function aliasOf(own: string, s: Numbered, aliases: Map<string, string>): string | undefined {
-  for (const form of [own, ...numberForms(s)]) {
-    const target = aliases.get(form)
-    if (target) return target
-  }
-  return undefined
+/**
+ * The sys contract a sample without the link belongs to: only when all its numbers point at one
+ * contract, and its Wolthers nr (when set) is that contract's number.
+ */
+function aliasOf(s: Numbered, aliases: Map<string, string>, contracts: TrackerInput['contracts']): string | undefined {
+  const targets = new Set(numberForms(s).flatMap(form => aliases.get(form) ?? []))
+  if (targets.size !== 1) return undefined
+  const [target] = targets
+  const ownNr = normalizeContractNr(s.wolthers_contract_nr)
+  if (ownNr && ownNr !== normalizeContractNr(contracts.get(target.slice(2))?.contract_number)) return undefined
+  return target
 }
 
 /** Live PSS rows per contract, oldest first. A PSS without a sys contract joins the one carrying its number. */
-function groupByContract(pss: PssIn[], aliases: Map<string, string>): Map<string, PssIn[]> {
+function groupByContract(pss: PssIn[], aliases: Map<string, string>, contracts: TrackerInput['contracts']): Map<string, PssIn[]> {
   const groups = new Map<string, PssIn[]>()
   for (const p of pss) {
     const own = contractKeyOf(p)
     if (!own) continue
-    const key = p.contract_id ? own : aliasOf(own, p, aliases) ?? own
+    const key = p.contract_id ? own : aliasOf(p, aliases, contracts) ?? own
     groups.set(key, [...(groups.get(key) ?? []), p])
   }
   for (const members of groups.values()) members.sort((a, b) => byTime(a.created_at, b.created_at))
@@ -90,23 +96,28 @@ function groupByContract(pss: PssIn[], aliases: Map<string, string>): Map<string
 }
 
 /** Each SS counts for one contract at most: its PSS link, else its sys contract, else client + contract number. */
-function matchSs(ss: SsIn[], groups: Map<string, PssIn[]>, aliases: Map<string, string>): Map<string, SsIn[]> {
+function matchSs(
+  ss: SsIn[], groups: Map<string, PssIn[]>, aliases: Map<string, string>, contracts: TrackerInput['contracts'],
+): Map<string, SsIn[]> {
   const groupOfPss = new Map<string, string>()
   for (const [key, members] of groups) for (const p of members) groupOfPss.set(p.id, key)
   const out = new Map<string, SsIn[]>()
   for (const s of ss) {
-    const key = (s.linked_pss_sample_id ? groupOfPss.get(s.linked_pss_sample_id) : undefined) ?? ssGroupByContract(s, groups, aliases)
+    const viaLink = s.linked_pss_sample_id ? groupOfPss.get(s.linked_pss_sample_id) : undefined
+    const key = viaLink ?? ssGroupByContract(s, groups, aliases, contracts)
     if (key) out.set(key, [...(out.get(key) ?? []), s])
   }
   return out
 }
 
-function ssGroupByContract(s: SsIn, groups: Map<string, PssIn[]>, aliases: Map<string, string>): string | undefined {
+function ssGroupByContract(
+  s: SsIn, groups: Map<string, PssIn[]>, aliases: Map<string, string>, contracts: TrackerInput['contracts'],
+): string | undefined {
   // contractKeyOf is the sys contract when the SS has one, else the client + contract number.
   const own = contractKeyOf(s)
   if (!own) return undefined
   if (groups.has(own)) return own
-  return s.contract_id ? undefined : aliasOf(own, s, aliases)
+  return s.contract_id ? undefined : aliasOf(s, aliases, contracts)
 }
 
 /** The approved PSS: certified, not rejected, the latest decision. */
@@ -134,7 +145,8 @@ function contractRows(
   if (!tracked && !legs.some(l => l.ss_required)) return []
 
   const slots = legs.length > 0 ? legs.map(leg => slotOf(leg, pss)) : [slotOf(null, pss)]
-  const buckets = assignSs(distinctByContainer(ssList), slots)
+  const buckets = assignSs(distinctByContainer(ssList), slots, input.today)
+  const firstRowLegacy = legacyKeysOf(key, members, legs.length > 0)
   const shared = sharedFields(input, key, pss, contract, members)
   const periodMonth = monthKey(day(contract?.shipment_period_start))
   const noLegMonth = periodMonth ?? monthKey(pss.shipment_month) ?? nonEmpty(pss.shipment_month)
@@ -143,6 +155,8 @@ function contractRows(
     const { leg } = slot
     const received = buckets[i]
     const rowKey = rowKeyOf(key, leg?.id ?? null)
+    const legacyRowKeys = i === 0 ? firstRowLegacy.filter(k => k !== rowKey) : []
+    const state = input.state.get(rowKey) ?? legacyRowKeys.map(k => input.state.get(k)).find(st => st != null)
     const shipMonth = leg ? periodMonth ?? monthKey(day(leg.etd ?? leg.etd_actual)) : noLegMonth
     return {
       ...shared,
@@ -158,7 +172,8 @@ function contractRows(
       ...legFields(input, leg),
       otherLegs: [],
       firstLeg: false,
-      ...finishOf(input, slot, received, contract, shipMonth, input.state.get(rowKey)),
+      legacyRowKeys,
+      ...finishOf(input, slot, received, contract, shipMonth, state),
     }
   })
   for (const row of rows) {
@@ -169,6 +184,20 @@ function contractRows(
   // The first open leg carries what belongs to the contract once (the PSS email's request credit).
   ;(rows.find(r => !r.finished) ?? rows[0]).firstLeg = true
   return rows
+}
+
+/**
+ * Keys the contract's first row had before: `<contract>|none` before sys had legs, and the number key
+ * of each PSS that joined the sys contract by number. Its close, reopen and requests stay with it.
+ */
+function legacyKeysOf(key: string, members: PssIn[], hasLegs: boolean): string[] {
+  const keys = new Set<string>()
+  if (hasLegs) keys.add(rowKeyOf(key, null))
+  for (const p of members) {
+    const own = p.contract_id ? null : contractKeyOf(p)
+    if (own && own !== key) keys.add(rowKeyOf(own, null))
+  }
+  return [...keys]
 }
 
 /** Legs by ETD (no ETD last), then id. */
@@ -203,8 +232,11 @@ function distinctByContainer(list: SsIn[]): SsIn[] {
     .reverse()
 }
 
-/** An SS whose container is on a leg counts there; the rest fill the legs in order, overflow on the last. */
-function assignSs(list: SsIn[], slots: Slot[]): SsIn[][] {
+/**
+ * An SS whose container is on a leg counts there. The rest fill the legs that have not sailed, in order,
+ * then the sailed ones; overflow goes on the last leg.
+ */
+function assignSs(list: SsIn[], slots: Slot[], today: string): SsIn[][] {
   const buckets = slots.map((): SsIn[] => [])
   const rest: SsIn[] = []
   for (const s of list) {
@@ -213,9 +245,11 @@ function assignSs(list: SsIn[], slots: Slot[]): SsIn[][] {
     if (i >= 0) buckets[i].push(s)
     else rest.push(s)
   }
+  const sailedNow = slots.map(slot => slot.leg != null && sailed(slot.leg, today))
+  const fillOrder = [...slots.keys()].sort((a, b) => Number(sailedNow[a]) - Number(sailedNow[b]))
   for (const s of rest) {
-    const i = slots.findIndex((slot, j) => buckets[j].length < slot.expected)
-    buckets[i >= 0 ? i : slots.length - 1].push(s)
+    const i = fillOrder.find(j => buckets[j].length < slots[j].expected)
+    buckets[i ?? slots.length - 1].push(s)
   }
   return buckets
 }

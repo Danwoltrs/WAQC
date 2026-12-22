@@ -133,6 +133,36 @@ describe('buildBaseRows', () => {
     ])
   })
 
+  it('does not join a PSS whose numbers point at two sys contracts', () => {
+    const none = { qc_client_contract_nr: null }
+    const x = pss({ id: 'p1', contract_id: 'k1', ...none, buyer_contract_nr: 'PO-1', wolthers_contract_nr: '43163/26' })
+    const y = pss({ id: 'p2', contract_id: 'k2', ...none, buyer_contract_nr: 'PO-2', wolthers_contract_nr: '43164/26' })
+    const contracts = byId(contract({ contract_number: '43163/26' }), contract({ id: 'k2', contract_number: '43164/26' }))
+    const run = (u: PssIn) => buildBaseRows(fixture({
+      pss: [x, y, u], contracts, certs: certMap(cert('p1'), cert('p2'), cert('u')),
+      ss: [ss('s1', { linked_pss_sample_id: 'u' })],
+    })).map(r => [r.rowKey, r.pss.length, r.ssReceived])
+    // buyer nr of X, Wolthers nr of Y
+    expect(run(pss({ id: 'u', contract_id: null, ...none, buyer_contract_nr: 'PO-1', wolthers_contract_nr: '43164/26' }))).toEqual([
+      ['c:k1|none', 1, 0], ['c:k2|none', 1, 0], ['n:cl1:PO-1|none', 1, 1],
+    ])
+    // buyer nr of X, client nr = Y's Wolthers nr, no Wolthers nr of its own
+    expect(run(pss({ id: 'u', contract_id: null, buyer_contract_nr: 'PO-1', qc_client_contract_nr: '43164/26', wolthers_contract_nr: null }))).toEqual([
+      ['c:k1|none', 1, 0], ['c:k2|none', 1, 0], ['n:cl1:PO-1|none', 1, 1],
+    ])
+  })
+
+  it('does not join a PSS whose Wolthers nr is another contract than the sys one', () => {
+    // sub-contract 42977/26-2 shares buyer PO-1 with 42977/26 but has no linked PSS loaded
+    const x = pss({ id: 'p1', qc_client_contract_nr: null, buyer_contract_nr: 'PO-1', wolthers_contract_nr: '42977/26' })
+    const u = pss({ id: 'u', contract_id: null, qc_client_contract_nr: null, buyer_contract_nr: 'PO-1', wolthers_contract_nr: '42977/26-2' })
+    const rows = buildBaseRows(fixture({
+      pss: [x, u], contracts: byId(contract({ contract_number: '42977/26' })), certs: certMap(cert('p1'), cert('u')),
+      ss: [ss('s1', { linked_pss_sample_id: 'u' }), ss('s2', { linked_pss_sample_id: null, buyer_contract_nr: 'PO-1', wolthers_contract_nr: '42977/26-2' })],
+    }))
+    expect(rows.map(r => [r.rowKey, r.pss.length, r.ssReceived])).toEqual([['c:k1|none', 1, 0], ['n:cl1:PO-1|none', 1, 2]])
+  })
+
   it('history lists rejected PSS first and says approved on the 3rd sample', () => {
     const list = [
       pss({ id: 'p3', created_at: '2026-11-20T12:00:00Z' }),
@@ -173,6 +203,12 @@ describe('buildBaseRows', () => {
     expect(rows.map(r => r.ssReceived)).toEqual([1, 3])
     expect(rows[1].ssRejected).toBe(0)
     expect(rows.map(r => r.containerNumbers)).toEqual([['MSKU1111111'], ['MSKU2222222', 'MSKU3333333']])
+  })
+
+  it('fills an open leg before a sailed one', () => {
+    const legs = [leg('l1', { etd: '2026-12-10', etd_actual: '2026-12-12' }), leg('l2', { etd: '2027-01-10' })]
+    const rows = buildBaseRows(fixture({ legs, ss: [ss('s1', { container_nr: null })] }))
+    expect(rows.map(r => [r.ssReceived, r.finished])).toEqual([[0, 'sailed_without_ss'], [1, 'received']])
   })
 
   it('reads a sys container field holding two containers as two', () => {
@@ -245,6 +281,23 @@ describe('buildBaseRows', () => {
       ['sailed_without_ss', '2026-12-10'],
       ['sailed_without_ss', '2026-12-21'],
     ])
+  })
+
+  it('keeps a close made before the contract had legs on leg 1', () => {
+    const closed = new Map([['c:k1|none', state('c:k1|none', { closed_reason: 'No SS needed', closed_at: '2026-12-20T01:00:00Z' })]])
+    const rows = buildBaseRows(fixture({ state: closed, legs: [leg('l1', { etd: '2027-01-05' }), leg('l2', { etd: '2027-01-12' })] }))
+    expect(rows.map(r => [r.rowKey, r.finished, r.finishedOn])).toEqual([['c:k1|l1', 'closed', '2026-12-19'], ['c:k1|l2', null, null]])
+    expect(rows.map(r => r.legacyRowKeys)).toEqual([['c:k1|none'], []])
+  })
+
+  it('keeps a reopen made while the contract was known by number only', () => {
+    const linked = pss({ id: 'p1', qc_client_contract_nr: null, buyer_contract_nr: 'PO-1', created_at: '2026-11-20T12:00:00Z' })
+    const early = pss({ id: 'p0', contract_id: null, qc_client_contract_nr: null, buyer_contract_nr: 'PO-1', created_at: '2026-11-02T12:00:00Z' })
+    const base = { pss: [early, linked], certs: certMap(cert('p0')), legs: [leg('l1', { etd_actual: '2026-12-12' })] }
+    const [sailedRow] = buildBaseRows(fixture(base))
+    expect(sailedRow).toMatchObject({ rowKey: 'c:k1|l1', finished: 'sailed_without_ss', legacyRowKeys: ['c:k1|none', 'n:cl1:PO-1|none'] })
+    const kept = new Map([['n:cl1:PO-1|none', state('n:cl1:PO-1|none', { kept_open_at: '2026-12-15T12:00:00Z' })]])
+    expect(buildBaseRows(fixture({ ...base, state: kept }))[0].finished).toBeNull()
   })
 
   it('finishes as closed when the row was closed by hand', () => {
