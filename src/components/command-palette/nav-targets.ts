@@ -2,6 +2,7 @@ import type { NavTarget } from './types'
 
 export const NAV_TARGETS: NavTarget[] = [
   { label: 'Samples', href: '/samples/qc' },
+  { label: 'SS tracker', href: '/samples/ss-tracker', keywords: 'shipment sample stuffing' },
   { label: 'Certificates', href: '/certificates' },
   { label: 'Grading', href: '/grading' },
   { label: 'Cupping', href: '/cupping' },
