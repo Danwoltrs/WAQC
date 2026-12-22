@@ -47,6 +47,16 @@ export function readsAllLabs(scope: LabScope): boolean {
   return scope.isGlobal || scope.isHq || scope.ownLabId === null
 }
 
+/**
+ * May see the All labs page, and another laboratory's Today page: internal
+ * staff of the HQ laboratory (Santos) only (Daniel, 2026-12-21). On purpose
+ * narrower than readsAllLabs, which also lets in global admins of another
+ * laboratory and users bound to none.
+ */
+export function seesAllLabs(scope: LabScope, isStaff: boolean): boolean {
+  return isStaff && scope.isHq
+}
+
 export function canReadLab(scope: LabScope, labId: string | null | undefined): boolean {
   return readsAllLabs(scope) || (!!labId && labId === scope.ownLabId)
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildLabScope, canReadLab, canWriteLab, ownerLabFor, ownsRow, readsAllLabs, resolveLabView } from './lab-scope'
+import { buildLabScope, canReadLab, canWriteLab, ownerLabFor, ownsRow, readsAllLabs, resolveLabView, seesAllLabs } from './lab-scope'
 
 const SANTOS = 'lab-santos'
 const BUENAVENTURA = 'lab-buenaventura'
@@ -147,5 +147,16 @@ describe('loadLabScope', () => {
     const { loadLabScope } = await import('./lab-scope')
     const scope = await loadLabScope(dbWith({ data: { laboratory_id: null, qc_role: 'lab_personnel' }, error: null }), 'u1')
     expect(scope.ownLabId).toBeNull()
+  })
+})
+
+describe('who sees the All labs page', () => {
+  it('is internal staff of the HQ laboratory, and nobody else', () => {
+    expect(seesAllLabs(hqStaff, true)).toBe(true)
+    expect(seesAllLabs(admin, true)).toBe(true)
+    expect(seesAllLabs(hqStaff, false)).toBe(false)
+    expect(seesAllLabs(labStaff, true)).toBe(false)
+    expect(seesAllLabs(adminElsewhere, true)).toBe(false)
+    expect(seesAllLabs(noLab, true)).toBe(false)
   })
 })
