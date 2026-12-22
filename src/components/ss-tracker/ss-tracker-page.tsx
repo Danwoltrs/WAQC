@@ -168,7 +168,13 @@ export function SsTrackerPage() {
   const onAsk = useCallback((kind: RequestKind, rowKeys: string[]) => {
     if (!readOnly) setAskRequest({ kind, rowKeys })
   }, [readOnly])
-  const closeAsk = useCallback(() => setAskRequest(null), [])
+  // Closed without a send, the rows are read again all the same: the composer may have been told the
+  // list changed (a row finished on sys since the page loaded), or a send may have failed on the way
+  // back. Ticks of rows still listed stay.
+  const closeAsk = useCallback(() => {
+    setAskRequest(null)
+    void reload()
+  }, [reload])
   /** An email went out: the rows' counts and tabs changed, and nothing stays ticked. */
   const onAskSent = useCallback(() => {
     setAskRequest(null)

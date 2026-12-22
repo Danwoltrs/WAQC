@@ -212,6 +212,32 @@ describe('SsTrackerPage', () => {
     expect(screen.getByRole('button', { name: 'Ask selected (1)' })).toBeEnabled()
   })
 
+  it('closing the composer after "the list changed" reads the rows again', async () => {
+    const user = userEvent.setup()
+    // On sys the SS of A-1 arrived after the page loaded: the server already counts it finished.
+    const later = ROWS.map(r => (r.rowKey === 'a' ? ssRow({ ...r, tab: 'done', finished: 'received', finishedOn: TODAY }) : r))
+    let gets = 0
+    fetchMock.mockImplementation(async (url: string) => {
+      if (String(url).startsWith('/api/ss-tracker/requests')) {
+        return new Response(JSON.stringify({ error: 'finished_row' }), { status: 400 })
+      }
+      gets++
+      return gets === 1 ? ok() : ok({ rows: later })
+    })
+    const loads = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/ss-tracker?') || url === '/api/ss-tracker')
+    render(<SsTrackerPage />)
+    await waitFor(() => expect(bodyRows()).toHaveLength(3))
+    await user.click(screen.getByRole('checkbox', { name: 'Select A-1' }))
+    await user.click(screen.getByRole('button', { name: 'Ask selected (1)' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The list changed. Close and try again.')
+    expect(loads()).toHaveLength(1)
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => expect(loads()).toHaveLength(2))
+    await waitFor(() => expect(contracts()).toEqual(['B-1', 'C-1']))
+  })
+
   it('with the drawer open for a row, resting on that row shows no card, nor does closing the drawer', async () => {
     const user = userEvent.setup()
     render(<SsTrackerPage />)
