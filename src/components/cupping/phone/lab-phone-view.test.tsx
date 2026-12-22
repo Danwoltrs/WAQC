@@ -12,9 +12,22 @@ import {
 import type { CupperSensory } from '@/lib/sensory'
 import type { AttributeWithScale } from '@/types/cupping-templates'
 import type { TaintFaultDefect } from '@/types/taint-fault-configuration'
+import type { ScanReaderProps } from '@/components/cupping/scan/scan-reader'
 import { buildLabCardStore, withServerRow, type PhoneLotSource } from './lab-card-store'
 import { LabPhoneView } from './lab-phone-view'
 import { readLocalCard, writeLocalCard, type LocalCard } from './local-card'
+
+const readerProps: { current: ScanReaderProps | null } = { current: null }
+const routerPush = vi.fn()
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: routerPush }) }))
+
+vi.mock('@/components/cupping/scan/scan-reader', () => ({
+  ScanReader: (props: ScanReaderProps) => {
+    readerProps.current = props
+    return props.open ? <div data-testid="scan-reader" /> : null
+  },
+}))
 
 const ATTRIBUTES: AttributeWithScale[] = [
   {
@@ -167,6 +180,8 @@ const phoneCard = (fragrance: number | null, flavor: number | null, comments: st
 })
 
 beforeEach(() => {
+  readerProps.current = null
+  routerPush.mockReset()
   vi.useFakeTimers()
   localStorage.clear()
   fetchMock.mockReset()
@@ -510,5 +525,43 @@ describe('LabPhoneView', () => {
     render(<Harness offered={['Sour']} configs={new Map([['Sour', sour]])} defects={{ 'lot-1': [marked] }} />)
     expect(screen.getByRole('heading', { name: 'EXP-1' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Defects' })).toBeInTheDocument()
+  })
+})
+
+describe('LabPhoneView scan button', () => {
+  const T1 = { id: 'T1', date: '2026-12-01T12:00:00Z' }
+  const T2 = { id: 'T2', date: '2026-12-20T12:00:00Z' }
+  const twoTables = () => [
+    lotFixture(1, { card_table: { ...T1, number: 1 } }),
+    lotFixture(2, { card_table: { ...T2, number: 1 } }),
+  ]
+
+  it('the scan button sits on the lot title line and opens the reader', () => {
+    render(<Harness />)
+    const button = screen.getByRole('button', { name: 'Scan a card' })
+    const title = screen.getByRole('heading', { name: 'EXP-1' })
+    expect(title.parentElement).toBe(button.parentElement)
+    expect(screen.queryByTestId('scan-reader')).toBeNull()
+    fireEvent.click(button)
+    expect(screen.getByTestId('scan-reader')).toBeInTheDocument()
+    expect(readerProps.current?.queueIds).toBeUndefined()
+    readerProps.current?.onGo('/cupping/cva/s1')
+    expect(routerPush).toHaveBeenCalledWith('/cupping/cva/s1')
+  })
+
+  it('the reader can switch to a lot on another table', () => {
+    render(<Harness samples={twoTables()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Scan a card' }))
+    expect(readerProps.current?.here.map((l) => l.id).sort()).toEqual(['lot-1', 'lot-2'])
+    expect(readerProps.current?.here.find((l) => l.id === 'lot-2')?.label).toBe('1 · EXP-2')
+    act(() => readerProps.current?.onHere('lot-2'))
+    expect(screen.getByRole('heading', { name: 'EXP-2' })).toBeInTheDocument()
+  })
+
+  it('no scan button while the score sheet is open', () => {
+    render(<Harness />)
+    expect(screen.getByRole('button', { name: 'Scan a card' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Score Fragrance' }))
+    expect(screen.queryByRole('button', { name: 'Scan a card' })).toBeNull()
   })
 })

@@ -1,11 +1,14 @@
 'use client'
 
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { AttributeInput } from '@/components/calibration/guest/attribute-input'
 import { Brand, Notice } from '@/components/calibration/guest/shell'
 import { useI18n } from '@/components/calibration/i18n-context'
 import { SampleTabs } from '@/components/calibration/sample-tabs'
+import { ScanButton } from '@/components/cupping/scan/scan-button'
+import { ScanReader } from '@/components/cupping/scan/scan-reader'
 import { ScoreSheet, type ScoreSheetText } from '@/components/cupping/score-sheet'
 import { SensoryWheelDialog } from '@/components/sensory/sensory-wheel-dialog'
 import {
@@ -103,6 +106,8 @@ export function LabPhoneView({
   const touched = store.commentsTouched
   const [sheet, setSheet] = useState<number | null>(null)
   const [wheelOpen, setWheelOpen] = useState(false)
+  const [readerOpen, setReaderOpen] = useState(false)
+  const router = useRouter()
   const descriptorId = useId()
   const commentsId = useId()
 
@@ -234,9 +239,19 @@ export function LabPhoneView({
   return (
     <div ref={rootRef} style={DOCK}>
       {header}
+      <ScanReader
+        open={readerOpen}
+        onClose={() => setReaderOpen(false)}
+        here={store.lots.map((l) => ({ id: l.id, label: `${l.number} · ${l.title}` }))}
+        onHere={select}
+        onGo={router.push}
+      />
       {/* A div, not main: MainLayout's own <main> holds the page. */}
       <div className="mx-auto max-w-[760px] px-4 pb-[calc(140px+env(safe-area-inset-bottom))] pt-4">
-        <h2 className="text-[22px] font-semibold leading-tight">{lot.title}</h2>
+        <div className="flex items-center gap-3">
+          <h2 className="min-w-0 flex-1 truncate text-[22px] font-semibold leading-tight">{lot.title}</h2>
+          {sheet === null && !wheelOpen && <ScanButton onClick={() => setReaderOpen(true)} />}
+        </div>
         <p className="mt-0.5 text-[13px] text-muted-foreground">{lot.subtitle}</p>
 
         {readOnly && (

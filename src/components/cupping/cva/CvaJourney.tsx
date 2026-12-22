@@ -13,6 +13,9 @@ import { describeIsEmpty, type CvaDescribe, type DescribeGroup } from '@/types/c
 import type { LiveScore } from '@/lib/cva/scoring'
 import type { CvaOverride } from '@/lib/cupping/cva-verdict'
 import { useToast } from '@/hooks/use-toast'
+import { ScanButton } from '@/components/cupping/scan/scan-button'
+import { ScanReader } from '@/components/cupping/scan/scan-reader'
+import { fetchCuppingQueueIds } from '@/lib/cupping/lot-lookup'
 import { ProgressPath } from './ProgressPath'
 import { RoastStep } from './RoastStep'
 import { CupsStep } from './CupsStep'
@@ -109,6 +112,7 @@ export function CvaJourney({ sessionId, initialLotId }: { sessionId: string; ini
   const [describeOpen, setDescribeOpen] = useState(false)
   const [describeGroup, setDescribeGroup] = useState<DescribeGroup>('aroma')
   const [gateOpen, setGateOpen] = useState(false)
+  const [readerOpen, setReaderOpen] = useState(false)
   const gateAcked = useRef<Set<string>>(new Set())
   // Before Next leaves a section whose descriptor list is still empty, the
   // journey offers the wheel once (Daniel 2026-09-09: "before leaving the
@@ -526,15 +530,27 @@ export function CvaJourney({ sessionId, initialLotId }: { sessionId: string; ini
           {' · '}
           {saving ? 'Saving…' : savedAt ? 'Saved' : 'Specialty · SCA CVA 2024'}
         </CvaTrail>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           {!wide && (
             <Link href="/cupping" className="flex h-9 shrink-0 items-center rounded-full border-[0.5px] border-border px-3 text-[13px]">
               Commodity lots
             </Link>
           )}
+          {!wide && !describeOpen && !gateOpen && <ScanButton onClick={() => setReaderOpen(true)} />}
           <LiveScorePill live={live} onClick={() => goToStep(SCORE_STEP)} />
         </div>
       </CvaShellHeader>
+
+      {!wide && (
+        <ScanReader
+          open={readerOpen}
+          onClose={() => setReaderOpen(false)}
+          here={samples.map((s, i) => ({ id: s.id, label: `${i + 1} · ${s.reference}` }))}
+          onHere={setActive}
+          onGo={router.push}
+          queueIds={fetchCuppingQueueIds}
+        />
+      )}
 
       {lockOf(activeId)?.message && (
         <p className="mx-3 mt-3 rounded-[12px] bg-muted px-3 py-2 text-[13px] text-muted-foreground sm:mx-6">

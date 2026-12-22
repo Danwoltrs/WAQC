@@ -17,6 +17,16 @@ vi.mock('@/components/calibration/guest/shell', async (orig) => ({
   ...(await orig<typeof import('@/components/calibration/guest/shell')>()),
   useWide: () => wide.value,
 }))
+const readerProps = vi.hoisted(() => ({ current: null as null | import('@/components/cupping/scan/scan-reader').ScanReaderProps }))
+vi.mock('@/components/cupping/scan/scan-reader', async () => {
+  const React = await import('react')
+  return {
+    ScanReader: (props: import('@/components/cupping/scan/scan-reader').ScanReaderProps) => {
+      readerProps.current = props
+      return props.open ? React.createElement('div', { 'data-testid': 'scan-reader' }) : null
+    },
+  }
+})
 /**
  * The describe overlay is code-split behind next/dynamic and drags the whole
  * 110-node wheel with it. These tests only need to know WHETHER it was opened
@@ -484,6 +494,50 @@ describe('CvaJourney Commodity lots link', () => {
     wide.value = true
     await renderReady([reqSample('s1', 'BR-1/26')])
     expect(screen.queryByRole('link', { name: 'Commodity lots' })).toBeNull()
+    wide.value = false
+  })
+})
+
+describe('CvaJourney scan button', () => {
+  const scanButton = () => screen.queryByRole('button', { name: 'Scan a card' })
+
+  it('the scan button sits in the header beside the reference and opens the reader', async () => {
+    wide.value = false
+    await renderReady([reqSample('s1', 'BR-1/26'), reqSample('s2', 'BR-2/26')])
+    const header = screen.getByRole('banner')
+    expect(header.contains(scanButton())).toBe(true)
+    expect(screen.queryByTestId('scan-reader')).toBeNull()
+    fireEvent.click(scanButton()!)
+    expect(screen.getByTestId('scan-reader')).toBeTruthy()
+    expect(readerProps.current?.here).toEqual([
+      { id: 's1', label: '1 · BR-1/26' },
+      { id: 's2', label: '2 · BR-2/26' },
+    ])
+    readerProps.current?.onGo('/cupping')
+    expect(routerPush).toHaveBeenCalledWith('/cupping')
+  })
+
+  it('the CVA reader also checks the commodity queue', async () => {
+    wide.value = false
+    await renderReady([reqSample('s1', 'BR-1/26')])
+    fireEvent.click(scanButton()!)
+    expect(typeof readerProps.current?.queueIds).toBe('function')
+  })
+
+  it('no scan button while the describe overlay is open', async () => {
+    wide.value = false
+    await renderReady([reqSample('s1', 'BR-1/26')])
+    fireEvent.click(screen.getByRole('button', { name: /^(begin tasting|next)$/i }))   // Roast -> Fragrance
+    expect(scanButton()).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^aroma · /i }))
+    expect(screen.getByTestId('describe-overlay').getAttribute('data-open')).toBe('1')
+    expect(scanButton()).toBeNull()
+  })
+
+  it('no scan button on a wide screen', async () => {
+    wide.value = true
+    await renderReady([reqSample('s1', 'BR-1/26')])
+    expect(scanButton()).toBeNull()
     wide.value = false
   })
 })
