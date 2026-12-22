@@ -85,7 +85,8 @@ describe('GET /api/ss-tracker', () => {
 
     const res = await GET(req('/api/ss-tracker?lab=other'))
     expect(res.status).toBe(200)
-    expect(loadTrackerRows).toHaveBeenCalledWith(SERVICE, { labId: 'other', today: '2026-12-21' })
+    // HQ reads every lab: not confined.
+    expect(loadTrackerRows).toHaveBeenCalledWith(SERVICE, { labId: 'other', confined: false, today: '2026-12-21' })
     const body = await res.json()
     expect(body).toEqual({ rows: [ROW], labId: 'other', readOnly: true, today: '2026-12-21' })
   })
@@ -93,15 +94,15 @@ describe('GET /api/ss-tracker', () => {
   it('shows the own lab, not read-only, without a lab asked for', async () => {
     const res = await GET(req('/api/ss-tracker'))
     const body = await res.json()
-    expect(loadTrackerRows).toHaveBeenCalledWith(SERVICE, expect.objectContaining({ labId: 'lab-santos' }))
+    expect(loadTrackerRows).toHaveBeenCalledWith(SERVICE, expect.objectContaining({ labId: 'lab-santos', confined: false }))
     expect(body).toMatchObject({ labId: 'lab-santos', readOnly: false })
   })
 
-  it('a confined lab asking for another lab gets its own', async () => {
+  it('a confined lab asking for another lab gets its own, and the loader is told it is confined', async () => {
     state.scope = { ownLabId: 'lab-bue', isGlobal: false, isHq: false }
     const res = await GET(req('/api/ss-tracker?lab=lab-santos'))
     const body = await res.json()
-    expect(loadTrackerRows).toHaveBeenCalledWith(SERVICE, expect.objectContaining({ labId: 'lab-bue' }))
+    expect(loadTrackerRows).toHaveBeenCalledWith(SERVICE, expect.objectContaining({ labId: 'lab-bue', confined: true }))
     expect(body).toMatchObject({ labId: 'lab-bue', readOnly: false })
   })
 

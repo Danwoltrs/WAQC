@@ -149,7 +149,7 @@ function tables(): Record<string, Row[]> {
 describe('loadTrackerInput', () => {
   it("reads the lab's approved PSS since the launch, their contracts' history from any lab, and their SS", async () => {
     const db = fakeDb(tables())
-    const input = await loadTrackerInput(db, { labId: 'lab-santos', today: '2026-12-21' })
+    const input = await loadTrackerInput(db, { labId: 'lab-santos', confined: false, today: '2026-12-21' })
 
     expect(input.pss.map(p => p.id).sort()).toEqual(['p0', 'p1', 'p2', 'p5'])
     expect(input.pss.find(p => p.id === 'p1')!.seller_requests).toEqual({ stuffing: true, ssPerContainer: true })
@@ -171,14 +171,14 @@ describe('loadTrackerInput', () => {
   })
 
   it('without a lab, seeds every lab', async () => {
-    const input = await loadTrackerInput(fakeDb(tables()), { labId: null, today: '2026-12-21' })
+    const input = await loadTrackerInput(fakeDb(tables()), { labId: null, confined: false, today: '2026-12-21' })
     expect(input.pss.map(p => p.id).sort()).toEqual(['p0', 'p1', 'p2', 'p5', 'pX'])
     expect(input.ss.map(s => s.id).sort()).toEqual(['s1', 's2', 's3', 'sOther'])
   })
 
   it('never selects the internal sample number, nor * on samples', async () => {
     const db = fakeDb(tables())
-    const rows = await loadTrackerRows(db, { labId: 'lab-santos', today: '2026-12-21' })
+    const rows = await loadTrackerRows(db, { labId: 'lab-santos', confined: false, today: '2026-12-21' })
     expect(rows.map(r => r.rowKey)).toEqual(['c:k1|leg1'])
     for (const { table, cols } of db.selects) {
       expect(cols).not.toContain('tracking_number')
@@ -186,6 +186,77 @@ describe('loadTrackerInput', () => {
     }
     expect(JSON.stringify(rows)).not.toMatch(/SAN-\d/)
     expect(JSON.stringify(rows)).not.toContain('tracking_number')
+  })
+})
+
+// A Buenaventura contract (kB) that Santos sampled too: a rejected Santos PSS on the contract, a rejected
+// Santos PSS joined by number, and three Santos SS (by link, contract and number). Buenaventura has its approved PSS and one SS.
+function sharedContractTables(): Record<string, Row[]> {
+  const onKb = { client_id: 'cl3', contract_id: 'kB', qc_client_contract_nr: 'B-1', wolthers_contract_nr: 'B-1' }
+  return {
+    certificates: [
+      certRow('pB1', { certificate_number: 'BU-000101/26', issued_at: '2026-11-20T14:00:00Z' }),
+      certRow('pB0', { certificate_number: 'R-SAG-099001/26', is_rejected: true, issued_at: '2026-11-12T14:00:00Z', override_comment: 'Santos cupper: phenolic' }),
+      certRow('pB2', { certificate_number: 'R-SAG-099002/26', is_rejected: true, issued_at: '2026-11-13T14:00:00Z', compliance_violations: ['Santos moisture 13.0%'] }),
+      certRow('sB1', { certificate_number: 'SAG-099003/26' }),
+      certRow('sB3', { certificate_number: 'BU-000102/26' }),
+    ],
+    samples: [
+      pssRow('pB1', { ...onKb, laboratory_id: 'lab-bue', created_at: '2026-11-15T12:00:00Z' }),
+      pssRow('pB0', { ...onKb, laboratory_id: 'lab-santos', created_at: '2026-11-10T12:00:00Z' }),
+      pssRow('pB2', {
+        ...onKb, contract_id: null, buyer_contract_nr: 'B-1', qc_client_contract_nr: null, wolthers_contract_nr: null,
+        laboratory_id: 'lab-santos', created_at: '2026-11-11T12:00:00Z',
+      }),
+      ssRow('sB1', { client_id: 'cl3', laboratory_id: 'lab-santos', linked_pss_sample_id: 'pB1', container_nr: 'MSCU1111111' }),
+      ssRow('sB2', { client_id: 'cl3', laboratory_id: 'lab-santos', contract_id: 'kB' }),
+      ssRow('sB3', { client_id: 'cl3', laboratory_id: 'lab-bue', linked_pss_sample_id: 'pB1', container_nr: 'MSCU2222222' }),
+      ssRow('sB4', { client_id: 'cl3', laboratory_id: 'lab-santos', buyer_contract_nr: 'B-1' }),
+    ],
+    cupping_scores: [
+      { sample_id: 'pB0', created_at: '2026-11-11T09:00:00Z' },
+      { sample_id: 'pB1', created_at: '2026-11-19T09:00:00Z' },
+    ],
+    contracts: [{
+      id: 'kB', contract_number: 'B-1', buyer_reference: null, seller_reference: null, quality_description: null,
+      volume_bags: 275, shipment_period_start: '2026-12-01', cancelled_at: null, shipper_id: null, seller_id: null,
+    }],
+    qc_client_settings: [{ company_id: 'cl3', laboratory_id: 'lab-bue', track_ss: true }],
+  }
+}
+
+describe('a caller confined to one lab', () => {
+  const SANTOS_ONLY = ['R-SAG-099001/26', 'R-SAG-099002/26', 'SAG-099003/26', 'Santos cupper', 'Santos moisture']
+
+  it("reads none of another lab's samples, not even on a shared contract", async () => {
+    const opts = { labId: 'lab-bue', confined: true, today: '2026-12-21' }
+    const input = await loadTrackerInput(fakeDb(sharedContractTables()), opts)
+    expect(input.pss.map(p => p.id)).toEqual(['pB1'])
+    expect(input.ss.map(s => s.id)).toEqual(['sB3'])
+    expect([...input.certs.keys()].sort()).toEqual(['pB1', 'sB3'])
+    expect([...input.cuppedOn.keys()]).toEqual(['pB1'])
+
+    const rows = await loadTrackerRows(fakeDb(sharedContractTables()), opts)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].pss.map(h => h.certificateNumber)).toEqual(['BU-000101/26'])
+    const json = JSON.stringify(rows)
+    for (const santos of SANTOS_ONLY) expect(json).not.toContain(santos)
+  })
+
+  it('HQ looking at that lab keeps the other labs\' history', async () => {
+    const opts = { labId: 'lab-bue', confined: false, today: '2026-12-21' }
+    const input = await loadTrackerInput(fakeDb(sharedContractTables()), opts)
+    expect(input.pss.map(p => p.id).sort()).toEqual(['pB0', 'pB1', 'pB2'])
+    expect(input.ss.map(s => s.id).sort()).toEqual(['sB1', 'sB2', 'sB3', 'sB4'])
+
+    const rows = await loadTrackerRows(fakeDb(sharedContractTables()), opts)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].pss.map(h => h.certificateNumber)).toEqual(['R-SAG-099001/26', 'R-SAG-099002/26', 'BU-000101/26'])
+  })
+
+  it('fails closed without a lab', async () => {
+    await expect(loadTrackerInput(fakeDb(sharedContractTables()), { labId: null, confined: true, today: '2026-12-21' }))
+      .rejects.toThrow(/confined/)
   })
 })
 

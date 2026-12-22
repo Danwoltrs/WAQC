@@ -18,7 +18,13 @@ import type { CertIn, ContractIn, LegIn, PriorSellerEmailIn, PssIn, RequestIn, S
 import { contractKeyOf, normalizeContractNr } from './keys'
 import { LAUNCH_DATE, LOGISTICS_ASK_DAYS, type SsRow } from './types'
 
-export interface LoadOpts { labId: string | null; today: string }
+export interface LoadOpts {
+  /** The lab view: filters the seed PSS (and, for a confined caller, every sample read). */
+  labId: string | null
+  /** The caller reads their own lab only (`!readsAllLabs`): no other lab's PSS history or SS is read. */
+  confined: boolean
+  today: string
+}
 
 const PSS_COLS = `id, contract_id, client_id, laboratory_id, seller_id, exporter_id, buyer_contract_nr, qc_client_contract_nr,
   wolthers_contract_nr, seller_contract_nr, quality_description, bag_count, container_count, shipment_month, created_at, seller_requests`
@@ -193,43 +199,51 @@ export function priorSellerEmailsOf(messages: RawEmail[]): PriorSellerEmailIn[] 
   return out
 }
 
-/** Live samples of one type, the given columns. Never `*`: the internal sample number stays out. */
-const liveSamples = (q: Query, type: 'pss' | 'ss', cols: string): Query =>
-  q.from('samples').select(cols).eq('sample_type', type).is('deleted_at', null)
+/** Live samples of one type, the given columns, in `labOnly` when set. Never `*`: the internal sample number stays out. */
+const liveSamples = (q: Query, type: 'pss' | 'ss', cols: string, labOnly: string | null): Query => {
+  const query = q.from('samples').select(cols).eq('sample_type', type).is('deleted_at', null)
+  return labOnly ? query.eq('laboratory_id', labOnly) : query
+}
+
+/** The lab every sample read is held to: the caller's own for a confined caller, else none. */
+function sampleLabOf(opts: LoadOpts): string | null {
+  if (!opts.confined) return null
+  // Fail closed: a confined caller without a lab must not read every lab.
+  if (!opts.labId) throw new Error('SS tracker: a caller confined to one laboratory needs that laboratory')
+  return opts.labId
+}
 
 /**
- * Seeds are the PSS with an approved certificate issued since the launch, in the lab when one is given.
- * Their contracts' history is loaded whatever its lab: every live PSS of the same sys contract, or of
- * the same client and contract number.
+ * Seeds are the PSS with an approved certificate issued since the launch, in `seedLab` when one is given.
+ * Their contracts' history: every live PSS of the same sys contract, or of the same client and contract
+ * number, whatever its lab, unless `labOnly` holds every read to the caller's own lab.
  */
-async function loadPss(q: Query, labId: string | null): Promise<PssIn[]> {
+async function loadPss(q: Query, seedLab: string | null, labOnly: string | null): Promise<PssIn[]> {
   // Approved = issued (a 'draft' is a pre-certificate on standby), not rejected, the current version.
   const seedCerts = await readAllPages<{ sample_id: string | null }>('approved certificates', () =>
     q.from('certificates').select('sample_id')
       .eq('is_latest', true).eq('status', 'issued').not('is_rejected', 'is', true).is('voided_at', null)
       .not('issued_at', 'is', null).gte('issued_at', LAUNCH_DATE))
-  const seeds = await readIn<RawPss>('PSS samples', seedCerts.map(c => c.sample_id), chunk => {
-    const query = liveSamples(q, 'pss', PSS_COLS).in('id', chunk)
-    return labId ? query.eq('laboratory_id', labId) : query
-  })
+  const seeds = await readIn<RawPss>('PSS samples', seedCerts.map(c => c.sample_id), chunk =>
+    liveSamples(q, 'pss', PSS_COLS, seedLab).in('id', chunk))
   const [byContract, byNumber] = await Promise.all([
     readIn<RawPss>('PSS samples', seeds.map(p => p.contract_id), chunk =>
-      liveSamples(q, 'pss', PSS_COLS).in('contract_id', chunk)),
+      liveSamples(q, 'pss', PSS_COLS, labOnly).in('contract_id', chunk)),
     readByNumbers<RawPss>('PSS samples', seeds, (clients, numberFilter) =>
-      liveSamples(q, 'pss', PSS_COLS).in('client_id', clients).or(numberFilter)),
+      liveSamples(q, 'pss', PSS_COLS, labOnly).in('client_id', clients).or(numberFilter)),
   ])
   return distinctById([...seeds, ...byContract, ...byNumber]).map(toPssIn)
 }
 
 /** Live SS linked to one of the PSS, on one of their sys contracts, or of the same client and contract number. */
-async function loadSs(q: Query, pss: PssIn[]): Promise<SsIn[]> {
+async function loadSs(q: Query, pss: PssIn[], labOnly: string | null): Promise<SsIn[]> {
   const [byLink, byContract, byNumber] = await Promise.all([
     readIn<SsIn>('SS samples', pss.map(p => p.id), chunk =>
-      liveSamples(q, 'ss', SS_COLS).in('linked_pss_sample_id', chunk)),
+      liveSamples(q, 'ss', SS_COLS, labOnly).in('linked_pss_sample_id', chunk)),
     readIn<SsIn>('SS samples', pss.map(p => p.contract_id), chunk =>
-      liveSamples(q, 'ss', SS_COLS).in('contract_id', chunk)),
+      liveSamples(q, 'ss', SS_COLS, labOnly).in('contract_id', chunk)),
     readByNumbers<SsIn>('SS samples', pss, (clients, numberFilter) =>
-      liveSamples(q, 'ss', SS_COLS).in('client_id', clients).or(numberFilter)),
+      liveSamples(q, 'ss', SS_COLS, labOnly).in('client_id', clients).or(numberFilter)),
   ])
   return distinctById([...byLink, ...byContract, ...byNumber])
 }
@@ -237,8 +251,10 @@ async function loadSs(q: Query, pss: PssIn[]): Promise<SsIn[]> {
 export async function loadTrackerInput(db: SupabaseClient, opts: LoadOpts): Promise<TrackerInput> {
   const q = db as Query
   const { today } = opts
-  const pss = await loadPss(q, opts.labId)
-  const ss = await loadSs(q, pss)
+  // Certificates, cupping and prior emails are read by these samples' ids, so they follow the same lab.
+  const labOnly = sampleLabOf(opts)
+  const pss = await loadPss(q, opts.labId, labOnly)
+  const ss = await loadSs(q, pss, labOnly)
 
   const pssIds = pss.map(p => p.id)
   const contractIds = distinct(pss.map(p => p.contract_id))

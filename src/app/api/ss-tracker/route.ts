@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase-server'
 import { isInternalStaff } from '@/lib/auth/sample-access'
-import { loadLabScope, resolveLabView } from '@/lib/auth/lab-scope'
+import { loadLabScope, readsAllLabs, resolveLabView } from '@/lib/auth/lab-scope'
 import { todayInBrazil } from '@/lib/ss-tracker/dates'
 import { loadTrackerRows } from '@/lib/ss-tracker/load'
 
@@ -17,7 +17,8 @@ const admin = () =>
  * GET /api/ss-tracker?lab=<id>
  * The SS tracker rows of the caller's laboratory; HQ may ask for another one and
  * gets it read-only. Staff only. The rows are read with the service role (the
- * sys contracts and legs included), so the lab view decides what is listed.
+ * sys contracts and legs included), so the lab view decides what is listed, and
+ * a caller confined to their own lab gets none of another lab's samples.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -28,9 +29,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
-    const view = resolveLabView(await loadLabScope(supabase as any, user.id), request.nextUrl.searchParams.get('lab'))
+    const scope = await loadLabScope(supabase as any, user.id)
+    const view = resolveLabView(scope, request.nextUrl.searchParams.get('lab'))
     const today = todayInBrazil(new Date())
-    const rows = await loadTrackerRows(admin(), { labId: view.labId, today })
+    // A lab user confined to their own lab reads no other lab's samples, not even a shared contract's.
+    const rows = await loadTrackerRows(admin(), { labId: view.labId, confined: !readsAllLabs(scope), today })
     return NextResponse.json({ rows, labId: view.labId, readOnly: view.readOnly, today })
   } catch (error) {
     console.error('[ss-tracker] GET failed:', error)
