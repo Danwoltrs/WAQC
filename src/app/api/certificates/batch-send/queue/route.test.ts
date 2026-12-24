@@ -55,7 +55,9 @@ const h = vi.hoisted(() => {
   const summaries = { byId: new Map<string, unknown>() }
   // The calling user's laboratory scope; the default is an HQ (Santos) user.
   const scope = { value: { ownLabId: 'hq', isGlobal: false, isHq: true } as { ownLabId: string | null; isGlobal: boolean; isHq: boolean } }
-  return { queries, tables, failing, fakeDb, summaries, scope }
+  // The one-off reset of Santos's queue; far in the past unless a test sets it.
+  const reset = { at: '2000-01-01T00:00:00Z' }
+  return { queries, tables, failing, fakeDb, summaries, scope, reset }
 })
 
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => h.fakeDb() }))
@@ -69,6 +71,9 @@ vi.mock('@/lib/supabase-server', () => ({
 vi.mock('@/lib/auth/lab-scope', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/auth/lab-scope')>()),
   loadLabScope: async () => h.scope.value,
+}))
+vi.mock('@/lib/approval-notification/send-reset', () => ({
+  get SEND_QUEUE_RESET_AT() { return h.reset.at },
 }))
 vi.mock('@/lib/auth/sample-access', () => ({ isStaffSampleManager: async () => true }))
 // The quality table is assembled from a dozen tables of lab data. What this file
@@ -153,6 +158,7 @@ beforeEach(() => {
   h.failing.clear()
   h.summaries.byId = new Map()
   h.scope.value = { ownLabId: 'hq', isGlobal: false, isHq: true }
+  h.reset.at = '2000-01-01T00:00:00Z'
   for (const key of Object.keys(h.tables)) delete h.tables[key]
   h.tables.certificates = [aholdCert, dunkinCert, julyCert]
   h.tables.laboratories = [{ id: 'hq', type: 'hq' }, { id: 'co', type: 'lab' }]
@@ -385,6 +391,36 @@ describe('GET /api/certificates/batch-send/queue — period and QC clients', () 
     const certQuery = h.queries.find((q) => q.table === 'certificates')!
     expect(certQuery.filters).toContainEqual({ op: 'gte', column: 'created_at', value: '2026-08-18' })
     expect((body.units as UnitView[]).flatMap((u) => u.samples.map((s) => s.sampleId))).not.toContain('san-old')
+  })
+})
+
+describe('GET /api/certificates/batch-send/queue — after the queue was reset', () => {
+  // Between the Ahold certificate (15:00) and the Dunkin one (16:00).
+  beforeEach(() => { h.reset.at = '2026-09-14T15:30:00Z' })
+
+  it('drops certificates issued before the reset, from the count and from the emails', async () => {
+    const counted = await get('from=2026-09-14&to=2026-09-14&view=clients')
+    expect(counted.body.unsent.map((c: { sampleId: string }) => c.sampleId)).toEqual(['san-d1'])
+    const queued = await get('from=2026-09-14&to=2026-09-14')
+    expect(summary(queued.body.units)).toEqual(['buyer Dunkin: san-d1', 'seller LDC Suisse: san-d1'])
+  })
+
+  it('still sends an older certificate chosen by hand', async () => {
+    const { body } = await get('sampleIds=san-921&parties=buyer')
+    expect(summary(body.units)).toEqual(['buyer Ahold: san-921'])
+  })
+
+  it('keeps a pre-certificate finalized after the reset', async () => {
+    h.tables.certificates = [{ ...aholdCert, finalized_at: '2026-09-18T12:00:00+00:00' }]
+    const { body } = await get('from=2026-09-14&to=2026-09-14&view=clients')
+    expect(body.unsent.map((c: { sampleId: string }) => c.sampleId)).toEqual(['san-921'])
+  })
+
+  it("leaves another laboratory's queue alone", async () => {
+    h.tables.certificates = [{ ...aholdCert, sample: { ...aholdCert.sample, laboratory_id: 'co' } }]
+    h.scope.value = { ownLabId: 'co', isGlobal: false, isHq: false }
+    const { body } = await get('from=2026-09-14&to=2026-09-14&view=clients')
+    expect(body.unsent.map((c: { sampleId: string }) => c.sampleId)).toEqual(['san-921'])
   })
 })
 

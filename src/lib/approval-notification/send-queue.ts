@@ -27,6 +27,7 @@ import {
 } from '@/lib/approval-notification/certificate-parties'
 import { fetchPriorSends } from '@/lib/approval-notification/prior-sends'
 import { fetchSendHistory, historyForUnit, type SendHistoryEntry } from '@/lib/approval-notification/send-history'
+import { SEND_QUEUE_RESET_AT } from '@/lib/approval-notification/send-reset'
 import { clampSendRange } from '@/lib/approval-notification/send-window'
 import { filterByQcClients, summarizeQcClients } from '@/lib/approval-notification/qc-client-filter'
 import {
@@ -269,6 +270,19 @@ export async function loadSendQueue(supabase: SupabaseClient<any>, opts: SendQue
     const scope = opts.scope
     const hqLabId = scope.ownLabId === null ? await loadHqLabId(supabase) : null
     certs = certs.filter((c) => canWriteLab(scope, c.sample!.laboratory_id ?? null, hqLabId))
+  }
+  // Santos's queue starts at its reset; a chosen certificate goes out whatever
+  // its date. A pre-certificate counts from the day it left standby.
+  if (!explicitMode && certs.length > 0) {
+    const resetAt = Date.parse(SEND_QUEUE_RESET_AT)
+    const beforeReset = (c: CertRow) => {
+      const issuedAt = c.finalized_at ?? c.created_at
+      return !!issuedAt && Date.parse(issuedAt) < resetAt
+    }
+    if (certs.some(beforeReset)) {
+      const hqLabId = await loadHqLabId(supabase)
+      certs = certs.filter((c) => !(beforeReset(c) && c.sample!.laboratory_id === hqLabId))
+    }
   }
   // Same decision filter the send applies, so no party is listed whose certificates the queue skips.
   if (opts.partiesView) certs = certs.filter((c) => wantDecisions.has(c.is_rejected ? 'rejected' : 'approved'))
