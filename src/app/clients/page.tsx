@@ -313,6 +313,7 @@ export default function ClientsPage() {
           final_word_fixed: configData.finalWordFixed,
           buyer_sample_address_id: configData.buyerSampleAddressId,
           stuffing_request: configData.stuffingRequest,
+          track_ss: configData.trackSs,
           billing_notes: configData.billingNotes,
           // Setting pricing implies the company is a QC client even if the row
           // was previously trading-only — this matches the spec's "+ Set pricing"
@@ -617,6 +618,7 @@ export default function ClientsPage() {
               finalWordFixed: (qcConfigClient as any).final_word_fixed ?? false,
               buyerSampleAddressId: (qcConfigClient as any).buyer_sample_address_id ?? null,
               stuffingRequest: (qcConfigClient as any).stuffing_request ?? 'off',
+              trackSs: (qcConfigClient as any).track_ss ?? false,
               billingNotes: (qcConfigClient as any).billing_notes || '',
               logoUrl: (qcConfigClient as any).logo_url || null,
             }}

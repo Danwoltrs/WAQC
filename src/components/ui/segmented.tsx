@@ -8,12 +8,14 @@ export interface SegmentedOption<T extends string> {
 }
 
 interface SegmentedProps<T extends string> {
-  value: T
+  /** null: no item is on yet. */
+  value: T | null
   onValueChange: (value: T) => void
   options: SegmentedOption<T>[]
   'aria-label': string
   size?: 'default' | 'sm'
   className?: string
+  disabled?: boolean
 }
 
 /** Single-select segmented control: muted track, background chip on the active item. */
@@ -24,12 +26,14 @@ export function Segmented<T extends string>({
   'aria-label': ariaLabel,
   size = 'default',
   className,
+  disabled,
 }: SegmentedProps<T>) {
   const sm = size === 'sm'
   return (
     <ToggleGroup
       type="single"
-      value={value}
+      value={value ?? ''}
+      disabled={disabled}
       // Radix reports '' when the active item is clicked again; a single-select never empties.
       onValueChange={(next) => {
         if (next) onValueChange(next as T)

@@ -42,6 +42,13 @@ export function longDate(ymd: string): string {
   return `${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`
 }
 
+const TYPE_LABEL: Record<string, string> = { pss: 'PSS', ss: 'SS', type: 'TYPE', specialty: 'SPEC', stocklot: 'STOCK' }
+
+export function TypeTag({ type }: { type: string | null }) {
+  if (!type) return null
+  return <span className="rounded-sm bg-accent px-1.5 py-px text-[10px] font-semibold">{TYPE_LABEL[type.toLowerCase()] ?? type.toUpperCase()}</span>
+}
+
 export function CouldNotLoad({ what, onRetry, className }: { what: string; onRetry: () => void; className?: string }) {
   return (
     <div role="alert" className={cn('flex flex-wrap items-center gap-2 p-3.5 text-xs text-muted-foreground', className)}>

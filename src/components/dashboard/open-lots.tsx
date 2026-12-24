@@ -6,7 +6,8 @@ import { certOpenHref, sampleOpenHref } from '@/components/command-palette/selec
 import { Button } from '@/components/ui/button'
 import type { DecidedRow, OpenLotRow, TodayData } from '@/lib/dashboard/today'
 import { cn } from '@/lib/utils'
-import { CouldNotLoad, PANEL, waitText } from './parts'
+import { CouldNotLoad, PANEL, shortDate, TypeTag, waitText } from './parts'
+import { DAY_VIEWS, type DayView } from './day-views'
 import type { StageFilter } from './stage-strip'
 
 const FIRST_ROWS = 9
@@ -15,8 +16,6 @@ const ROW = 'border-b last:border-b-0 hover:bg-accent max-sm:grid max-sm:grid-co
 const CELL = 'truncate px-2 max-sm:p-0 max-sm:leading-5 sm:h-[33px]'
 const WIDE = 'text-muted-foreground max-sm:hidden'
 const TITLE = 'flex flex-wrap items-center gap-2 border-b px-3.5 py-2.5'
-
-const TYPE_LABEL: Record<string, string> = { pss: 'PSS', ss: 'SS', type: 'TYPE', specialty: 'SPEC', stocklot: 'STOCK' }
 
 function LotName({ label, href }: { label: string; href: string | null }) {
   const className = 'font-semibold text-foreground'
@@ -28,9 +27,7 @@ function Cells({ row, href }: { row: OpenLotRow | DecidedRow; href: string | nul
     <>
       <td className={cn(CELL, 'max-sm:order-1 sm:pl-3.5')} title={row.label}><LotName label={row.label} href={href} /></td>
       <td className={cn(CELL, WIDE)}>
-        {row.sampleType && (
-          <span className="rounded-sm bg-accent px-1.5 py-px text-[10px] font-semibold">{TYPE_LABEL[row.sampleType.toLowerCase()] ?? row.sampleType.toUpperCase()}</span>
-        )}
+        <TypeTag type={row.sampleType} />
       </td>
       <td className={cn(CELL, 'max-sm:order-3')} title={row.client ?? undefined}>{row.client ?? 'No client'}</td>
       <td className={cn(CELL, WIDE)} title={row.quality ?? undefined}>{row.quality}</td>
@@ -57,16 +54,19 @@ const Widths = ({ last }: { last: string[] }) => (
   <colgroup className="max-sm:hidden">{[...WIDTHS, ...last].map((width, i) => <col key={i} style={{ width }} />)}</colgroup>
 )
 
-/** What is waiting, longest first, then what was decided today. */
-export function OpenLots({ data, filter, onClear, onRetry }: { data: TodayData; filter: StageFilter | null; onClear: () => void; onRetry: () => void }) {
+/** What is waiting, longest first, then what was decided on the days in view. */
+export function OpenLots({ data, view, decidedLots, filter, onClear, onRetry }: { data: TodayData; view: DayView; decidedLots: DecidedRow[] | null; filter: StageFilter | null; onClear: () => void; onRetry: () => void }) {
   const [all, setAll] = useState(false)
-  const { open, decidedToday, readOnly } = data
+  const [allDecided, setAllDecided] = useState(false)
+  const { open, readOnly } = data
   const showOpen = filter !== 'decided'
   const showDecided = filter === null || filter === 'decided'
 
   const rows = open.ok ? open.data.filter((l) => filter === null || l.stage === filter) : []
   const shown = all ? rows : rows.slice(0, FIRST_ROWS)
-  const decided = decidedToday.ok ? decidedToday.data : []
+  const decided = decidedLots ?? []
+  const shownDecided = view === 'today' || allDecided ? decided : decided.slice(0, FIRST_ROWS)
+  const dated = view !== 'today'
   const table = 'w-full table-fixed border-collapse text-xs max-sm:block sm:min-w-[720px]'
 
   return (
@@ -115,23 +115,24 @@ export function OpenLots({ data, filter, onClear, onRetry }: { data: TodayData; 
         </>
       )}
 
-      {showDecided && (!decidedToday.ok || decided.length > 0 || filter === 'decided') && (
+      {showDecided && (dated || !decidedLots || decided.length > 0 || filter === 'decided') && (
         <>
           <div className={cn(TITLE, showOpen && 'border-t')}>
-            <h2 className="text-sm font-semibold">Decided today</h2>
+            <h2 className="text-sm font-semibold">{DAY_VIEWS[view].decidedTitle}</h2>
+            {shownDecided.length < decided.length && <span className="text-xs text-muted-foreground">newest first, {shownDecided.length} of {decided.length}</span>}
             {filter && <Button variant="outline" size="sm" className="ml-auto h-7 px-2.5 text-xs" onClick={onClear}>Clear filter</Button>}
           </div>
-          {!decidedToday.ok ? (
-            <CouldNotLoad what="Could not load today's decisions." onRetry={onRetry} />
+          {!decidedLots ? (
+            <CouldNotLoad what="Could not load the decided lots." onRetry={onRetry} />
           ) : decided.length === 0 ? (
-            <p className="p-3.5 text-xs text-muted-foreground">Nothing decided yet</p>
+            <p className="p-3.5 text-xs text-muted-foreground">{dated ? 'Nothing decided' : 'Nothing decided yet'}</p>
           ) : (
             <div className="overflow-x-auto">
               <table className={table}>
-                <Widths last={['28%']} />
-                <Columns hidden last={['Result']} />
+                <Widths last={dated ? ['20%', '8%'] : ['28%']} />
+                <Columns hidden last={dated ? ['Result', 'Date'] : ['Result']} />
                 <tbody className="max-sm:block">
-                  {decided.map((row) => {
+                  {shownDecided.map((row) => {
                     const result = row.rejected ? `Rejected${row.reason ? `: ${row.reason}` : ''}` : 'Approved'
                     return (
                       <tr key={row.lotId} className={ROW}>
@@ -140,11 +141,19 @@ export function OpenLots({ data, filter, onClear, onRetry }: { data: TodayData; 
                           <span aria-hidden className={cn('mr-2 inline-block h-2 w-2', row.rejected ? 'rounded-[1px] bg-[#ef4444]' : 'rounded-full bg-primary')} />
                           {result}
                         </td>
+                        {dated && <td className={cn(CELL, 'text-right text-muted-foreground max-sm:order-4 sm:pr-3.5')}>{shortDate(row.day)}</td>}
                       </tr>
                     )
                   })}
                 </tbody>
               </table>
+            </div>
+          )}
+          {dated && decided.length > FIRST_ROWS && (
+            <div className="border-t px-3.5 py-2">
+              <Button variant="ghost" size="sm" className="-ml-2 h-7 px-2 text-xs" onClick={() => setAllDecided(!allDecided)}>
+                {allDecided ? 'Show fewer' : `Show all ${decided.length}`}
+              </Button>
             </div>
           )}
         </>

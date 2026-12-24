@@ -169,6 +169,7 @@ export function AddClientModal({ open, onOpenChange, defaultRole, onSuccess }: A
     finalWordFixed: false,
     buyerSampleAddressId: null,
     stuffingRequest: 'off',
+    trackSs: false,
     logoUrl: null,
   })
 
@@ -211,6 +212,7 @@ export function AddClientModal({ open, onOpenChange, defaultRole, onSuccess }: A
       finalWordFixed: false,
       buyerSampleAddressId: null,
       stuffingRequest: 'off',
+      trackSs: false,
       logoUrl: null,
     })
   }

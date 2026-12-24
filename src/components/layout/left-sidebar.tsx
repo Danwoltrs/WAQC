@@ -35,6 +35,7 @@ import {
   PanelLeft,
   ChevronsLeftRight,
   AlertTriangle,
+  Ship,
   Target
 } from 'lucide-react'
 import { SidebarFooter } from './sidebar-footer'
@@ -109,6 +110,12 @@ const getNavigation = (openIntakeDialog: () => void): NavItem[] => [
         title: 'QC Samples',
         href: '/samples/qc',
         icon: List,
+        permission: 'view_samples',
+      },
+      {
+        title: 'SS tracker',
+        href: '/samples/ss-tracker',
+        icon: Ship,
         permission: 'view_samples',
       },
       {

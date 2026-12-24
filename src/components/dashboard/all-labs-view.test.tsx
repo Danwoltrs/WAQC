@@ -14,8 +14,18 @@ const data = (over: Partial<AllLabsData> = {}): AllLabsData => ({
     { id: 'peru', city: 'Peru', open: 0, ...outcome(0, 0, null) }, { id: null, city: 'No laboratory', open: 0, ...outcome(1, 0) },
   ],
   clients: [
-    { id: 'a', name: 'Rothfos', lots: 12, bags: 3840, approvalRate: 75, mainReason: 'Quakers' },
-    { id: 'b', name: 'Ahold', lots: 200, bags: 64000, approvalRate: 96, mainReason: null },
+    {
+      id: 'a', name: 'Rothfos', lots: 12, bags: 3840, approvalRate: 75, mainReason: 'Quakers', before: { lots: 9, approvalRate: 89 },
+      suppliers: [
+        { name: 'Eisa', lots: 5, bags: 1600, rejected: 3, approvalRate: 40, mainReason: 'Quakers' },
+        { name: 'Minasul', lots: 7, bags: 2240, rejected: 0, approvalRate: 100, mainReason: null },
+      ],
+      reasons: [{ label: 'Quakers', count: 2 }, { label: 'Moisture', count: 1 }],
+      rejections: [
+        { certificateSampleId: 's1', label: 'R-SAK-1/26', sampleType: 'pss', seller: 'Eisa', quality: 'NY 2/3', lab: 'Santos', day: '2026-12-16', reasons: ['Quakers', 'Moisture'] },
+      ],
+    },
+    { id: 'b', name: 'Ahold', lots: 200, bags: 64000, approvalRate: 100, mainReason: null, before: { lots: 0, approvalRate: null }, suppliers: [], reasons: [], rejections: [] },
   ],
   reasons: [{ label: 'Quakers', count: 20 }, { label: 'Moisture', count: 16 }],
   ...over,
@@ -24,6 +34,7 @@ const data = (over: Partial<AllLabsData> = {}): AllLabsData => ({
 let answer: (url: string) => AllLabsData | Promise<AllLabsData>
 const urls = () => vi.mocked(fetch).mock.calls.map((c) => String(c[0]))
 beforeEach(() => {
+  window.history.replaceState(null, '', '/dashboard/all-labs')
   answer = () => data()
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     const body = await answer(String(url))
@@ -70,6 +81,31 @@ describe('AllLabsView', () => {
     await screen.findByText('Rothfos')
     expect(row('Rothfos').querySelector('[data-low]')).not.toBeNull()
     expect(row('Ahold').querySelector('[data-low]')).toBeNull()
+  })
+
+  it('clicking a client shows its suppliers and rejected lots, each opening its certificate', async () => {
+    render(<AllLabsView ownLabId="santos" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Rothfos' }))
+    const panel = within(await screen.findByRole('dialog', { name: 'Rothfos' }))
+    expect(panel.getByText('9 in the 12 weeks before')).toBeInTheDocument()
+    const suppliers = within(panel.getByRole('region', { name: 'Suppliers' }))
+    expect(suppliers.getAllByRole('row').slice(1).map((r) => r.textContent)).toEqual([expect.stringContaining('Eisa'), expect.stringContaining('Minasul')])
+    expect(suppliers.getByText('40%')).toBeInTheDocument()
+    const rejected = within(panel.getByRole('region', { name: 'Rejected lots' }))
+    expect(rejected.getByRole('link', { name: 'R-SAK-1/26' })).toHaveAttribute('href', '/certificates?open=s1')
+    expect(rejected.getByText('Quakers, Moisture')).toBeInTheDocument()
+    expect(rejected.getByText('16 Dec')).toBeInTheDocument()
+    // Coming back from a certificate opens the same client again.
+    expect(window.location.search).toBe('?period=12w&client=a')
+    fireEvent.click(panel.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(window.location.search).toBe('?period=12w')
+  })
+
+  it('a click anywhere on the row opens it; a client with nothing rejected says so', async () => {
+    render(<AllLabsView ownLabId="santos" />)
+    fireEvent.click(await screen.findByText('64,000'))
+    expect(within(await screen.findByRole('dialog', { name: 'Ahold' })).getByText('No lot was rejected in this period')).toBeInTheDocument()
   })
 
   it('an empty period says so, with no made-up rate', async () => {

@@ -123,6 +123,30 @@ describe('GET /api/dashboard/today', () => {
     expect(h.sendQueue.mock.calls[0][1].scope.ownLabId).toBe('bun')
   })
 
+  it('the last 7 and 30 days count their own lots, each beside the days before', async () => {
+    const at = (id: string, created_at: string, rejected = false) => {
+      tables.samples.push(sample(id, { created_at: '2026-10-20T12:00:00Z', ...(rejected ? { status: 'rejected', workflow_stage: 'rejected' } : decided) }))
+      tables.certificates.push({ sample_id: id, created_at, is_rejected: rejected })
+    }
+    tables.samples = []
+    tables.certificates = []
+    at('today', '2026-12-21T12:00:00Z')
+    at('first7', '2026-12-15T03:30:00Z', true) // 00:30 in Santos: the first of the 7 days
+    at('late14', '2026-12-15T02:30:00Z') // 23:30 on the 14th in Santos
+    at('first30', '2026-11-22T12:00:00Z')
+    at('before30', '2026-11-21T12:00:00Z')
+    setup(santosStaff)
+    const { decided: rows, week, month } = (await get()).body.recent.data
+    expect(rows.map((r: any) => [r.lotId, r.day])).toEqual([['today', '2026-12-21'], ['first7', '2026-12-15'], ['late14', '2026-12-14'], ['first30', '2026-11-22']])
+    expect(week.days).toHaveLength(7)
+    expect(week.days[0]).toEqual({ week: '2026-12-15', approved: 0, rejected: 1 })
+    expect(week.now).toMatchObject({ decided: 2, rejected: 1 })
+    expect(week.before.decided).toBe(1)
+    expect(month.days).toHaveLength(30)
+    expect(month.now.decided).toBe(4)
+    expect(month.before.decided).toBe(1)
+  })
+
   it('returns all of 1,200 open lots', async () => {
     tables.samples = Array.from({ length: 1200 }, (_, i) => sample(`l${i}`, { workflow_stage: 'received' }))
     tables.certificates = []

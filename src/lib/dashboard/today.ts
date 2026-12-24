@@ -17,7 +17,7 @@ import {
   lotLabel, nextStep, openStage, outcomeOfLots, rejectedWithoutNewSample,
   type DecidedLot, type OpenStage, type Outcome,
 } from './lots'
-import { countByWeek, lotsAWeek, periodWindows, workingDaysWaiting, type WeekCount } from './periods'
+import { countByDay, countByWeek, lotsAWeek, periodWindows, recentDays, workingDaysWaiting, type WeekCount } from './periods'
 import type { DashboardViewer } from './viewer'
 
 /** One part of the page. A part that could not be read says so, and the rest still shows. */
@@ -43,6 +43,15 @@ export interface DecidedRow extends LotRow {
   certificateSampleId: string
   rejected: boolean
   reason: string | null
+  /** The Santos day it was decided, YYYY-MM-DD. */
+  day: string
+}
+
+/** The last days, today included, beside as many days before them. */
+export interface RecentDays {
+  days: WeekCount[]
+  now: Outcome
+  before: Outcome
 }
 
 export interface RejectedPssRow {
@@ -61,6 +70,8 @@ export interface TodayData {
   /** Longest wait first. */
   open: Block<OpenLotRow[]>
   decidedToday: Block<DecidedRow[]>
+  /** `decided` covers the 30 days, newest first. */
+  recent: Block<{ decided: DecidedRow[]; week: RecentDays; month: RecentDays }>
   /** One entry per certificate, longest wait first. */
   toSend: Block<{ waitingDays: number[] }>
   tins: Block<number>
@@ -72,6 +83,9 @@ export interface TodayData {
 }
 
 const REJECTED_PSS_DAYS = 30
+/** The Week and Month views; twice the month must fit in the 12 weeks read. */
+const WEEK_DAYS = 7
+const MONTH_DAYS = 30
 
 async function block<T>(name: string, load: () => Promise<T>): Promise<Block<T>> {
   try {
@@ -184,6 +198,37 @@ async function loadRejectedPss(db: SupabaseClient, labId: string, lots: DecidedL
     }))
 }
 
+/** Newest first. */
+function toDecidedRows(lots: DecidedLot[]): DecidedRow[] {
+  return [...lots]
+    .sort((a, b) => Date.parse(b.decidedAt) - Date.parse(a.decidedAt))
+    .map((l) => ({
+      lotId: l.lotId,
+      certificateSampleId: l.certificateSampleId,
+      label: l.label,
+      sampleType: l.sampleType,
+      client: l.clientName,
+      quality: l.quality,
+      seller: l.sellerName,
+      rejected: l.rejected,
+      reason: l.reason && reasonLabel(l.reason),
+      day: reportDay(l.decidedAt),
+    }))
+}
+
+const since = (lots: DecidedLot[], start: string) => lots.filter((l) => Date.parse(l.decidedAt) >= Date.parse(start))
+
+/** `lots` must reach back twice `count` days. */
+function lastDays(lots: DecidedLot[], count: number, now: Date): RecentDays {
+  const { start, prevStart, days } = recentDays(count, now)
+  const own = since(lots, start)
+  return {
+    days: countByDay(own, days),
+    now: outcomeOfLots(own),
+    before: outcomeOfLots(since(lots, prevStart).filter((l) => Date.parse(l.decidedAt) < Date.parse(start))),
+  }
+}
+
 export async function loadToday(db: SupabaseClient, admin: SupabaseClient, viewer: DashboardViewer, now: Date): Promise<TodayData> {
   const labId = viewer.lab.id
   const date = reportDay(now.toISOString())
@@ -191,23 +236,18 @@ export async function loadToday(db: SupabaseClient, admin: SupabaseClient, viewe
   // Three parts read the same lots; a certificate stamped this very second still counts.
   const decided = loadDecidedLots(db, { labId, start, end: new Date(now.getTime() + 60_000).toISOString() })
 
-  const [open, decidedToday, toSend, tins, syncIssues, rejectedPss, standby, weekly] = await Promise.all([
+  const [open, decidedToday, recent, toSend, tins, syncIssues, rejectedPss, standby, weekly] = await Promise.all([
     block('open lots', () => loadOpen(db, admin, labId, now)),
     block('decided today', async () =>
-      (await decided)
-        .filter((l) => Date.parse(l.decidedAt) >= Date.parse(saoPauloMidnight(date)))
-        .sort((a, b) => Date.parse(b.decidedAt) - Date.parse(a.decidedAt))
-        .map((l): DecidedRow => ({
-          lotId: l.lotId,
-          certificateSampleId: l.certificateSampleId,
-          label: l.label,
-          sampleType: l.sampleType,
-          client: l.clientName,
-          quality: l.quality,
-          seller: l.sellerName,
-          rejected: l.rejected,
-          reason: l.reason && reasonLabel(l.reason),
-        }))),
+      toDecidedRows(since(await decided, saoPauloMidnight(date)))),
+    block('recent days', async () => {
+      const lots = await decided
+      return {
+        decided: toDecidedRows(since(lots, recentDays(MONTH_DAYS, now).start)),
+        week: lastDays(lots, WEEK_DAYS, now),
+        month: lastDays(lots, MONTH_DAYS, now),
+      }
+    }),
     block('certificates to send', () => loadToSend(admin, labId, now)),
     block('tin labels', async () => (await tinLabelsPendingToday(db, now, labId)).length),
     block('sys sync issues', () => countSyncIssues(db, labId)),
@@ -225,7 +265,7 @@ export async function loadToday(db: SupabaseClient, admin: SupabaseClient, viewe
     date,
     readOnly: viewer.readOnly,
     canSeeAllLabs: viewer.canSeeAllLabs,
-    open, decidedToday, toSend, tins, syncIssues, rejectedPss, standby,
+    open, decidedToday, recent, toSend, tins, syncIssues, rejectedPss, standby,
     weeks: weekly,
   }
 }

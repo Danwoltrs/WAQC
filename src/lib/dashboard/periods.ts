@@ -86,6 +86,7 @@ function weeksBetween(first: string, last: string): string[] {
 }
 
 export interface WeekCount {
+  /** The week's Monday, or the day itself in a count per day. */
   week: string
   approved: number
   rejected: number
@@ -99,6 +100,27 @@ export function countByWeek(lots: Array<{ decidedAt: string; rejected: boolean }
     if (row) row[lot.rejected ? 'rejected' : 'approved'] += 1
   }
   return [...byWeek.values()]
+}
+
+/** The last `count` days including today, and the instants where they and the `count` days before them start. */
+export function recentDays(count: number, now: Date): { start: string; prevStart: string; days: string[] } {
+  const today = asUtc(reportDay(now.toISOString()))
+  const first = today - (count - 1) * DAY
+  return {
+    start: saoPauloMidnight(asYmd(first)),
+    prevStart: saoPauloMidnight(asYmd(first - count * DAY)),
+    days: Array.from({ length: count }, (_, i) => asYmd(first + i * DAY)),
+  }
+}
+
+/** Approved and rejected lots per day; a day with nothing stays, at zero. */
+export function countByDay(lots: Array<{ decidedAt: string; rejected: boolean }>, days: string[]): WeekCount[] {
+  const byDay = new Map(days.map((day) => [day, { week: day, approved: 0, rejected: 0 }]))
+  for (const lot of lots) {
+    const row = byDay.get(reportDay(lot.decidedAt))
+    if (row) row[lot.rejected ? 'rejected' : 'approved'] += 1
+  }
+  return [...byDay.values()]
 }
 
 /** Average lots decided per complete week: the running week (the last) is left out. */

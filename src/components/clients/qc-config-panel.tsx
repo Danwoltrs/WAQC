@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { Segmented } from '@/components/ui/segmented'
 import {
   ImageIcon, Loader2, X, AlertCircle,
   Check, Plus, Trash2,
@@ -48,6 +49,7 @@ export interface QcConfigData {
   finalWordFixed: boolean
   buyerSampleAddressId: string | null
   stuffingRequest: StuffingRule
+  trackSs: boolean
   logoUrl: string | null
 }
 
@@ -94,6 +96,7 @@ export function QcConfigPanel({ open, onOpenChange, data, onSave, clientId, clie
   const [finalWordFixed, setFinalWordFixed] = useState(data.finalWordFixed)
   const [buyerSampleAddressId, setBuyerSampleAddressId] = useState<string | null>(data.buyerSampleAddressId)
   const [stuffingRequest, setStuffingRequest] = useState<StuffingRule>(data.stuffingRequest)
+  const [trackSs, setTrackSs] = useState(data.trackSs)
   const [coBrokers, setCoBrokers] = useState<{ id: string; name: string }[]>([])
   const [billingNotes, setBillingNotes] = useState(data.billingNotes)
   const [logoUrl, setLogoUrl] = useState(data.logoUrl)
@@ -133,6 +136,7 @@ export function QcConfigPanel({ open, onOpenChange, data, onSave, clientId, clie
     setFinalWordFixed(data.finalWordFixed)
     setBuyerSampleAddressId(data.buyerSampleAddressId)
     setStuffingRequest(data.stuffingRequest)
+    setTrackSs(data.trackSs)
     setBillingNotes(data.billingNotes)
     setLogoUrl(data.logoUrl)
     setLogoError(null)
@@ -262,6 +266,7 @@ export function QcConfigPanel({ open, onOpenChange, data, onSave, clientId, clie
         finalWordFixed,
         buyerSampleAddressId,
         stuffingRequest,
+        trackSs,
         logoUrl,
       })
 
@@ -613,6 +618,21 @@ export function QcConfigPanel({ open, onOpenChange, data, onSave, clientId, clie
                   checked={certificatesToAllParties}
                   onChange={setCertificatesToAllParties}
                 />
+                <div className="space-y-1.5">
+                  <Label className="text-[12.5px]">Samples</Label>
+                  <div>
+                    <Segmented
+                      aria-label="Samples"
+                      value={trackSs ? 'pss_ss' : 'pss'}
+                      onValueChange={(v) => setTrackSs(v === 'pss_ss')}
+                      options={[
+                        { value: 'pss', label: 'PSS only' },
+                        { value: 'pss_ss', label: 'PSS and SS' },
+                      ]}
+                    />
+                  </div>
+                  <p className="text-xs text-muted-foreground">PSS and SS: approved contracts appear on the SS tracker.</p>
+                </div>
               </div>
             </Group>
 

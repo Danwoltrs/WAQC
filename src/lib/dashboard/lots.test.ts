@@ -66,7 +66,7 @@ describe('buildDecidedLots', () => {
       [member('a'), member('b', { labSourceId: 'a' })],
       [cert('b', { createdAt: '2026-12-11T12:00:00Z' }), cert('a', { isRejected: true, violations: ['Moisture: 13 exceeds maximum (12)', 'Quakers: 12 exceeds maximum (8)'] })],
     )
-    expect(lot).toMatchObject({ rejected: true, reason: 'quakers' })
+    expect(lot).toMatchObject({ rejected: true, reason: 'quakers', reasons: ['quakers', 'moisture'] })
   })
 
   it('a contract row whose lab unit is gone still makes one lot', () => {

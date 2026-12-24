@@ -16,13 +16,13 @@ const CLIENTS: Record<string, { name: string; fantasy_name: string }> = {
 const QUAKERS = ['Quakers: 12 exceeds maximum (8)']
 const MOISTURE = ['Moisture: 13 exceeds maximum (12)']
 
-interface Lot { id: string; lab?: string; client?: string | null; rejected?: string[]; at?: string; type?: string; of?: string; open?: boolean; received?: string }
+interface Lot { seller?: string; id: string; lab?: string; client?: string | null; rejected?: string[]; at?: string; type?: string; of?: string; open?: boolean; received?: string }
 function db(lots: Lot[]) {
   const samples = lots.map((l) => ({
     id: l.id, tracking_number: `SAN-${l.id}/26`, lab_source_sample_id: l.of ?? null, laboratory_id: l.lab ?? 'santos', deleted_at: null, sample_type: l.type ?? 'pss',
     status: l.open ? 'in_progress' : l.rejected ? 'rejected' : 'approved', workflow_stage: l.open ? 'analysis' : 'certified',
     created_at: l.received ?? '2026-12-08T12:00:00Z', exporter_sample_number: l.id, equivalent_60kg_bags: 100,
-    client_id: l.client === undefined ? 'ahold' : l.client, client: l.client === null ? null : CLIENTS[l.client ?? 'ahold'], seller: null, exporter: null, quality_name: null, quality_spec: null,
+    client_id: l.client === undefined ? 'ahold' : l.client, client: l.client === null ? null : CLIENTS[l.client ?? 'ahold'], seller: l.seller ? { name: `${l.seller} LTDA`, fantasy_name: l.seller } : null, exporter: null, quality_name: null, quality_spec: null,
   }))
   const certificates = lots.filter((l) => !l.open).map((l) => ({
     id: `c-${l.id}`, sample_id: l.id, certificate_number: `SAN-${l.id}/26`, status: 'issued', voided_at: null, standby_at: null, override_comment: null,
@@ -60,10 +60,39 @@ describe('loadAllLabs', () => {
   it('clients: lowest approval first, bags over every contract, the main reason named', async () => {
     const { clients } = await loadAllLabs(db(mixed), '12w', now)
     expect(clients).toEqual([
-      { id: 'ahold', name: 'Ahold', lots: 4, bags: 500, approvalRate: 25, mainReason: 'Moisture' },
-      { id: 'blaser', name: 'Blaser', lots: 1, bags: 100, approvalRate: 100, mainReason: null },
-      { id: null, name: 'No client', lots: 1, bags: 100, approvalRate: 100, mainReason: null },
+      expect.objectContaining({ id: 'ahold', name: 'Ahold', lots: 4, bags: 500, approvalRate: 25, mainReason: 'Moisture' }),
+      expect.objectContaining({ id: 'blaser', name: 'Blaser', lots: 1, bags: 100, approvalRate: 100, mainReason: null }),
+      expect.objectContaining({ id: null, name: 'No client', lots: 1, bags: 100, approvalRate: 100, mainReason: null }),
     ])
+  })
+
+  it("a client's suppliers, lowest approval first, add up to its lots and bags", async () => {
+    const { clients } = await loadAllLabs(db([
+      { id: 'e1', seller: 'Eisa' }, { id: 'e2', seller: 'Eisa', rejected: QUAKERS }, { id: 'e3', of: 'e1' },
+      { id: 'm1', seller: 'Minasul' }, { id: 'n1' }, { id: 'x1', client: 'blaser', seller: 'Eisa' },
+    ]), '12w', now)
+    const ahold = clients.find((c) => c.id === 'ahold')!
+    expect(ahold.suppliers).toEqual([
+      { name: 'Eisa', lots: 2, bags: 300, rejected: 1, approvalRate: 50, mainReason: 'Quakers' },
+      { name: 'Minasul', lots: 1, bags: 100, rejected: 0, approvalRate: 100, mainReason: null },
+      { name: 'No seller', lots: 1, bags: 100, rejected: 0, approvalRate: 100, mainReason: null },
+    ])
+    expect(ahold.suppliers.reduce((n, s) => n + s.lots, 0)).toBe(ahold.lots)
+    expect(ahold.suppliers.reduce((n, s) => n + s.bags, 0)).toBe(ahold.bags)
+  })
+
+  it("lists a client's rejected lots, newest first, with every reason, and compares with the period before", async () => {
+    const { clients } = await loadAllLabs(db([
+      { id: 'r1', seller: 'Eisa', rejected: [...MOISTURE, ...QUAKERS], at: '2026-12-08T12:00:00Z' }, { id: 'r2', rejected: MOISTURE, lab: 'bun', at: '2026-12-16T01:00:00Z' }, { id: 'ok' },
+      { id: 'p1', at: '2026-08-10T12:00:00Z', received: '2026-08-08T12:00:00Z' }, { id: 'p2', rejected: QUAKERS, at: '2026-08-11T12:00:00Z', received: '2026-08-08T12:00:00Z' },
+    ]), '12w', now)
+    const [ahold] = clients
+    expect(ahold.rejections).toEqual([
+      { certificateSampleId: 'r2', label: 'SMP r2', sampleType: 'pss', seller: null, quality: null, lab: 'Buenaventura', day: '2026-12-15', reasons: ['Moisture'] },
+      { certificateSampleId: 'r1', label: 'SMP r1', sampleType: 'pss', seller: 'Eisa', quality: null, lab: 'Santos', day: '2026-12-08', reasons: ['Quakers', 'Moisture'] },
+    ])
+    expect(ahold.reasons).toEqual([{ label: 'Quakers', count: 1 }, { label: 'Moisture', count: 1 }])
+    expect(ahold.before).toEqual({ lots: 2, approvalRate: 50 })
   })
 
   it('a tie between reasons goes to the more severe one', async () => {

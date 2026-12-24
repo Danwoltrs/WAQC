@@ -100,6 +100,7 @@ describe('buildQcClientCreatePayload', () => {
     finalWordFixed: false,
     buyerSampleAddressId: null,
     stuffingRequest: 'off',
+    trackSs: false,
     logoUrl: null,
   }
 
@@ -163,6 +164,7 @@ describe('client switches: 5% rule and sharing certificates', () => {
     finalWordFixed: false,
     buyerSampleAddressId: null,
     stuffingRequest: 'off',
+    trackSs: false,
     logoUrl: null,
     ...over,
   })
@@ -176,6 +178,12 @@ describe('client switches: 5% rule and sharing certificates', () => {
   it('routes both switches to qc_client_settings', () => {
     expect(splitClientPayload({ tolerance_auto_approve: true, certificates_to_all_parties: true }).settingsFields)
       .toEqual({ tolerance_auto_approve: true, certificates_to_all_parties: true })
+  })
+  it('track_ss: reads it (false when absent), routes it to settings and carries it into the payload', () => {
+    expect(mapCompanyToClient(rowWith({ track_ss: true }), LAB)).toMatchObject({ track_ss: true })
+    expect(mapCompanyToClient(rowWith({}), LAB)).toMatchObject({ track_ss: false })
+    expect(splitClientPayload({ track_ss: true }).settingsFields).toEqual({ track_ss: true })
+    expect(buildQcClientCreatePayload(config({ trackSs: true }))).toMatchObject({ track_ss: true })
   })
   it('carries both switches into the create payload', () => {
     expect(buildQcClientCreatePayload(config({ toleranceAutoApprove: true, certificatesToAllParties: true })))
@@ -203,7 +211,7 @@ describe('final-word settings', () => {
     expect(companyFields).toEqual({})
   })
   it('carries them into the create payload', () => {
-    expect(buildQcClientCreatePayload({ certificatePattern: DEFAULT_CERTIFICATE_PATTERN, certificateValidityEnabled: false, certificateValidityMonths: 6, pricingModel: 'per_pound', currency: 'USD', billingBasis: 'approved_only', paymentTerms: '', feePayer: 'client_pays', billingNotes: '', qcFeeCoBrokerCompanyId: null, toleranceAutoApprove: false, certificatesToAllParties: false, logoUrl: null, finalWord: 'pre_approval', finalWordFixed: true, buyerSampleAddressId: 'a1', stuffingRequest: 'fixed_on' }))
+    expect(buildQcClientCreatePayload({ certificatePattern: DEFAULT_CERTIFICATE_PATTERN, certificateValidityEnabled: false, certificateValidityMonths: 6, pricingModel: 'per_pound', currency: 'USD', billingBasis: 'approved_only', paymentTerms: '', feePayer: 'client_pays', billingNotes: '', qcFeeCoBrokerCompanyId: null, toleranceAutoApprove: false, certificatesToAllParties: false, logoUrl: null, finalWord: 'pre_approval', finalWordFixed: true, buyerSampleAddressId: 'a1', stuffingRequest: 'fixed_on', trackSs: false }))
       .toMatchObject({ final_word: 'pre_approval', final_word_fixed: true, buyer_sample_address_id: 'a1', stuffing_request: 'fixed_on' })
   })
 })

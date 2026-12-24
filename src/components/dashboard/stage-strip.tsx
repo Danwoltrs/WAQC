@@ -1,14 +1,26 @@
 'use client'
 
 import Link from 'next/link'
-import type { TodayData } from '@/lib/dashboard/today'
+import type { DecidedRow, TodayData } from '@/lib/dashboard/today'
 import { cn } from '@/lib/utils'
+import { DAY_VIEWS, type DayView } from './day-views'
 import { daysText, PANEL, waitFill, waitText } from './parts'
 
 export type StageFilter = 'assign' | 'cup' | 'grade' | 'decided'
 
 const MAX_TICKS = 40
+/** The decided ticks stay on one line, whatever the period. */
+const DECIDED_TICKS = 26
 const TILE = 'flex min-w-0 flex-col gap-1.5 border-b-2 border-transparent px-4 pb-2.5 pt-3 text-left shadow-[1px_0_0_hsl(var(--border)),0_1px_0_hsl(var(--border))]'
+
+/** One tick per lot; past the limit they keep the proportion, so rejected ones never fall off the end. */
+function outcomeTicks(approved: number, rejected: number): string[] {
+  const total = approved + rejected
+  const scale = Math.min(1, DECIDED_TICKS / Math.max(1, total))
+  const red = rejected === 0 ? 0 : Math.max(1, Math.round(rejected * scale))
+  const green = approved === 0 ? 0 : Math.max(1, Math.min(approved, Math.round(total * scale) - red))
+  return [...Array(green).fill('bg-primary'), ...Array(red).fill('bg-[#ef4444]')]
+}
 
 function Tile({ name, count, sub, subClass, ticks }: { name: string; count: number | null; sub: string; subClass?: string; ticks: string[] }) {
   return (
@@ -26,7 +38,7 @@ function Tile({ name, count, sub, subClass, ticks }: { name: string; count: numb
 }
 
 /** Where the lots are: five stages, one tick per lot, coloured by how long it has waited. */
-export function StageStrip({ data, filter, onFilter }: { data: TodayData; filter: StageFilter | null; onFilter: (f: StageFilter | null) => void }) {
+export function StageStrip({ data, view, decided, filter, onFilter }: { data: TodayData; view: DayView; decided: DecidedRow[] | null; filter: StageFilter | null; onFilter: (f: StageFilter | null) => void }) {
   const waiting = (days: number[] | null) => {
     if (days === null) return { count: null, sub: 'could not load', ticks: [] }
     const oldest = days[0] ?? 0
@@ -37,16 +49,15 @@ export function StageStrip({ data, filter, onFilter }: { data: TodayData; filter
       ticks: days.map(waitFill),
     }
   }
-  const { open, decidedToday, toSend } = data
+  const { open, toSend } = data
   const inStage = (stage: StageFilter) =>
     waiting(open.ok ? open.data.filter((l) => l.stage === stage).map((l) => l.waitingDays) : null)
 
-  const decided = decidedToday.ok ? decidedToday.data : null
   const rejected = decided?.filter((l) => l.rejected).length ?? 0
   const approved = (decided?.length ?? 0) - rejected
   const decidedSub = !decided
     ? 'could not load'
-    : decided.length === 0 ? 'none yet'
+    : decided.length === 0 ? (view === 'today' ? 'none yet' : 'none')
     : [approved && `${approved} approved`, rejected && `${rejected} rejected`].filter(Boolean).join(', ')
 
   const stages: Array<{ key: StageFilter; tile: React.ComponentProps<typeof Tile> }> = [
@@ -56,10 +67,10 @@ export function StageStrip({ data, filter, onFilter }: { data: TodayData; filter
     {
       key: 'decided',
       tile: {
-        name: 'Decided today',
+        name: DAY_VIEWS[view].tile,
         count: decided?.length ?? null,
         sub: decidedSub,
-        ticks: [...Array(approved).fill('bg-primary'), ...Array(rejected).fill('bg-[#ef4444]')],
+        ticks: outcomeTicks(approved, rejected),
       },
     },
   ]

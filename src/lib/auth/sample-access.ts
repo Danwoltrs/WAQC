@@ -7,6 +7,8 @@
  * sample-management role, or be bound to the owning client/lab.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { getUserPermissions, hasPermission } from '@/lib/auth'
+import type { UserRole } from '@/lib/supabase'
 
 /**
  * QC roles allowed to manage Other Sample recipients and trigger sample emails.
@@ -45,6 +47,27 @@ export async function isInternalStaff(supabase: SupabaseClient, userId: string):
     .eq('id', userId)
     .maybeSingle()
   return isInternalStaffProfile(profile)
+}
+
+/**
+ * Whether a profile may view samples: an internal lab user (isInternalStaffProfile) whose QC role carries
+ * `view_samples`, read the way the menu reads it (getUserPermissions; the global-admin flag alone grants
+ * no permission there). Pages listed under Samples gate their read routes on this.
+ */
+export function canViewSamplesProfile(
+  profile: { qc_role?: string | null; is_global_admin?: boolean | null } | null | undefined,
+): boolean {
+  if (!profile || !isInternalStaffProfile(profile)) return false
+  return hasPermission(getUserPermissions((profile.qc_role ?? '') as UserRole), 'view_samples')
+}
+
+export async function canViewSamples(supabase: SupabaseClient, userId: string): Promise<boolean> {
+  const { data: profile } = await (supabase as any)
+    .from('profiles')
+    .select('is_global_admin, qc_role')
+    .eq('id', userId)
+    .maybeSingle()
+  return canViewSamplesProfile(profile)
 }
 
 export type SampleAccessReason =
