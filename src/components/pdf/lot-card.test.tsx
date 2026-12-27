@@ -80,8 +80,8 @@ describe('slim lot card', () => {
   })
   it('no score grid: no attribute or cupper names', () => {
     for (const doc of [
-      <LotCardThermalDocument cards={[card({})]} {...common} />,
-      <LotCardA4Document cards={[card({})]} {...common} />,
+      <LotCardThermalDocument key="thermal" cards={[card({})]} {...common} />,
+      <LotCardA4Document key="a4" cards={[card({})]} {...common} />,
     ]) {
       const html = markup(doc)
       expect(html).not.toContain('Frag')
